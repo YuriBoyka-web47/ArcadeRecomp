@@ -1307,10 +1307,10 @@ void apply_library_fullscreen()
         ui.say(message);
 }
 
-enum Filter { F_ALL, F_FAVOURITES, F_RECENT, F_NEOGEO, F_CPS, F_CD, F_AES, F_NATIVE, F_NOT_NATIVE, F_MISSING, F_COUNT };
+enum Filter { F_ALL, F_FAVOURITES, F_RECENT, F_NEOGEO, F_CPS, F_CD, F_AES, F_NATIVE, F_NOT_NATIVE, F_MISSING, F_CPS1, F_CPS2, F_COUNT };
 int g_filter = F_ALL;
 const char *filter_names[] = { "ALL GAMES", "FAVOURITES", "RECENTLY PLAYED", "NEO GEO", "CAPCOM CPS", "NEO GEO CD", "NEO GEO AES/MVS", "READY TO PLAY",
-                               "NOT TRANSLATED", "MISSING A FILE" };
+                               "NOT TRANSLATED", "MISSING A FILE", "CPS1", "CPS2" };
 
 const char *status_text(Status s)
 {
@@ -1339,11 +1339,25 @@ ImU32 status_col(Status s)
     }
 }
 
+static std::string lib_query;
+static bool lib_focus=false, lib_desc=false, lib_list=false;
+static int cps_family(const Game &g)
+{
+    if(g.sys!=Sys::CPS)return 0;
+    static const std::set<std::string> first={"1941","captcomm","daimakair","dino","dinoj","ffight","ffightae","ghouls","mbombrd","punisher","punisherj","sf2","sf2ce","sf2cej","sf2cejc","sf2hf","sf2hf_csl","sf2hf_cslr","slammast"};
+    return first.count(g.set)?1:2;
+}
+static const char *library_system(const Game &g)
+{
+    return g.sys==Sys::CPS?(cps_family(g)==1?"CPS1":"CPS2"):g.sys==Sys::CD?"Neo Geo CD":"Neo Geo";
+}
 bool matches(const Game &g)
 {
     if (g.dup) return false;
     if (!g.need.empty() || g_filter == F_MISSING) return g_filter == F_MISSING && !g.need.empty();
     switch (g_filter) {
+    case F_CPS1: return cps_family(g)==1;
+    case F_CPS2: return cps_family(g)==2;
     case F_FAVOURITES: return g.favourite;
     case F_RECENT: return g.last_played > 0;
     case F_NEOGEO: return g.sys != Sys::CPS;
@@ -1360,11 +1374,15 @@ std::vector<int> visible_games()
 {
     std::vector<int> v;
     std::lock_guard<std::mutex> lk(g_mx);
-    for (int i = 0; i < (int)g_games.size(); i++) if (matches(g_games[i])) v.push_back(i);
-    /* one list for every system: Neo Geo, then Neo Geo CD, then CPS, each by title (the home screen puts a heading
-       above each when more than one is shown) */
-    auto rank = [](int i) { const Game &g = g_games[(size_t)i]; return g.sys == Sys::CPS ? 2 : g.sys == Sys::CD ? 1 : 0; };
-    if (g_filter != F_RECENT) std::stable_sort(v.begin(), v.end(), [&](int a, int b) { return rank(a) < rank(b); });
+    const auto query=neoui::upper(lib_query);
+    for(int i=0;i<(int)g_games.size();++i){
+        const auto &g=g_games[i];
+        if(matches(g)&&(query.empty()||neoui::upper(g.title+" "+g.set).find(query)!=std::string::npos)) v.push_back(i);
+    }
+    if(g_filter!=F_RECENT)std::stable_sort(v.begin(),v.end(),[](int a,int b){
+        auto left=neoui::upper(g_games[a].title), right=neoui::upper(g_games[b].title);
+        return lib_desc?left>right:left<right;
+    });
     if (g_filter == F_RECENT)   /* newest start first */
         std::stable_sort(v.begin(), v.end(), [](int a, int b) { return g_games[(size_t)a].last_played > g_games[(size_t)b].last_played; });
     return v;
@@ -2707,6 +2725,35 @@ struct HomeLines { std::vector<std::vector<int>> lines; };
 HomeLines g_home;
 float g_home_scroll = 0;
 int g_home_seen_sel = -2;
+void library_reset(){
+    ui.pages.front().sel=0; ui.pages.front().top=0;
+    g_home_scroll=0;g_home_seen_sel=-2;g_home.lines.clear();
+}
+bool library_input(const SDL_Event &e){
+    if(ui.pages.size()!=1||ui.pages.front().title!="GAMES"||ui.capturing()){lib_focus=false;return false;}
+    if(e.type==SDL_KEYDOWN && e.key.keysym.sym==SDLK_f && (e.key.keysym.mod&KMOD_CTRL)){
+        lib_focus=true; SDL_StartTextInput(); return true;
+    }
+    if(!lib_focus)return false;
+    if(e.type==SDL_TEXTINPUT){
+        if(lib_query.size()+strlen(e.text.text)<=100)lib_query+=e.text.text;
+        library_reset();return true;
+    }
+    if(e.type!=SDL_KEYDOWN)return false;
+    switch(e.key.keysym.sym){
+        case SDLK_ESCAPE:lib_query.clear();library_reset();lib_focus=false;break;
+        case SDLK_RETURN:case SDLK_KP_ENTER:lib_focus=false;break;
+        case SDLK_BACKSPACE:
+            if(!lib_query.empty()){
+                size_t i=lib_query.size()-1;
+                while(i && (lib_query[i]&0xc0)==0x80)--i;
+                lib_query.resize(i);library_reset();
+            }
+            break;
+        default: break;
+    }
+    return true;
+}
 
 void games_page()
 {
@@ -3035,6 +3082,7 @@ void select_game(const std::string &key, bool missing)
         for (size_t i = 0; i < v.size(); i++) if (g_games[(size_t)v[i]].key() == key) { pg.sel = (int)i; return true; }
         return false;
     };
+    lib_query.clear(); lib_focus=false;
     if (missing) g_filter = F_MISSING;
     if (!find()) { g_filter = missing ? F_MISSING : F_ALL; find(); }
     g_home_seen_sel = -2;
@@ -3217,7 +3265,7 @@ float draw_topbar(ImDrawList *dl, ImVec2 pos, float W, float s, std::function<vo
     draw_logo(dl, ImVec2(x, pos.y + 12 * s), 36 * s);
     size_t total = 0;
     { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) total += counted(g); }
-    const std::string name = "Arcade Launcher", sub = std::to_string(total) + (total == 1 ? " game" : " games") + "  \xC2\xB7  " ARCADE_RELEASE;
+    const std::string name = "Arcade Games", sub = std::to_string(total) + (total == 1 ? " game" : " games") + "  \xC2\xB7  " ARCADE_RELEASE;
     text(dl, fb, 16 * s, x + 48 * s, pos.y + 11 * s, TEXT, name);
     text(dl, fr, 11.5f * s, x + 48 * s, pos.y + 33 * s, THIRD, sub);
     x += 48 * s + std::max(text_w(fb, 16 * s, name), text_w(fr, 11.5f * s, sub)) + 40 * s;
@@ -3241,279 +3289,217 @@ float draw_topbar(ImDrawList *dl, ImVec2 pos, float W, float s, std::function<vo
     return h;
 }
 
+// Arcade Games library. Keep keyboard/controller and pointer actions on the same ordered view.
 void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_in_ms, std::function<void()> &after)
 {
     using namespace arcade;
-    ImGuiIO &io = ImGui::GetIO();
-    ImFont *fr = regular(), *fb = semibold();
-    Page &pg = ui.pages.front();
+    auto &io=ImGui::GetIO();
+    auto *fr=regular(), *fb=semibold();
+    auto &pg=ui.pages.front();
+    s=std::min({s,size.x/920.f,size.y/590.f});
+    const float w=size.x/s,h=size.y/s,L=182,X=L+20,R=w-20,W=R-X;
+    ImU32 bg=IM_COL32(14,23,19,255),rail=IM_COL32(21,34,28,255),line=IM_COL32(55,74,65,255),
+        ink=IM_COL32(226,235,230,255),muted=IM_COL32(164,183,173,255),ruby=IM_COL32(243,51,64,255),
+        active=IM_COL32(42,61,52,255),shade=IM_COL32(8,16,12,255);
+    if(light_theme()){
+        bg=IM_COL32(218,228,222,255);rail=IM_COL32(201,216,207,255);
+        shade=IM_COL32(235,242,238,255);active=IM_COL32(184,205,193,255);
+        ink=IM_COL32(18,34,26,255);muted=IM_COL32(55,78,65,255);
+        line=IM_COL32(153,175,163,255);
+    }
+    auto p=[&](float x,float y){return ImVec2(pos.x+x*s,pos.y+y*s);};
+    auto box=[&](float x,float y,float width,float height,ImU32 c,float r=0){
+        dl->AddRectFilled(p(x,y),p(x+width,y+height),c,r*s);
+    };
+    auto label=[&](float x,float y,float fs,ImU32 color,const std::string &t,bool bold=false){
+        text(dl,bold?fb:fr,fs*s,pos.x+x*s,pos.y+y*s,color,t);
+    };
+    auto hit=[&](float x,float y,float width,float height){return over(p(x,y),p(x+width,y+height));};
+    auto btn=[&](float x,float y,float width,float height,const std::string &name,bool primary=false){
+        bool hot=hit(x,y,width,height);
+        box(x,y,width,height,primary?(hot?IM_COL32(255,88,95,255):ruby):(hot?active:rail),4);
+        if(!primary)dl->AddRect(p(x,y),p(x+width,y+height),line,4*s);
+        label(x+(width-text_w(fb,13*s,name)/s)/2,y+(height-text_h(fb,13*s)/s)/2,13,primary?IM_COL32(0,0,0,255):ink,name,true);
+        return hot && io.MouseClicked[0];
+    };
+    auto filter=[](int f){g_filter=f; library_reset();};
+    box(0,0,w,h,bg); box(0,0,L,h,rail); box(L-1,0,1,h,line);
+    // Slanted AG mark
+    auto bar=[&](float x,float y,float bw,float bh,ImU32 c){
+        dl->AddQuadFilled(p(x,y),p(x+bw,y),p(x+bw-bh*.2f,y+bh),p(x-bh*.2f,y+bh),c);
+    };
+    dl->AddQuadFilled(p(18,49),p(34,22),p(41,22),p(25,49),ruby);
+    bar(36,22,6,27,ruby);bar(29,38,9,5,ruby);
+    bar(45,22,20,6,ink);bar(45,22,6,27,ink);bar(41,43,19,6,ink);bar(51,33,11,5,ink);bar(56,33,6,16,ink);
+    label(74,19,14,ink,"ARCADE",true);label(74,34,14,ink,"GAMES",true);
+    auto nav=[&](float y,const char *name,int icon,bool on=false){
+        bool hot=hit(8,y,L-16,38);
+        if(on||hot)box(8,y,L-16,38,on?active:line,3);
+        if(on)box(8,y,3,38,ruby);
+        ImU32 c=on?ink:muted;
+        float cy=y+19;
+        if(icon==0){for(int i=0;i<4;i++)box(24+8*(i%2),cy-7+8*(i/2),6,6,c,1);}
+        else if(icon==1)star(dl,p(31,cy),8*s,c);
+        else if(icon==2){dl->AddCircle(p(31,cy),7*s,c,24,s);box(30,cy-5,1,6,c);box(30,cy,5,1,c);}
+        else if(icon==3){dl->AddCircle(p(26,cy),3*s,c);dl->AddCircle(p(36,cy),3*s,c);box(29,cy,4,1,c);}
+        else if(icon==4){for(int i=0;i<3;i++){box(23,cy-6+i*5,16,1,c);box(26+6*(i%2),cy-7+i*5,3,3,c);}}
+        else for(int i=0;i<3;i++)dl->AddCircleFilled(p(25+6*i,cy),1.6f*s,c);
+        label(53,y+11,14,ink,name,on);
+        return hot&&io.MouseClicked[0];
+    };
+    if(nav(90,"Library",0,g_filter!=F_FAVOURITES&&g_filter!=F_RECENT)){lib_query.clear();filter(F_ALL);}
+    if(nav(130,"Favorites",1,g_filter==F_FAVOURITES))filter(F_FAVOURITES);
+    if(nav(170,"Recently played",2,g_filter==F_RECENT))filter(F_RECENT);
+    box(19,226,L-38,1,line); label(23,249,11,muted,"ONLINE",true);
+    if(nav(273,"Host or join",3))after=[](){open_tab(1);};
+    box(19,h-109,L-38,1,line);
+    if(nav(h-96,"Settings",4))after=[](){open_tab(2);};
+    if(nav(h-56,"More",5))after=[](){open_tab(3);};
+    label(X,23,24,ink,g_filter==F_RECENT?"Recently played":g_filter==F_FAVOURITES?"Favorites":"Library",true);
+    float q=R-std::min(490.f,W-202),qw=R-q-234;
+    bool inside=hit(q,19,qw,34);
+    if(io.MouseClicked[0]){lib_focus=inside;if(inside)SDL_StartTextInput();}
+    box(q,19,qw,34,shade,4);dl->AddRect(p(q,19),p(q+qw,53),lib_focus?ruby:line,4*s);
+    dl->AddCircle(p(q+15,34),5*s,muted,20,s);dl->AddLine(p(q+19,38),p(q+24,43),muted,1.5f*s);
+    label(q+31,28,13,lib_query.empty()?muted:ink,fit_end(fr,13*s,lib_query.empty()?"Search games":lib_query,(qw-56)*s));
+    if(lib_focus)box(q+28,27,1,18,ruby);
+    if(!lib_query.empty()){
+        label(q+qw-18,28,13,ink,"x",true);
+        if(hit(q+qw-24,19,24,34)&&io.MouseClicked[0]){lib_query.clear();library_reset();}
+    }
+    if(btn(R-224,19,106,34,"Add folder"))after=[](){add_games_dialog();};
+    if(btn(R-109,19,109,34,"+ Add games"))after=[](){add_files_dialog();};
+
     std::vector<Game> gs;
-    size_t all = 0, lacking = 0;
+    int missing=0;
     {
-        std::vector<int> v = visible_games();
-        std::lock_guard<std::mutex> lk(g_mx);
-        for (int i : v) gs.push_back(g_games[(size_t)i]);
-        for (auto &g : g_games) { all += counted(g); lacking += !g.need.empty(); }
+        auto v=visible_games();
+        std::lock_guard<std::mutex> lock(g_mx);
+        for(int i:v)gs.push_back(g_games[i]);
+        for(auto &g:g_games)if(!g.need.empty())++missing;
     }
-    const int n = (int)gs.size();
-    if (pg.sel >= n) pg.sel = n - 1;
-    if (pg.sel < 0 && n) pg.sel = 0;
-    const float W = size.x, H = size.y, pad = 24 * s;
-    float y = pos.y + 16 * s;
+    int n=(int)gs.size();
+    pg.sel=n?std::clamp(pg.sel,0,n-1):-1;
+    const float hero=std::clamp(h*.31f,160.f,250.f),top=71;
+    box(X,top,W,hero,shade,7);
+    if(n){
+        const Game &g=gs[pg.sel];
+        auto key=g.key();
+        float ax=X+W*.44f;
+        if(const Pic *art=picture_for(g)){
+            float ratio=(R-ax)/hero;
+            float u=std::min(1.f,ratio/art->shape),v=std::min(1.f,art->shape/ratio);
+            float y0=(1-v)*.30f;
+            dl->AddImageRounded((ImTextureID)(intptr_t)art->tex,p(ax,top),p(R,top+hero),
+                ImVec2((1-u)/2,y0),ImVec2((1+u)/2,y0+v),IM_COL32_WHITE,7*s);
+            dl->AddRectFilledMultiColor(p(ax,top),p(ax+W*.20f,top+hero),shade,shade&0x00ffffff,shade&0x00ffffff,shade);
+        }else{
+            for(int i=0;i<6;i++)bar(R-144+22*i,top+12,12,hero-24,i==5?ruby:rail);
+        }
+        float tx=X+24,tw=W*.51f-24,fs=std::min(42.f,hero*.20f);
+        while(fs>19&&fb->CalcTextSizeA(fs*s,FLT_MAX,tw*s,g.title.c_str()).y>hero*.46f*s)fs-=1;
+        dl->PushClipRect(p(tx,top+10),p(tx+tw,top+hero*.55f),true);
+        dl->AddText(fb,fs*s,p(tx,top+hero*.08f),ink,g.title.c_str(),nullptr,tw*s);
+        dl->PopClipRect();
+        std::string meta=library_system(g);
+        if(!g.year.empty())meta+="   /   "+g.year;
+        if(!g.maker.empty())meta+="   /   "+g.maker;
+        label(tx,top+hero-77,13,muted,fit_end(fr,13*s,meta,tw*s));
+        float by=top+hero-52;
+        bool bad=g.status==Status::Bad,need=!g.need.empty();
+        if(btn(tx,by,104,34,need?"Locate file":bad?"Replace":g.status==Status::Native?"Play":"Prepare & play",true)){
+            if(need)after=[g](){choose_missing(g);};
+            else if(bad)after=[](){add_files_dialog();};
+            else after=[key](){play(key,false);};
+        }
+        float bx=tx+112;
+        if(!bad&&!need&&g.sys!=Sys::CD){
+            if(btn(bx,by,104,34,"Host match"))after=[key](){online_host(key);};
+            bx+=112;
+        }
+        if(btn(bx,by,36,34,""))after=[g](){
+            auto cfg=load_game_settings(g);cfg.favourite=!g.favourite;save_game_settings(g,cfg);
+            std::lock_guard<std::mutex> lock(g_mx);
+            for(auto &x:g_games)if(x.key()==g.key())x.favourite=cfg.favourite;
+        };
+        star(dl,p(bx+18,by+17),8*s,g.favourite?ruby:muted);
+        if(btn(bx+44,by,74,34,"Options"))after=[key](){game_options_page(key);};
+    }else{
+        label(X+24,top+30,24,ink,lib_query.empty()?"No games in this view":"No matching games",true);
+        label(X+24,top+71,14,muted,lib_query.empty()?"Add game files or select a different filter.":"Try a shorter title or clear your search.");
+        if(btn(X+24,top+104,129,34,"Show all games"))after=[](){lib_query.clear();g_filter=F_ALL;library_reset();};
+    }
+    float ty=top+hero+9, tabx=X;
+    box(X,ty+34,W,1,line);
+    auto tab=[&](int id,const std::string &t){
+        float len=text_w(fb,13*s,t)/s+10;
+        bool hot=hit(tabx,ty,len,34);
+        label(tabx+4,ty+8,13,id==g_filter||hot?ink:muted,t,id==g_filter);
+        if(id==g_filter)box(tabx,ty+32,len,3,ruby);
+        if(hot&&io.MouseClicked[0])after=[filter,id](){filter(id);};
+        tabx+=len+14;
+    };
+    tab(F_ALL,"All games");tab(F_NEOGEO,"Neo Geo");tab(F_CPS1,"CPS1");tab(F_CPS2,"CPS2");
+    if(missing||g_filter==F_MISSING)tab(F_MISSING,"Missing ("+std::to_string(missing)+")");
+    if(g_filter==F_CD||g_filter==F_AES||g_filter==F_CPS||g_filter==F_NATIVE||g_filter==F_NOT_NATIVE)
+        tab(g_filter,nice(filter_names[g_filter]));
+    if(g_filter!=F_RECENT&&btn(R-148,ty,90,28,lib_desc?"Title Z-A":"Title A-Z"))
+        after=[](){lib_desc=!lib_desc;library_reset();};
+    if(btn(R-51,ty,51,28,lib_list?"Grid":"List"))
+        after=[](){lib_list=!lib_list;g_home_seen_sel=-2;};
 
-    /* the filters, and "Add games" */
-    static const char *names[F_COUNT] = { "All games", "Favourites", "Recently played", "Neo Geo", "Capcom CPS", "Neo Geo CD",
-                                          "Neo Geo cartridges", "Ready to play", "Not prepared", "Missing a file" };
-    std::vector<int> order = { F_ALL, F_NEOGEO, F_CPS, F_FAVOURITES, F_RECENT };   /* (Tab goes through the rest too) */
-    if (lacking) order.insert(order.begin() + 3, F_MISSING);
-    const float pill_h = 34 * s, add_w = 138 * s, dir_w = 126 * s;
-    float px = pos.x + pad;
-    const float pills_end = pos.x + W - pad - add_w - dir_w - 20 * s;
-    if (std::find(order.begin(), order.end(), g_filter) == order.end()) {   /* one of the rest is on: it is shown */
-        float w = 0;
-        pill(dl, ImVec2(px, y), pill_h, names[g_filter], true, s, &w);
-        px += w + 8 * s;
-    }
-    for (int f : order) {
-        const std::string label = f == F_MISSING ? std::string(names[f]) + "  \xC2\xB7  " + std::to_string(lacking) : names[f];
-        float w = text_w(f == g_filter ? fb : fr, 13.5f * s, label) + 26 * s;
-        if (px + w > pills_end) break;
-        if (pill(dl, ImVec2(px, y), pill_h, label, f == g_filter, s, &w))
-            after = [f]() { g_filter = f; Page &p = ui.pages.front(); p.sel = 0; p.top = 0; g_home_scroll = 0; g_home_seen_sel = -2; };
-        px += w + 8 * s;
-    }
-    if (button(dl, ImVec2(pos.x + W - pad - add_w, y), ImVec2(pos.x + W - pad, y + pill_h), "+  Add games", PRIMARY, s))
-        after = []() { add_files_dialog(); };
-    if (button(dl, ImVec2(pos.x + W - pad - add_w - dir_w - 8 * s, y), ImVec2(pos.x + W - pad - add_w - 8 * s, y + pill_h), "Add a folder", SECONDARY, s))
-        after = []() { add_games_dialog(); };
-    y += pill_h + 18 * s;
-    const float foot = 40 * s, bottom = pos.y + H - foot;
-
-    /* the line at the foot: a message, or the keys; the status at the right */
-    {
-        std::string status = nice(upper(status_line()));
-        float sw = text_w(fr, 12.5f * s, status), fy = pos.y + H - 28 * s;
-        text(dl, fr, 12.5f * s, pos.x + W - pad - sw, fy, THIRD, status);
-        text(dl, fr, 12.5f * s, pos.x + pad, fy, g_tools_missing ? WARN : THIRD,
-             fit_end(fr, 12.5f * s, g_tools_missing ? "Games cannot be got ready: the folders tools, tcc and python must stay beside the launcher. Use the whole Arcade Launcher folder."
-                                  : "Click a game, then Play (or double-click it).   New games: press + Add games, or drop the files on this window.", W - 2 * pad - sw - 20 * s));
-    }
-
-    if (!all && g_filter != F_MISSING) {   /* nothing added yet */
-        const float cw = std::min(W - 2 * pad, 660 * s), ch = 270 * s;
-        ImVec2 a(pos.x + (W - cw) / 2, y + std::max(0.0f, (bottom - y - ch) / 2)), b(a.x + cw, a.y + ch);
-        glow(dl, a, b, ACCENT_SOFT, 16 * s, 14 * s);
-        dl->AddRectFilled(a, b, SURFACE, 16 * s);
-        dl->AddRect(a, b, ROW_LINE, 16 * s, 0, 1.0f);
-        float ix = a.x + 26 * s, iy = a.y + 24 * s;
-        text(dl, fb, 12.5f * s, ix, iy, ACCENT, "FIND YOUR GAMES");
-        iy += 26 * s;
-        text(dl, fb, 22 * s, ix, iy, TEXT, fit_end(fb, 22 * s, lacking ? "Your games still lack a file" : "Add your games", cw - 52 * s));
-        iy += 40 * s;
-        const std::string body = !g_cps_note.empty() ? g_cps_note : "Choose the game files themselves (.zip as they are, do not unpack them), or a whole folder of games. "
-                                 "Neo Geo, Neo Geo CD and Capcom CPS games show here in one list. Your files stay where they are and nothing leaves this computer.";
-        dl->AddText(fr, 14.5f * s, ImVec2(ix, iy), SECOND, body.c_str(), body.c_str() + body.size(), cw - 52 * s);
-        iy = b.y - 70 * s;
-        if (button(dl, ImVec2(ix, iy), ImVec2(ix + 190 * s, iy + 44 * s), "Choose game files...", PRIMARY, s)) after = []() { add_files_dialog(); };
-        if (button(dl, ImVec2(ix + 202 * s, iy), ImVec2(ix + 362 * s, iy + 44 * s), "Choose a folder...", SECONDARY, s)) after = []() { add_games_dialog(); };
-        if (lacking) {
-            if (button(dl, ImVec2(ix + 374 * s, iy), ImVec2(b.x - 26 * s, iy + 44 * s), "See what is missing", SECONDARY, s))
-                after = []() { g_filter = F_MISSING; Page &p = ui.pages.front(); p.sel = 0; p.top = 0; g_home_scroll = 0; g_home_seen_sel = -2; };
-        } else if (button(dl, ImVec2(ix + 374 * s, iy), ImVec2(b.x - 26 * s, iy + 44 * s), "Open the games folder", GHOST, s))
-            after = []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); };
-        text(dl, fr, 12.5f * s, ix, iy - 26 * s, THIRD, fit_end(fr, 12.5f * s, "You can also drop files or folders on this window, or paste them into the \"games\" folder.", cw - 52 * s));
-        return;
-    }
-    if (!n) {
-        const std::string t = g_filter == F_FAVOURITES ? "No favourites yet. Mark one in a game's options."
-                            : g_filter == F_RECENT ? "No game played yet." : "No games for this filter.";
-        text(dl, fr, 16 * s, pos.x + (W - text_w(fr, 16 * s, t)) / 2, y + 80 * s, SECOND, t);
-        g_home.lines.clear();
-        return;
-    }
-
-    /* where every tile goes: a heading for each system when more than one is shown, then lines of tiles */
-    const bool beside = W >= 860 * s;
-    const float pane_w = beside ? std::min(380 * s, W * 0.34f) : 0;
-    const float gx = pos.x + pad, gw = W - 2 * pad - (beside ? pane_w + 20 * s : 0), gap = 14 * s;
-    /* covers: tall tiles as a shelf of flyers; last screens: wide tiles of the 4:3 picture */
-    const bool tall = g_cfg.covers == 0;
-    const int cols = std::max(1, (int)((gw + gap) / ((tall ? 172 : 220) * s + gap)));
-    const float tw = std::floor((gw - gap * (cols - 1)) / cols), pic_h = std::floor(tw * (tall ? 1.36f : 0.75f)), th = pic_h + 58 * s, head_h = 40 * s;
-    auto rank = [](const Game &g) { return g.sys == Sys::CPS ? 2 : g.sys == Sys::CD ? 1 : 0; };
-    bool sections = false;
-    if (g_filter != F_RECENT) for (int i = 1; i < n; i++) if (rank(gs[(size_t)i]) != rank(gs[0])) { sections = true; break; }
-    struct Head { float y; std::string label; };
-    std::vector<Head> heads;
-    std::vector<ImVec2> cell((size_t)n);
+    const float y=ty+50,bottom=h-28,area=bottom-y,gap=12;
+    int cols=lib_list?1:std::max(1,int((W+gap)/(155+gap)));
+    float cw=(W+gap)/cols-gap,ph=std::min(cw*1.46f,area-49),step=lib_list?65:ph+58;
     g_home.lines.clear();
-    float cy = 0;
-    int col = 0;
-    for (int i = 0; i < n; i++) {
-        const bool new_section = sections && (i == 0 || rank(gs[(size_t)i]) != rank(gs[(size_t)i - 1]));
-        if (new_section) {
-            if (i) cy += th + gap + 4 * s;
-            int count = 0;
-            for (int j = i; j < n && rank(gs[(size_t)j]) == rank(gs[(size_t)i]); j++) count++;
-            heads.push_back({ cy, std::string(sys_name(gs[(size_t)i])) + "  \xC2\xB7  " + std::to_string(count) });
-            cy += head_h;
-            col = 0;
-            g_home.lines.emplace_back();
-        } else if (i == 0) g_home.lines.emplace_back();
-        else if (col == cols) { col = 0; cy += th + gap; g_home.lines.emplace_back(); }
-        cell[(size_t)i] = ImVec2(col * (tw + gap), cy);
+    for(int i=0;i<n;i++){
+        if(i%cols==0)g_home.lines.emplace_back();
         g_home.lines.back().push_back(i);
-        col++;
     }
-    const float content_h = cy + th, area_h = bottom - y;
-    if (pg.sel != g_home_seen_sel) {   /* a new choice: keep it in view */
-        g_home_seen_sel = pg.sel;
-        float top = cell[(size_t)pg.sel].y - (sections ? head_h : 4 * s), bot = cell[(size_t)pg.sel].y + th + 8 * s;
-        if (top < g_home_scroll) g_home_scroll = top;
-        if (bot > g_home_scroll + area_h) g_home_scroll = bot - area_h;
+    float extent=std::max(0.f,step*g_home.lines.size()-area);
+    if(pg.sel>=0&&pg.sel!=g_home_seen_sel){
+        float t=step*(pg.sel/cols);
+        g_home_scroll=std::clamp(g_home_scroll,t+step-10-area,t);
+        g_home_seen_sel=pg.sel;
     }
-    const ImVec2 ga(gx - 6 * s, y), gb(gx + gw + 6 * s, bottom);
-    if (over(ga, gb) && io.MouseWheel != 0) g_home_scroll -= io.MouseWheel * th * 0.6f;
-    g_home_scroll = std::clamp(g_home_scroll, 0.0f, std::max(0.0f, content_h - area_h + 8 * s));
-
-    dl->PushClipRect(ga, gb, true);
-    for (auto &hd : heads) {
-        float hy = y + hd.y - g_home_scroll;
-        if (hy + head_h < y || hy > bottom) continue;
-        grad_rect(dl, ImVec2(gx, hy + 11 * s), ImVec2(gx + 4 * s, hy + 27 * s), HOT1, HOT2, 2 * s, 0, true);
-        text(dl, fb, 15 * s, gx + 12 * s, hy + 9 * s, TEXT, hd.label);
-    }
-    for (int i = 0; i < n; i++) {
-        const Game &g = gs[(size_t)i];
-        ImVec2 a(gx + cell[(size_t)i].x, y + cell[(size_t)i].y - g_home_scroll), b(a.x + tw, a.y + th);
-        if (b.y < y || a.y > bottom) continue;
-        const bool hot = over(a, b) && over(ga, gb), sel = i == pg.sel, usable = g.status == Status::Native;
-        const float r = 14 * s;
-        if (sel) glow(dl, a, b, ACCENT_SOFT, r, 10 * s);
-        dl->AddRectFilled(a, b, hot || sel ? SURFACE_HI : SURFACE, r);
-        draw_pic(dl, g, a, ImVec2(b.x, a.y + pic_h), r, ImDrawFlags_RoundCornersTop, usable);
-        {   /* the system, at the head of the picture */
-            const char *tag = g.sys == Sys::CPS ? "CPS" : g.sys == Sys::CD ? "NEO GEO CD" : "NEO GEO";
-            float tgw = text_w(fb, 10.5f * s, tag) + 16 * s;
-            ImVec2 ta(a.x + 8 * s, a.y + 8 * s), tb(a.x + 8 * s + tgw, a.y + 28 * s);
-            dl->AddRectFilled(ta, tb, IM_COL32(8, 6, 20, 190), 10 * s);
-            text(dl, fb, 10.5f * s, ta.x + 8 * s, ta.y + (20 * s - text_h(fb, 10.5f * s)) / 2, g.sys == Sys::CPS ? IM_COL32(255, 200, 87, 255) : IM_COL32(120, 232, 236, 255), tag);
-        }
-        if (g.favourite) {
-            ImVec2 c(b.x - 20 * s, a.y + 20 * s);
-            dl->AddCircleFilled(c, 12 * s, IM_COL32(8, 6, 20, 190), 20);
-            star(dl, c, 7.5f * s, IM_COL32(255, 200, 87, 255));
-        }
-        bool play_hot = false;
-        if ((hot || sel) && g.need.empty() && g.status != Status::Bad) {   /* Play, on the picture: one click */
-            ImVec2 c(b.x - 28 * s, a.y + pic_h - 28 * s);
-            const float pr = 19 * s;
-            play_hot = hot && (io.MousePos.x - c.x) * (io.MousePos.x - c.x) + (io.MousePos.y - c.y) * (io.MousePos.y - c.y) <= (pr + 3 * s) * (pr + 3 * s);
-            dl->AddCircleFilled(ImVec2(c.x, c.y + 2 * s), pr + 3 * s, IM_COL32(0, 0, 0, 90), 28);
-            grad_rect(dl, ImVec2(c.x - pr, c.y - pr), ImVec2(c.x + pr, c.y + pr), play_hot ? IM_COL32(255, 128, 112, 255) : HOT1, play_hot ? IM_COL32(255, 200, 110, 255) : HOT2, pr);
-            dl->AddTriangleFilled(ImVec2(c.x - 5.5f * s, c.y - 8 * s), ImVec2(c.x - 5.5f * s, c.y + 8 * s), ImVec2(c.x + 8.5f * s, c.y), ON_ACCENT);
-        }
-        text(dl, fb, 14.5f * s, a.x + 12 * s, a.y + pic_h + 9 * s, usable ? TEXT : SECOND, fit_end(fb, 14.5f * s, g.title, tw - 24 * s));
-        dl->AddCircleFilled(ImVec2(a.x + 16 * s, a.y + pic_h + 41 * s), 3.5f * s, status_colour(g), 12);
-        {
-            const float yw = g.year.empty() ? 0 : text_w(fr, 12 * s, g.year) + 8 * s;
-            text(dl, fr, 12 * s, a.x + 26 * s, a.y + pic_h + 33 * s, SECOND, fit_end(fr, 12 * s, status_words(g), tw - 38 * s - yw));
-            if (!g.year.empty()) text(dl, fr, 12 * s, b.x - 12 * s - yw + 8 * s, a.y + pic_h + 33 * s, THIRD, g.year);
-        }
-        dl->AddRect(a, b, sel ? ACCENT : hot ? CONTROL_ACTIVE : ROW_LINE, r, 0, sel ? 2.5f * s : 1.0f);
-        if (play_hot && io.MouseClicked[0]) {
-            const std::string key = g.key();
-            after = [key, i]() { ui.pages.front().sel = i; play(key, false); };
-        } else
-        if (hot && io.MouseClicked[0]) {
-            const std::string key = g.key();
-            if (sel || io.MouseDoubleClicked[0]) after = [key]() { play(key, false); };
-            else after = [i]() { ui.pages.front().sel = i; };
+    if(hit(X,y,W,area))g_home_scroll-=io.MouseWheel*step*.55f;
+    g_home_scroll=std::clamp(g_home_scroll,0.f,extent);
+    dl->PushClipRect(p(X-3,y-3),p(R+3,bottom),true);
+    for(int i=0;i<n;i++){
+        float x=X+(i%cols)*(cw+gap),cy=y+(i/cols)*step-g_home_scroll;
+        if(cy+step<y||cy>=bottom)continue;
+        const Game &g=gs[i];
+        bool sel=i==pg.sel,hot=hit(x,cy,cw,step-9)&&hit(X,y,W,area);
+        float pw=lib_list?40:cw,bh=lib_list?54:ph;
+        if(lib_list)box(x,cy,cw,bh,sel||hot?active:rail,3);
+        draw_pic(dl,g,p(x,cy),p(x+pw,cy+bh),3*s,0,true);
+        if(sel||hot)dl->AddRect(p(x-1,cy-1),p(x+cw+1,cy+bh+1),sel?ruby:muted,3*s,0,2*s);
+        if(g.favourite)star(dl,p(x+pw-13,cy+13),8*s,ruby);
+        float lx=lib_list?x+55:x+3,ly=lib_list?cy+7:cy+ph+6;
+        float width=(lib_list?cw-68:cw-6)*s;
+        label(lx,ly,14,ink,fit_end(fb,14*s,g.title,width),true);
+        std::string sub=library_system(g);
+        if(lib_list||g.status!=Status::Native||!g.need.empty())sub+="  /  "+status_words(g);
+        label(lx,ly+19,12,muted,fit_end(fr,12*s,sub,width));
+        if(hot&&(io.MouseClicked[0]||io.MouseClicked[1])){
+            pg.sel=i;
+            auto key=g.key();
+            if(io.MouseClicked[1])after=[key](){game_options_page(key);};
+            else if(io.MouseDoubleClicked[0]){
+                if(!g.need.empty())after=[g](){choose_missing(g);};
+                else if(g.status==Status::Bad)after=[](){add_files_dialog();};
+                else after=[key](){play(key,false);};
+            }
         }
     }
     dl->PopClipRect();
-    if (content_h > area_h) {   /* how far down the list is */
-        float bar_h = std::max(30 * s, area_h * area_h / content_h), by = y + (area_h - bar_h) * g_home_scroll / std::max(1.0f, content_h - area_h + 8 * s);
-        dl->AddRectFilled(ImVec2(gx + gw + 8 * s, by), ImVec2(gx + gw + 12 * s, by + bar_h), CONTROL_ACTIVE, 2 * s);
+    if(extent>0){
+        float thumb=std::max(24.f,area*area/(area+extent));
+        box(R+8,y+(area-thumb)*g_home_scroll/extent,3,thumb,muted,1);
     }
-
-    /* the chosen game, beside the tiles */
-    if (beside && pg.sel >= 0 && pg.sel < n) {
-        const Game &g = gs[(size_t)pg.sel];
-        const std::string key = g.key();
-        ImVec2 a(gx + gw + 20 * s, y), b(a.x + pane_w, bottom - 6 * s);
-        dl->AddRectFilled(a, b, SURFACE, 16 * s);
-        dl->AddRect(a, b, ROW_LINE, 16 * s, 0, 1.0f);
-        dl->PushClipRect(a, b, true);
-        const float ix = a.x + 18 * s, iw = pane_w - 36 * s;
-        float iy = a.y + 18 * s;
-        float shape = pic_shape(g);
-        if (shape <= 0) shape = 4.0f / 3.0f;
-        const float big_h = std::min(iw / std::min(shape, 4.0f / 3.0f), (b.y - a.y) * 0.40f), big_w = std::min(iw, big_h * shape), bx = ix + (iw - big_w) / 2;
-        draw_pic(dl, g, ImVec2(bx, iy), ImVec2(bx + big_w, iy + big_h), 10 * s, 0, true, true);   /* the whole picture */
-        if (g.favourite) {
-            ImVec2 c(bx + big_w - 20 * s, iy + 20 * s);
-            dl->AddCircleFilled(c, 12 * s, IM_COL32(8, 6, 20, 190), 20);
-            star(dl, c, 7.5f * s, IM_COL32(255, 200, 87, 255));
-        }
-        iy += big_h + 14 * s;
-        {   /* the name, on up to two lines */
-            float one = text_h(fb, 21 * s);
-            float full = fb->CalcTextSizeA(21 * s, FLT_MAX, iw, g.title.c_str(), g.title.c_str() + g.title.size()).y;
-            float nh = std::min(full, one * 2);
-            dl->PushClipRect(ImVec2(ix, iy), ImVec2(ix + iw, iy + nh), true);
-            dl->AddText(fb, 21 * s, ImVec2(ix, iy), TEXT, g.title.c_str(), g.title.c_str() + g.title.size(), iw);
-            dl->PopClipRect();
-            iy += nh + 4 * s;
-        }
-        std::string meta = sys_name(g);
-        if (!g.year.empty()) meta += "  \xC2\xB7  " + g.year;
-        if (!g.maker.empty()) meta += "  \xC2\xB7  " + g.maker;
-        text(dl, fr, 13 * s, ix, iy, SECOND, fit_end(fr, 13 * s, meta, iw));
-        iy += 26 * s;
-        dl->AddCircleFilled(ImVec2(ix + 5 * s, iy + 9 * s), 4.5f * s, status_colour(g), 14);
-        text(dl, fr, 13.5f * s, ix + 16 * s, iy, SECOND, fit_end(fr, 13.5f * s, status_words(g), iw - 16 * s));
-        iy += 30 * s;
-        const bool bad = g.status == Status::Bad, missing = !g.need.empty();
-        if (bad || missing) {   /* what is wrong, and what to do */
-            const std::string say = bad ? g.why : g.program.empty() ? "This is the game's ROM set. A Capcom CPS game also needs its program, " + g.need + ", made with cps2recomp."
-                                                                    : "The game program is here. It also needs your ROM set of the game, " + g.need + ".";
-            const float wh = fr->CalcTextSizeA(13.5f * s, FLT_MAX, iw, say.c_str(), say.c_str() + say.size()).y;
-            dl->AddText(fr, 13.5f * s, ImVec2(ix, iy - 4 * s), TEXT, say.c_str(), say.c_str() + say.size(), iw);
-            iy += wh + 10 * s;
-        }
-        const char *what = missing ? (g.program.empty() ? "Choose the program..." : "Choose ROM set...") : bad ? "Choose another copy..." : g.status == Status::Native ? "Play" : "Get ready and play";
-        if (button(dl, ImVec2(ix, iy), ImVec2(ix + iw, iy + 48 * s), what, PRIMARY, s)) {
-            if (missing) after = [g]() { choose_missing(g); };
-            else if (bad) after = []() { add_files_dialog(); };
-            else after = [key]() { play(key, false); };
-        }
-        iy += 58 * s;
-        const float half = (iw - 10 * s) / 2;
-        const bool can_host = !bad && !missing && g.sys != Sys::CD;
-        if (button(dl, ImVec2(ix, iy), ImVec2(ix + half, iy + 38 * s), "Host online", SECONDARY, s, can_host))
-            after = [key]() { online_host(key); };
-        if (button(dl, ImVec2(ix + half + 10 * s, iy), ImVec2(ix + iw, iy + 38 * s), "Join a match", SECONDARY, s))
-            after = []() { online_join(); };
-        iy += 46 * s;
-        if (button(dl, ImVec2(ix, iy), ImVec2(ix + iw, iy + 36 * s), "Game options", GHOST, s))
-            after = [key]() { game_options_page(key); };
-        iy += 48 * s;
-        dl->AddLine(ImVec2(ix, iy), ImVec2(ix + iw, iy), LINE, 1.0f);
-        iy += 12 * s;
-        text(dl, fb, 11.5f * s, ix, iy, THIRD, "WHERE IT IS");
-        iy += 18 * s;
-        text(dl, fr, 12.5f * s, ix, iy, SECOND, fit_start(fr, 12.5f * s, g.path, iw));
-        iy += 26 * s;
-        if (g.play_seconds > 0) {
-            text(dl, fb, 11.5f * s, ix, iy, THIRD, "PLAYED");
-            iy += 18 * s;
-            long long m = g.play_seconds / 60;
-            text(dl, fr, 12.5f * s, ix, iy, SECOND, m >= 60 ? std::to_string(m / 60) + " h " + std::to_string(m % 60) + " min" : std::to_string(std::max(1LL, m)) + " min");
-        }
-        dl->PopClipRect();
-    }
-    if (g_pic_more && redraw_in_ms) *redraw_in_ms = std::min(*redraw_in_ms, (Uint32)30);
+    label(X,h-21,12,muted,fit_end(fr,12*s,nice(upper(status_line())),(W-90)*s));
+    label(R-78,h-21,12,muted,std::to_string(n)+(n==1?" game":" games"));
+    if(g_pic_more&&redraw_in_ms)*redraw_in_ms=std::min(*redraw_in_ms,(Uint32)30);
 }
 
 void draw_ui(Uint32 *redraw_in_ms)
@@ -3526,9 +3512,10 @@ void draw_ui(Uint32 *redraw_in_ms)
     g_pic_loads = 0;
     g_pic_more = false;
     std::function<void()> after;   /* what a click does: run when the drawing is done */
-    const float bar = draw_topbar(dl, vp->Pos, vp->Size.x, s, after);
+    const bool home = ui.pages.size()==1 && ui.pages.front().title=="GAMES" && !ui.capturing();
+    const float bar = home ? 0.f : draw_topbar(dl, vp->Pos, vp->Size.x, s, after);
     const ImVec2 pos(vp->Pos.x, vp->Pos.y + bar), size(vp->Size.x, vp->Size.y - bar);
-    if (ui.pages.size() == 1 && ui.pages.front().title == "GAMES" && !ui.capturing()) {
+    if (home) {
         draw_home(dl, pos, size, s, redraw_in_ms, after);
         std::string note;
         if (ui.note(&note)) {   /* a message: in a box of its own over the foot of the list */
@@ -3646,7 +3633,7 @@ int gui_main(const char *argv0)
     }
     int win_w = 1280, win_h = 800;
     if (const char *sz = getenv("NGL_GUI_SIZE")) sscanf(sz, "%dx%d", &win_w, &win_h);   /* test: window size */
-    SDL_Window *win = SDL_CreateWindow("Arcade Launcher", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h,
+    SDL_Window *win = SDL_CreateWindow("Arcade Games", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h,
                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                                        (g_cfg.fullscreen && !g_cfg.exclusive_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); return 1; }
@@ -3755,7 +3742,7 @@ int gui_main(const char *argv0)
                 if (!g_game && !update_installing && !dropped.empty()) { add_paths(dropped); redraw = true; }
                 dropped.clear();
             } else if (!g_game && !update_installing) {
-                if (online_code_key(e) || online_type_key(e)) redraw = true;   /* Join a match: the code typed; a name typed */
+                if (library_input(e) || online_code_key(e) || online_type_key(e)) redraw = true;   /* Join a match: the code typed; a name typed */
                 else ui.key_event(&e);
             }
         }
