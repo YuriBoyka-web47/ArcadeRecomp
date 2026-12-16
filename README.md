@@ -20,6 +20,11 @@ your PC from your files: do not upload them or pass them on.
 This is a fan project. It is not made, approved or supported by SNK, Capcom or any other owner of the
 games. All game names and trademarks belong to their owners and are used only to say which games work.
 
+## Download
+
+Get `ArcadeLauncher-0.4-windows.zip` from the [Releases](../../releases) page, unzip it, put your own games in
+the `games` folder and start `arcade-launcher.exe`.
+
 ## What it does
 
 - Neo Geo and CPS games in one library, dark and light look, keyboard, mouse and gamepad
@@ -38,7 +43,7 @@ up here. Without it the launcher uses direct codes. The full guide is [share_fil
 |---|---|
 | `neogeo-launcher/` | [Neo Geo Launcher](https://github.com/vornoff/neogeo-launcher) 0.19 by vornoff (commit 34b670f) with our changes: the new look, online play, faster save states |
 | `cps2recomp/` | [cps2recomp](https://github.com/tmcleroy/cps2recomp) by tmcleroy (commit 9b61346) with our changes: the host's say, more players |
-| `patches/` | the same changes as patch files on those two commits |
+| `patches/` | our changes as patch files on those two commits (as of release 0.4; the folders above may be newer) |
 | `service/` | the match service of cps2recomp, to run on your own Cloudflare account |
 | `share_files/` | the guide and text files that go beside the launcher |
 | `scripts/` | build and test scripts |
