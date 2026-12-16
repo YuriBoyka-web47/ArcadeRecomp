@@ -20,6 +20,9 @@ int  plat_mkdir(const char *path);             /* one level; 0 or -1 (also if it
 int  plat_rename(const char *from, const char *to);   /* replaces an existing target */
 bool plat_realpath(const char *path, char *out, size_t n);
 long long plat_mem_total(void);                /* bytes of physical memory, 0 = unknown */
+/* the clipboard (a test keeps one of its own in the file NGL_TEST_CLIPBOARD: the person's is left alone) */
+int plat_clipboard_set(const char *text);
+char *plat_clipboard_get(void);   /* SDL_free it */
 FILE *plat_fopen(const char *path, const char *mode);   /* UTF-8 path (Windows: _wfopen) */
 uint64_t plat_file_write_time(FILE *file);     /* high-resolution timestamp for ordering files, 0 on error */
 int  plat_setenv(const char *name, const char *value);

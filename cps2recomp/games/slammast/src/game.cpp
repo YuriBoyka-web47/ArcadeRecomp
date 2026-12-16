@@ -6,6 +6,7 @@
 #include "game.h"
 #include "lift.h"
 #include "machine.h"
+#include "online_players.h"
 #include "slammast.h"
 #include "state.h"
 
@@ -90,6 +91,7 @@ namespace {
 void RegisterGame() {
     Game &g = TheGame();
     g.features.push_back({"free_play", "Game", "Free play", "Start works without a coin (the board's own free play).", kFeatureEnhanced});
+    OfferOnlinePlayers("Game", 4);
     g.features.push_back({"skip_intro", "Game", "Straight to the title",
                           "Goes straight to the title when the game starts or resets.",
                           0});

@@ -8,6 +8,7 @@
 #include "game.h"
 #include "lift.h"
 #include "machine.h"
+#include "online_players.h"
 #include "state.h"
 
 #include <algorithm>
@@ -97,6 +98,7 @@ namespace {
 void RegisterGame() {
     Game &g = TheGame();
     g.features.push_back({"free_play", "Game", "Free play", "Start works without a coin (the board's own free play).", kFeatureEnhanced});
+    OfferOnlinePlayers("Game", 4, " With three or four, the Board page's Cabinet is set for four.");
     RegisterTitle();
     g.features.push_back({"start_stage", "Game", "Start at stage", "A new game starts at the beginning of the stage chosen.", 0,
                           {"Stage 1", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Stage 6", "Stage 7", "Stage 8", "Stage 9"}});

@@ -1634,7 +1634,7 @@ int Netplay::Waiting(Port &port, std::string &error) {
                 } else if (game != PlayedId()) {
                     why = "The other player started " + game + ", this side " + PlayedId() + ".";
                 } else if (theirs != build) {
-                    why = "The two copies of the game are different builds: use the same release on both.";
+                    why = "The two sides are not the same: both players need the same version of the launcher and the same copy of the game.";
                 } else if (!in.ok) {
                     continue;
                 } else if (!link && theirTicket &&
@@ -3353,6 +3353,9 @@ void Netplay::Report(uint64_t now) {
     }
     body += "]}";
     fprintf(stderr, "online: connection report %s\n", body.c_str());
+    if (settings.service == kService) {
+        return; // (ArcadeRecomp: cps2recomp's own service is only borrowed, its author's numbers stay about their games)
+    }
     reportAsking = std::async(std::launch::async, [url = settings.service + "/v1/report", body] {
         const auto [status, answer] = Http("POST", url, body);
         return HttpAnswer{status, answer};

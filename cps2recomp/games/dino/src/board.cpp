@@ -10,6 +10,7 @@
 
 #include "beat.h"
 #include "dino.h"
+#include "online_players.h"
 
 namespace cps2recomp {
 
@@ -31,12 +32,6 @@ namespace {
 
 bool ChoicesLeftOut(); // modes.cpp
 void SetFourPlayers(bool four); // four.cpp
-
-// How many people an online match is for (the Board page's Online players, the host's for every machine): two, three,
-// or, where the fourth player is offered, four. Each machine's people play the board's players in the order they came.
-static int OnlinePlayers() {
-    return std::clamp(FeatureValue("online_players") + 2, 2, family::kFour ? 4 : 3);
-}
 
 void BoardFrame(Machine &machine) {
     if (machine.testSwitch) {
@@ -101,16 +96,7 @@ void RegisterBoard() {
                                            : "How many can play at once, and whether they share one coin chute or have one each. A new "
                                              "board: three, a chute each.",
                              0, players});
-    std::vector<const char *> online = {"Two", "Three"};
-    if (family::kFour) {
-        online.push_back("Four");
-    }
-    game.features.push_back({"online_players", kPage, "Online players",
-                             "How many people an online match you host is for, one at each machine (or two at one, with the "
-                             "Online page's People at this machine). The match begins when all of them have joined. With three "
-                             "or four, Players above is set for as many.",
-                             kFeatureMatch, online});
-    game.matchPlayers = OnlinePlayers;
+    OfferOnlinePlayers(kPage, family::kFour ? 4 : 3, " With three or four, Players above is set for as many.");
     game.features.push_back({"board_difficulty", kPage, "Difficulty", "How hard the game is. A new board: level 3, normal.", 0,
                              {kAsSet, "Level 0, extra easy", "Level 1, very easy", "Level 2, easy", "Level 3, normal", "Level 4, hard",
                               "Level 5, very hard", "Level 6, extra hard", "Level 7, hardest"}});

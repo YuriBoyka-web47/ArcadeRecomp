@@ -1481,8 +1481,10 @@ int present_open(const char *game_path, int scale, bool fullscreen)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     int w = 320 * scale, h = 240 * scale;
-    win = SDL_CreateWindow("Arcade Launcher", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-                           SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+    const bool aside = getenv("NGL_TEST_ASIDE") != nullptr;   /* test: a window beside the screen, which takes no focus */
+    if (aside) SDL_SetHint("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1");
+    win = SDL_CreateWindow("Arcade Launcher", aside ? -6000 : (int)SDL_WINDOWPOS_CENTERED, aside ? 0 : (int)SDL_WINDOWPOS_CENTERED, w, h,
+                           (aside ? SDL_WINDOW_SKIP_TASKBAR : 0) | SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                            (fullscreen && !cfg.exclusive_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); return -1; }
     if (fullscreen) set_game_fullscreen(true);
@@ -1691,7 +1693,14 @@ int present_frame(const uint32_t *fb, int w, int h)
     }
     if (menu_open) menu.poll(pads);
     load_pending_preset();
-    if (menu_open) draw_menu(); else if (!draw_wait()) draw_toast();
+    static const char *put_away = getenv("NGL_TEST_MINIMIZE");      /* test: the window put away at frame N */
+    if (put_away && frame_count == (size_t)atol(put_away)) SDL_MinimizeWindow(win);
+    /* put away (a host who goes to a chat to send the code): the size is 0 then, and the cards would be drawn with
+       letters of a size below nothing, which ends the program */
+    const ImVec2 shown = ImGui::GetMainViewport()->Size;
+    if (shown.x < 16 || shown.y < 16) { }
+    else if (menu_open) draw_menu();
+    else if (!draw_wait()) draw_toast();
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     test_shot();

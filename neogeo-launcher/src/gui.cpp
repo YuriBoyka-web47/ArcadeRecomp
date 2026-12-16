@@ -19,6 +19,7 @@
 #include <SDL.h>
 #ifdef _WIN32
 #include <SDL_syswm.h>
+#include <shlobj.h>
 #endif
 #include "settings.h"
 #include "fullscreen.h"
@@ -46,6 +47,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <sstream>
 #include <random>
 #include <thread>
 #include <vector>
@@ -59,12 +61,13 @@
 #include "platform.h"
 #include "miniz.h"
 
-#define ARCADE_RELEASE "0.5"   /* the Arcade Launcher's own release; NGL_VERSION is the Neo Geo Launcher it is built on (both sides of a match compare that one) */
+#define ARCADE_RELEASE "0.6"   /* the Arcade Launcher's own release; NGL_VERSION is the Neo Geo Launcher it is built on (both sides of a match compare that one) */
 
 extern "C" {
 #include "recomp_rt.h"
 const char *cart_title(const char *set, const char **year, const char **maker);
 const char *cart_canonical_set(const char *set);
+const char *cart_identify(const char *zip_path);
 bool cart_probe(const char *path, bool *kizuna);
 bool disc_archive_is_cd(const char *zip, char *title, size_t size);
 bool cart_neo_info(const char *path, char name[34], char maker[18], unsigned *year);
@@ -124,7 +127,8 @@ void save_settings() { ngl::save_settings(g_cfg); }
 
 /* ---------- library -------------------------------------------------------- */
 enum class Sys { CD, AES, CPS };
-enum class Status { Unknown, Untranslated, Queued, Translating, Native, Failed, Outdated };   /* Outdated: library of an older translator generation */
+enum class Status { Unknown, Untranslated, Queued, Translating, Native, Failed, Outdated,   /* Outdated: library of an older translator generation */
+                    Bad, Missing };   /* ArcadeRecomp: the file cannot be read as a game (Game::why); half of a CPS game (Game::need) */
 
 struct Game {
     std::string path, title, set, year, maker;
@@ -139,10 +143,14 @@ struct Game {
     int four_player = -1;    /* Kizuna board variant, or -1 for games without a choice */
     std::string key() const { return four_player == 1 ? path + "\t4p" : path; }
     const char *board_arg() const { return four_player < 0 ? nullptr : four_player ? "--four-player" : "--two-player"; }
+    std::string need;         /* CPS: the file that is missing ("punisheru.zip", "dino.exe"); empty: complete */
+    std::string why;          /* Status::Bad: what is wrong with the file, in plain words */
     bool dup = false;         /* another copy of a game listed earlier (same cartridge set or CD id): hidden */
 };
 
 std::vector<Game> g_games;
+/* a game of the list (not a second copy, and not one that still lacks a file) */
+bool counted(const Game &g) { return !g.dup && g.need.empty(); }
 std::mutex g_mx;              /* guards Game::id while the id worker runs */
 
 std::string lower(std::string s)
@@ -180,7 +188,30 @@ void set_cart_title(Game &g, const char *set)
 }
 
 /* ArcadeRecomp: programs (.exe) and ZIPs met while the folders are looked through, in the order found, for the CPS games */
-struct Found { std::vector<std::string> programs, zips; };
+struct Found { std::vector<std::string> programs, zips, packed, loose; };   /* packed: .7z, .rar and ZIPs in a ZIP; loose: folders of unpacked ROM files */
+std::atomic<bool> g_scan_stop{false};   /* the launcher is closing: a look through a big folder ends at once */
+
+/* a file of a kind the launcher knows: added to what was found, when it is a game */
+void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &out, Found &found, const std::function<void(Game &)> &use_dat);
+struct CpsName;
+const CpsName *cps_name(const std::string &program);
+bool cps_set_name(const std::string &set);
+bool zip_has_game(const std::string &zip, const CpsName &n);
+void list_folder(const std::string &dir, Found &f);
+std::string parent_of(const std::string &p);
+
+/* a loose ROM file of a Neo Geo cartridge by its name (232-p1.p1, kof97_c1.rom): 'p', 'c', 's', 'm', 'v' or 0 */
+char rom_kind(const std::string &path)
+{
+    const std::string n = lower(path.substr(path.rfind('/') + 1)), x = ext_of(n);
+    auto is = [](const std::string &s) { return (s.size() == 2 || (s.size() == 3 && s[0] == 'v')) && strchr("pcsmv", s[0]) && isdigit((unsigned char)s[1]) && (s.size() == 2 || isdigit((unsigned char)s[2])); };
+    if (x == "sp2") return 'p';
+    if (is(x)) return x[0];
+    if (x != "rom" && x != "bin") return 0;
+    const std::string s = n.substr(0, n.size() - 4);
+    const size_t at = s.find_last_of("-_");
+    return at != std::string::npos && is(s.substr(at + 1)) ? s[at + 1] : 0;
+}
 
 void scan_dir(const std::string &dir, int depth, std::vector<Game> &out, Found &found)
 {
@@ -194,60 +225,158 @@ void scan_dir(const std::string &dir, int depth, std::vector<Game> &out, Found &
         if (!it->second.year.empty()) g.year = it->second.year;
         if (!it->second.maker.empty()) g.maker = it->second.maker;
     };
-    while (dirent *e = readdir(d)) {
+    int p_roms = 0, c_roms = 0;
+    while (dirent *e = g_scan_stop ? nullptr : readdir(d)) {
         if (e->d_name[0] == '.') continue;
         std::string p = dir + "/" + e->d_name;
         struct stat st;
         if (stat(p.c_str(), &st)) continue;
         if (S_ISDIR(st.st_mode)) { if (depth < 3) scan_dir(p, depth + 1, out, found); continue; }
-        std::string x = ext_of(p);
-        if (x == "exe") found.programs.push_back(p);
-        else if (x == "zip") found.zips.push_back(p);
-        Game g;
-        g.path = p; g.size = st.st_size; g.mtime = st.st_mtime;
-        if (x == "chd" || x == "cue" || x == "iso") {
-            g.sys = Sys::CD;
-            g.title = stem_of(p);
-        } else if (char cd_title[256]; x == "zip" && disc_archive_is_cd(p.c_str(), cd_title, sizeof cd_title)) {
-            g.sys = Sys::CD;                     /* CD image (CUE sheet or ISO) packed in a ZIP */
-            g.title = cd_title;
-        } else if (x == "neo" || x == "zip") {
-            bool kizuna;
-            if (!cart_probe(p.c_str(), &kizuna)) continue;
-            g.sys = Sys::AES;
-            if (kizuna) {
-                g.four_player = 0;
-                set_cart_title(g, "kizuna");
-                out.push_back(g);
-                g.four_player = 1;
-                set_cart_title(g, "kizuna4p");
-            } else if (x == "zip") {
-                std::string stem = stem_of(p);
-                const char *set = cart_canonical_set(stem.c_str());
-                if (!strcasecmp(set, "kizuna") || !strcasecmp(set, "kizuna4p")) g.title = stem;
-                else set_cart_title(g, set);
-            } else {
-                /* .neo: a known set name as file name (aof2.neo), else the title in the header
-                   (NeoBuilder files with any name), else the file name */
-                std::string stem = stem_of(p);
-                const char *set = cart_canonical_set(stem.c_str());
-                char name[34], maker[18]; unsigned year = 0;
-                const char *year_text = nullptr, *maker_text = nullptr;
-                if (const char *title = cart_title(set, &year_text, &maker_text)) {
-                    g.title = title;             /* g.set stays empty: duplicates by game id */
-                    if (year_text) g.year = year_text;
-                    if (maker_text) g.maker = maker_text;
-                } else if (cart_neo_info(p.c_str(), name, maker, &year) && name[0]) {
-                    g.title = name;
-                    if (maker[0]) g.maker = maker;
-                    if (year >= 1990 && year <= 2099) g.year = std::to_string(year);
-                } else g.title = stem;
-            }
-        } else continue;
-        if (g.four_player < 0) use_dat(g);
-        out.push_back(g);
+        const char kind = rom_kind(p);
+        p_roms += kind == 'p'; c_roms += kind == 'c';
+        scan_file(p, st, out, found, use_dat);
     }
     closedir(d);
+    if (p_roms && c_roms > 1) found.loose.push_back(dir);
+}
+
+/* ---- games found without being told: where people keep downloaded files. Only what is certainly a game is taken (a
+   Neo Geo cartridge, a CPS program); the files stay where they are, and nothing leaves the PC. */
+struct Place { std::string dir; int depth; };
+std::vector<Place> usual_places()
+{
+    std::vector<Place> list;
+    if (const char *t = getenv("NGL_TEST_PLACES")) { if (*t) list.push_back({ t, 4 }); return list; }   /* test: this place only */
+    auto add = [&](std::string d, int depth) {
+        for (auto &c : d) if (c == '\\') c = '/';
+        while (d.size() > 3 && d.back() == '/') d.pop_back();
+        struct stat st;
+        if (d.empty() || stat(d.c_str(), &st) || !S_ISDIR(st.st_mode)) return;
+        for (auto &p : list) if (lower(p.dir) == lower(d)) return;
+        list.push_back({ d, depth });
+    };
+    add(plat_exe_dir(), 2);
+    const std::string up = parent_of(plat_exe_dir());
+    if (up.size() > 3) add(up, 2);                 /* (not a whole drive) */
+#ifdef _WIN32
+    static const GUID downloads = { 0x374DE290, 0x123F, 0x4565, { 0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B } },
+                      desktop = { 0xB4BFCC3A, 0xDB2C, 0x424C, { 0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41 } },
+                      documents = { 0xFDD39AD0, 0x238F, 0x46AF, { 0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7 } };
+    for (const GUID *id : { &downloads, &desktop, &documents }) {
+        PWSTR w = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(*id, 0, nullptr, &w)) && w) {
+            char p[2048] = "";
+            WideCharToMultiByte(CP_UTF8, 0, w, -1, p, sizeof p, nullptr, nullptr);
+            add(p, 4);
+        }
+        CoTaskMemFree(w);
+    }
+    const DWORD drives = GetLogicalDrives();       /* a folder at the top of a drive that is named after games: D:/Neo, E:/Roms */
+    for (int i = 0; i < 26; i++) {
+        const std::string root = std::string(1, (char)('A' + i)) + ":/";
+        if (!(drives & (1u << i)) || GetDriveTypeA(root.c_str()) != DRIVE_FIXED) continue;
+        DIR *d = opendir(root.c_str());
+        if (!d) continue;
+        while (dirent *e = readdir(d)) {
+            const std::string n = lower(e->d_name);
+            for (const char *w : { "neo", "rom", "arcade", "mame", "fbn", "cps", "emul", "retro", "games" })
+                if (n.find(w) != std::string::npos) { add(root + e->d_name, 4); break; }
+        }
+        closedir(d);
+    }
+#else
+    if (const char *h = getenv("HOME")) for (const char *s : { "/Downloads", "/Desktop", "/Documents", "/roms", "/Games" }) add(std::string(h) + s, 4);
+#endif
+    return list;
+}
+/* one of those places; `left`: how many more files may be looked at (a huge folder does not hold the launcher up) */
+void scan_place(const std::string &dir, int depth, int &left, const std::set<std::string> &done, std::vector<Game> &out, Found &found)
+{
+    if (left <= 0 || done.count(lower(dir))) return;
+    DIR *d = opendir(dir.c_str());
+    if (!d) return;
+    int p_roms = 0, c_roms = 0;
+    std::vector<std::string> dirs;
+    while (dirent *e = g_scan_stop || left <= 0 ? nullptr : readdir(d)) {
+        const std::string n = lower(e->d_name);
+        if (n[0] == '.' || n[0] == '$') continue;
+        left--;
+        const std::string p = dir + "/" + e->d_name, x = ext_of(p);
+        const bool file = x == "zip" || x == "neo" || x == "exe" || x == "7z" || x == "rar";
+        const char kind = rom_kind(p);
+        p_roms += kind == 'p'; c_roms += kind == 'c';
+        struct stat st;
+        if (!file && kind) continue;
+        if (stat(p.c_str(), &st)) continue;
+        if (S_ISDIR(st.st_mode)) {
+            static const std::set<std::string> skip = { "node_modules", "windows", "program files", "program files (x86)", "appdata", "user", "python", "tcc", "tools", "build", "steamapps" };
+            if (depth > 0 && !skip.count(n)) dirs.push_back(p);
+            continue;
+        }
+        if (!file || done.count(lower(p))) continue;
+        if (x == "exe") { if (cps_name(lower(stem_of(p)))) found.programs.push_back(p); continue; }
+        bool kizuna;
+        if ((x == "zip" || x == "neo") && cart_probe(p.c_str(), &kizuna)) { scan_file(p, st, out, found, nullptr); continue; }
+        if (x == "zip") found.zips.push_back(p);
+        if (x != "neo") found.packed.push_back(p);
+    }
+    closedir(d);
+    if (p_roms && c_roms > 1) found.loose.push_back(dir);
+    for (auto &s : dirs) scan_place(s, depth - 1, left, done, out, found);
+}
+
+
+void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &out, Found &found, const std::function<void(Game &)> &use_dat)
+{
+    std::string x = ext_of(p);
+    if (x == "exe") found.programs.push_back(p);
+    else if (x == "zip") found.zips.push_back(p);
+    else if (x == "7z" || x == "rar") found.packed.push_back(p);
+    Game g;
+    g.path = p; g.size = st.st_size; g.mtime = st.st_mtime;
+    if (x == "chd" || x == "cue" || x == "iso") {
+        g.sys = Sys::CD;
+        g.title = stem_of(p);
+    } else if (char cd_title[256]; x == "zip" && disc_archive_is_cd(p.c_str(), cd_title, sizeof cd_title)) {
+        g.sys = Sys::CD;                     /* CD image (CUE sheet or ISO) packed in a ZIP */
+        g.title = cd_title;
+    } else if (x == "neo" || x == "zip") {
+        bool kizuna;
+        if (!cart_probe(p.c_str(), &kizuna)) { if (x == "zip") found.packed.push_back(p); return; }
+        g.sys = Sys::AES;
+        if (kizuna) {
+            g.four_player = 0;
+            set_cart_title(g, "kizuna");
+            out.push_back(g);
+            g.four_player = 1;
+            set_cart_title(g, "kizuna4p");
+        } else if (x == "zip") {
+            std::string stem = stem_of(p);
+            const char *set = cart_canonical_set(stem.c_str());
+            if (!cart_title(set, nullptr, nullptr))   /* a ZIP with a name of its own: known by what is in it */
+                if (const char *real = cart_identify(p.c_str())) set = real;
+            if (!strcasecmp(set, "kizuna") || !strcasecmp(set, "kizuna4p")) g.title = stem;
+            else set_cart_title(g, set);
+        } else {
+            /* .neo: a known set name as file name (aof2.neo), else the title in the header
+               (NeoBuilder files with any name), else the file name */
+            std::string stem = stem_of(p);
+            const char *set = cart_canonical_set(stem.c_str());
+            char name[34], maker[18]; unsigned year = 0;
+            const char *year_text = nullptr, *maker_text = nullptr;
+            if (const char *title = cart_title(set, &year_text, &maker_text)) {
+                g.title = title;             /* g.set stays empty: duplicates by game id */
+                if (year_text) g.year = year_text;
+                if (maker_text) g.maker = maker_text;
+            } else if (cart_neo_info(p.c_str(), name, maker, &year) && name[0]) {
+                g.title = name;
+                if (maker[0]) g.maker = maker;
+                if (year >= 1990 && year <= 2099) g.year = std::to_string(year);
+            } else g.title = stem;
+        }
+    } else return;
+    if (g.four_player < 0 && use_dat) use_dat(g);
+    out.push_back(g);
 }
 
 /* CPS games (ArcadeRecomp). A CPS game is its own program, built with cps2recomp, and the player's own ROM set:
@@ -259,7 +388,7 @@ void scan_dir(const std::string &dir, int depth, std::vector<Game> &out, Found &
    ROM sets in "Games" inside it, and either of the two may be the folder that was chosen.
    A program is not always named after its ROM set (punisher.exe plays punisheru.zip): cps_names.inc says which belongs.
    Nothing is translated here: the program holds the game's code. A program without its ROM set, or a ROM set without its
-   program, cannot be played and is not listed; g_cps_note says so. */
+   program, cannot be played: it is listed apart ("Missing a file"), with a button to choose what it lacks. */
 struct CpsName { const char *program, *set, *parent, *title, *crcs; };
 const CpsName CPS_NAMES[] = {
 #include "cps_names.inc"
@@ -271,6 +400,11 @@ const CpsName *cps_name(const std::string &program)
 }
 std::string cps_dir() { return std::string(plat_exe_dir()) + "/cps"; }
 std::string games_folder() { return std::string(plat_exe_dir()) + "/games"; }   /* ArcadeRecomp: the default place for game files */
+bool cps_set_name(const std::string &set)
+{
+    for (auto &n : CPS_NAMES) if (set == lower(n.set) || set == n.program) return true;
+    return false;
+}
 std::string parent_of(const std::string &p)
 {
     size_t s = p.rfind('/');
@@ -297,6 +431,8 @@ void list_folder(const std::string &dir, Found &found)
 /* does the ZIP hold every program file of the game (by checksum, whatever the files and folders in it are called)? */
 bool zip_has_game(const std::string &zip, const CpsName &n)
 {
+    static std::mutex m;
+    std::lock_guard<std::mutex> lk(m);
     static std::map<std::string, std::set<std::string>> known;   /* path, size and time -> the checksums in it */
     struct stat st;
     if (stat(zip.c_str(), &st)) return false;
@@ -337,11 +473,138 @@ std::map<std::string, std::string> read_titles(const std::string &dir)
     return titles;
 }
 
-/* found: what the walk through the game folders met */
-void scan_cps(const std::vector<std::string> &rom_dirs, const Found &walked, std::vector<Game> &out)
+/* found: what the walk through the game folders met. files: the files that were added one by one */
+/* ---- games packed in another way: a .7z or .rar, a ZIP with the game's ZIP in it, a folder of unpacked ROM files.
+   Made into a normal .zip once, in the launcher's own folder; the player's file stays as it is. "" when there is no
+   game in it. */
+std::string unpacked_dir() { return cache_dir() + "/unpacked"; }
+void remove_tree(const std::string &dir)       /* (only ever a working folder of our own, inside unpacked_dir()) */
+{
+    std::error_code ec;
+    if (dir.rfind(unpacked_dir() + "/", 0) == 0) std::filesystem::remove_all(std::filesystem::u8path(dir), ec);
+}
+bool zip_files(const std::vector<std::string> &files, const std::string &to)
+{
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    const std::string tmp = to + ".part";
+    if (!mz_zip_writer_init_file(&z, tmp.c_str(), 0)) return false;
+    bool ok = true;
+    for (auto &f : files) ok = ok && mz_zip_writer_add_file(&z, f.substr(f.rfind('/') + 1).c_str(), f.c_str(), nullptr, 0, 1);
+    ok = ok && mz_zip_writer_finalize_archive(&z);
+    mz_zip_writer_end(&z);
+    if (ok) { remove(to.c_str()); ok = plat_rename(tmp.c_str(), to.c_str()) == 0; }
+    if (!ok) remove(tmp.c_str());
+    return ok;
+}
+bool known_zip(const std::string &p)
+{
+    bool kizuna;
+    if (cart_probe(p.c_str(), &kizuna)) return true;
+    for (auto &n : CPS_NAMES) if (zip_has_game(p, n)) return true;
+    return false;
+}
+std::vector<std::string> unpack_game(const std::string &src, bool folder)
+{
+    std::vector<std::string> made;
+    struct stat st;
+    if (stat(src.c_str(), &st)) return made;
+    unsigned h = 2166136261u;                      /* a place of its own for each file, size and date */
+    for (unsigned char c : src + "|" + std::to_string((long long)st.st_size) + "|" + std::to_string((long long)st.st_mtime)) h = (h ^ c) * 16777619u;
+    char hex[16];
+    snprintf(hex, sizeof hex, "%08x", h);
+    const std::string dir = unpacked_dir() + "/" + hex, done = dir + "/done.txt";
+    if (exists(done)) {
+        Found f;
+        list_folder(dir, f);
+        return f.zips;
+    }
+    const std::string x = folder ? "" : ext_of(src), stem = folder ? src.substr(src.rfind('/') + 1) : stem_of(src);
+    auto roms_of = [](const std::string &d) {
+        std::vector<std::string> v;
+        if (DIR *o = opendir(d.c_str())) {
+            while (dirent *e = readdir(o)) if (rom_kind(e->d_name)) v.push_back(d + "/" + e->d_name);
+            closedir(o);
+        }
+        return v;
+    };
+    if (folder) {
+        std::vector<std::string> files = roms_of(src);
+        mkdirs(dir);
+        if (files.size() >= 4 && zip_files(files, dir + "/" + stem + ".zip")) made.push_back(dir + "/" + stem + ".zip");
+    } else if (x == "zip") {                       /* the game's ZIP in a ZIP */
+        mz_zip_archive z;
+        memset(&z, 0, sizeof z);
+        if (!mz_zip_reader_init_file(&z, src.c_str(), 0)) return made;
+        for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && !g_scan_stop; i++) {
+            mz_zip_archive_file_stat fs;
+            if (!mz_zip_reader_file_stat(&z, i, &fs) || fs.m_is_directory || ext_of(fs.m_filename) != "zip" || fs.m_uncomp_size > (300u << 20)) continue;
+            std::string n = fs.m_filename;
+            for (auto &c : n) if (c == '\\' || c == ':') c = '/';
+            n = n.substr(n.rfind('/') + 1);
+            mkdirs(dir);
+            if (!mz_zip_reader_extract_to_file(&z, i, (dir + "/" + n).c_str(), 0)) continue;
+            if (known_zip(dir + "/" + n)) made.push_back(dir + "/" + n); else remove((dir + "/" + n).c_str());
+        }
+        mz_zip_reader_end(&z);
+        if (made.empty()) return made;             /* (looked at again next time: cheap) */
+    }
+#ifdef _WIN32
+    else {                                         /* .7z, .rar: Windows 11's own tar reads them */
+        const char *win = getenv("WINDIR");
+        const std::string tar = std::string(win ? win : "C:/Windows") + "/System32/tar.exe";
+        const char *list[] = { tar.c_str(), "-tf", src.c_str(), nullptr };
+        char *c = exists(tar) ? plat_capture(list) : nullptr;
+        if (!c) return made;
+        bool game = false;
+        std::stringstream lines(c);
+        free(c);
+        for (std::string l; std::getline(lines, l);) {
+            while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
+            const std::string s = lower(stem_of(l));
+            game |= rom_kind(l) == 'c' || (ext_of(l) == "zip" && (cart_title(s.c_str(), nullptr, nullptr) || cps_set_name(s)));
+        }
+        if (!game) return made;
+        const std::string in = dir + "/in";
+        mkdirs(in);
+        const char *take[] = { tar.c_str(), "-xf", src.c_str(), "-C", in.c_str(), nullptr };
+        if (char *o = plat_capture(take)) free(o);
+        std::function<void(const std::string &, int)> look = [&](const std::string &d, int depth) {
+            std::vector<std::string> files = roms_of(d);
+            if (files.size() >= 4) {
+                const std::string n = d == in ? stem : d.substr(d.rfind('/') + 1), to = dir + "/" + n + ".zip";
+                if (zip_files(files, to)) made.push_back(to);
+            }
+            std::vector<std::string> subs;
+            if (DIR *o = opendir(d.c_str())) {
+                while (dirent *e = readdir(o)) {
+                    if (e->d_name[0] == '.') continue;
+                    const std::string p = d + "/" + e->d_name;
+                    struct stat s;
+                    if (stat(p.c_str(), &s)) continue;
+                    if (S_ISDIR(s.st_mode)) subs.push_back(p);
+                    else if (ext_of(p) == "zip" && known_zip(p)) { const std::string to = dir + "/" + e->d_name; if (!plat_rename(p.c_str(), to.c_str())) made.push_back(to); }
+                }
+                closedir(o);
+            }
+            if (depth < 4) for (auto &s : subs) look(s, depth + 1);
+        };
+        look(in, 0);
+        remove_tree(in);
+    }
+#endif
+    if (!made.empty()) {
+        if (FILE *f = fopen(done.c_str(), "w")) { fprintf(f, "made from %s\n", src.c_str()); fclose(f); }
+        launcher_log("unpacked %s: %d game file(s)", src.c_str(), (int)made.size());
+    }
+    return made;
+}
+
+void scan_cps(const std::vector<std::string> &rom_dirs, const std::vector<std::string> &files, const Found &walked, std::vector<Game> &out,
+              std::string &note, std::vector<std::string> &watch)
 {
     Found own, all;
-    g_cps_watch = { cps_dir(), cps_dir() + "/roms" };
+    watch = { cps_dir(), cps_dir() + "/roms" };
     list_folder(cps_dir(), own);
     list_folder(cps_dir() + "/roms", own);
     all = own;
@@ -360,7 +623,28 @@ void scan_cps(const std::vector<std::string> &rom_dirs, const Found &walked, std
         for (const char *sub : { "/Games", "/roms", "/rom" }) list_folder(up + sub, f);
         all.programs.insert(all.programs.end(), f.programs.begin(), f.programs.end());
         all.zips.insert(all.zips.end(), f.zips.begin(), f.zips.end());
-        g_cps_watch.push_back(up);
+        watch.push_back(up);
+    }
+    /* a file added by itself: its other half is looked for beside it (one folder up too, and in "Games" there) */
+    for (auto &file : files) {
+        const std::string x = ext_of(file), stem = lower(stem_of(file)), dir = parent_of(file), up = parent_of(dir);
+        Found f;
+        if (x == "zip") {
+            for (auto &d : { dir, up }) if (!d.empty()) list_folder(d, f);
+            for (auto &p : f.programs) {
+                const CpsName *n = cps_name(lower(stem_of(p)));
+                if (n && (stem == lower(n->set) || stem == n->program || zip_has_game(file, *n))) all.programs.push_back(p);
+            }
+        } else if (x == "exe") {
+            const CpsName *n = cps_name(stem);
+            if (!n) continue;
+            list_folder(dir, f);
+            for (const char *sub : { "/Games", "/roms", "/rom" }) list_folder(dir + sub, f);
+            for (auto &z : f.zips) {
+                const std::string zs = lower(stem_of(z));
+                if (zs == lower(n->set) || zs == stem || zip_has_game(z, *n)) all.zips.push_back(z);
+            }
+        }
     }
     std::map<std::string, std::vector<std::string>> zips;   /* ZIP name -> where, first found first */
     for (auto &z : all.zips) zips[lower(stem_of(z))].push_back(z);
@@ -380,9 +664,11 @@ void scan_cps(const std::vector<std::string> &rom_dirs, const Found &walked, std
         if (listed.count(name)) continue;             /* the first place a game is found in wins */
         std::string rom;
         if (n) {
+            for (auto &f : files) if (rom.empty() && ext_of(f) == "zip" && zip_has_game(f, *n)) rom = f;   /* chosen by the player: before any other */
             std::vector<std::string> names = { lower(n->set), name, lower(n->parent) };
             for (auto &zn : names) if (rom.empty() && !zn.empty() && zips.count(zn))
                 for (auto &z : zips[zn]) if (zip_has_game(z, *n)) { rom = z; break; }
+            for (auto &z : all.zips) if (rom.empty() && zip_has_game(z, *n)) rom = z;   /* a ZIP with a name of its own */
             /* none that is certainly right: the set by its name (its files may be shared with its parent's ZIP) */
             for (int i = 0; i < 2 && rom.empty(); i++) if (zips.count(names[(size_t)i])) rom = zips[names[(size_t)i]][0];
         } else rom = zips[name][0];
@@ -404,19 +690,39 @@ void scan_cps(const std::vector<std::string> &rom_dirs, const Found &walked, std
     }
 
     /* what was found only in part */
-    g_cps_note.clear();
+    auto half = [&](const CpsName &n, const std::string &program, const std::string &path, const std::string &need) {
+        Game g;
+        g.sys = Sys::CPS;
+        g.program = program;
+        g.path = path;
+        g.set = n.program;
+        g.id = "cps-" + std::string(n.program);
+        g.title = n.title;
+        g.need = need;
+        g.status = Status::Missing;
+        out.push_back(g);
+    };
+    note.clear();
     std::string roms_alone, programs_alone;
     int nr = 0, np = 0;
     for (auto &n : CPS_NAMES) {
         const bool has = programs.count(n.program) != 0;
-        if (has && !listed.count(n.program)) { if (np++ < 3) programs_alone += std::string(np > 1 ? ", " : "") + n.set + ".zip"; }
-        if (!has && zips.count(lower(n.set)) && !used.count(zips[lower(n.set)][0])) {
+        if (has && !listed.count(n.program)) {
+            if (np++ < 3) programs_alone += std::string(np > 1 ? ", " : "") + n.set + ".zip";
+            for (auto &p : all.programs) if (lower(stem_of(p)) == n.program) { half(n, p, p, n.set + std::string(".zip")); break; }
+        }
+        if (!has) {
+            std::string rom;
+            if (zips.count(lower(n.set))) rom = zips[lower(n.set)][0];
+            for (auto &z : all.zips) if (rom.empty() && zip_has_game(z, n)) rom = z;
+            if (rom.empty() || used.count(rom)) continue;
             if (nr++ < 3) roms_alone += std::string(nr > 1 ? ", " : "") + n.program + ".exe";
+            half(n, "", rom, n.program + std::string(".exe"));
         }
     }
-    if (nr) g_cps_note = std::to_string(nr) + (nr == 1 ? " Capcom CPS ROM set has" : " Capcom CPS ROM sets have") + " no game program yet. Needed: " + roms_alone
+    if (nr) note = std::to_string(nr) + (nr == 1 ? " Capcom CPS ROM set has" : " Capcom CPS ROM sets have") + " no game program yet. Needed: " + roms_alone
                        + (nr > 3 ? " and more" : "") + ". Choose the folder the programs are in, too.";
-    else if (np && listed.empty()) g_cps_note = std::to_string(np) + (np == 1 ? " Capcom CPS game program has" : " Capcom CPS game programs have") + " no ROM set yet. Needed: "
+    else if (np && listed.empty()) note = std::to_string(np) + (np == 1 ? " Capcom CPS game program has" : " Capcom CPS game programs have") + " no ROM set yet. Needed: "
                        + programs_alone + (np > 3 ? " and more" : "") + ". Choose the folder your ROM sets are in, too.";
 }
 
@@ -451,27 +757,103 @@ void save_idcache()
 }
 
 void mark_duplicates();
-void rescan()
+/* what a look through the folders found. Made on any thread; put in place (apply_scan) on the launcher's own */
+struct Scan {
+    std::vector<Game> games; std::string note; std::vector<std::string> watch;
+    bool behind = false;
+    std::map<std::string, std::vector<std::string>> unpacked;   /* a packed file or folder -> the ZIPs made of it */
+};
+std::map<std::string, std::vector<std::string>> g_unpacked;
+Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::string> &files, bool behind, bool places)
 {
-    std::vector<Game> v;
+    Scan r;
     Found found;
-    for (auto &d : g_cfg.rom_dirs) scan_dir(d, 0, v, found);
-    scan_cps(g_cfg.rom_dirs, found, v);
-    for (size_t i = 0; i < v.size(); i++) v[i].order = (int)i;
-    std::sort(v.begin(), v.end(), [](const Game &a, const Game &b) { return lower(a.title) < lower(b.title); });
-    for (auto &g : v) {
+    for (auto &d : dirs) scan_dir(d, 0, r.games, found);
+    std::set<std::string> seen;
+    for (auto &g : r.games) seen.insert(g.path);
+    for (auto &z : found.zips) seen.insert(z);
+    for (auto &p : found.programs) seen.insert(p);
+    for (auto &p : files) {
+        struct stat st;
+        if (!seen.insert(p).second || stat(p.c_str(), &st) || S_ISDIR(st.st_mode)) continue;
+        scan_file(p, st, r.games, found, nullptr);
+    }
+    std::vector<std::string> watch;
+    if (places) {
+        std::set<std::string> done;                /* (looked through already) */
+        for (auto &d : dirs) done.insert(lower(d));
+        for (auto &p : seen) done.insert(lower(p));
+        for (auto &p : usual_places()) {
+            int left = 30000;
+            scan_place(p.dir, p.depth, left, done, r.games, found);
+            watch.push_back(p.dir);
+            done.insert(lower(p.dir));
+        }
+    }
+    if (behind) {   /* (on the other thread only: unpacking takes a while) */
+        auto take = [&](const std::string &src, bool folder) {
+            if (g_scan_stop || src.rfind(unpacked_dir(), 0) == 0) return;
+            for (auto &z : unpack_game(src, folder)) {
+                struct stat st;
+                if (stat(z.c_str(), &st)) continue;
+                scan_file(z, st, r.games, found, nullptr);
+                r.unpacked[src].push_back(z);
+            }
+        };
+        const std::vector<std::string> packed = found.packed, loose = found.loose;
+        for (auto &p : packed) {
+            bool cps = false;                      /* (a CPS ROM set is a ZIP without a cartridge in it: nothing to unpack) */
+            if (ext_of(p) == "zip") for (auto &n : CPS_NAMES) cps = cps || zip_has_game(p, n);
+            if (!cps) take(p, false);
+        }
+        for (auto &d : loose) take(d, true);
+    }
+    scan_cps(dirs, files, found, r.games, r.note, r.watch);
+    r.watch.insert(r.watch.end(), watch.begin(), watch.end());
+    for (size_t i = 0; i < r.games.size(); i++) r.games[i].order = (int)i;
+    std::sort(r.games.begin(), r.games.end(), [](const Game &a, const Game &b) { return lower(a.title) < lower(b.title); });
+    return r;
+}
+std::map<std::string, std::string> g_bad;   /* id_key -> why the file cannot be read as a game (this run; guarded by g_mx) */
+void apply_scan(Scan &r)
+{
+    g_cps_note = r.note;
+    g_cps_watch = r.watch;
+    if (r.behind) g_unpacked = r.unpacked;
+    std::lock_guard<std::mutex> lk(g_mx);
+    for (auto &g : r.games) {
         auto it = g_idcache.find(id_key(g));
         if (it != g_idcache.end()) g.id = it->second;
+        for (auto &old : g_games) if (old.key() == g.key() && old.sys == g.sys && old.need == g.need) { g.status = old.status; break; }   /* (until the next look) */
     }
-    std::lock_guard<std::mutex> lk(g_mx);
-    g_games.swap(v);
+    g_games.swap(r.games);
     mark_duplicates();
     if (const char *list = getenv("NGL_GUI_TEST_LIST"))   /* test: what was found, a game a line */
         if (FILE *f = fopen(list, "w")) {
-            for (auto &g : g_games) if (!g.dup) fprintf(f, "%s\t%s\t%s\t%s\n", g.sys == Sys::CPS ? "cps" : "neo", g.title.c_str(), g.program.c_str(), g.path.c_str());
+            for (auto &g : g_games) if (counted(g)) fprintf(f, "%s\t%s\t%s\t%s\n", g.sys == Sys::CPS ? "cps" : "neo", g.title.c_str(), g.program.c_str(), g.path.c_str());
+            for (auto &g : g_games) if (!g.need.empty()) fprintf(f, "missing\t%s\t%s\t%s\n", g.title.c_str(), g.need.c_str(), g.path.c_str());
             fprintf(f, "note\t%s\n", g_cps_note.c_str());
             fclose(f);
         }
+}
+std::future<Scan> g_scan;                   /* a look through the folders on another thread (a folder can be very big) */
+bool g_scan_again = false;
+std::vector<std::function<void()>> g_scan_done;   /* what to do with the new list (poll_scan) */
+void rescan_behind(std::function<void()> done)
+{
+    if (done) g_scan_done.push_back(std::move(done));
+    if (g_scan.valid()) { g_scan_again = true; return; }
+    g_scan = std::async(std::launch::async, [dirs = g_cfg.rom_dirs, files = g_cfg.rom_files, find = g_cfg.find_games]() {
+        Scan r = scan_all(dirs, files, true, find);
+        r.behind = true;
+        return r;
+    });
+}
+void rescan()
+{
+    if (g_scan.valid()) { g_scan_again = true; return; }   /* one at a time: the running one is followed by another */
+    Scan r = scan_all(g_cfg.rom_dirs, g_cfg.rom_files, false, false);
+    apply_scan(r);
 }
 
 /* favourite flag and play statistics of every game (after a scan and when a game has ended) */
@@ -498,7 +880,22 @@ std::atomic<bool> g_id_busy{false};
 std::atomic<bool> g_id_dirty{false};
 std::atomic<int> g_id_todo{0};
 
-std::string run_print_id(const Game &g)
+/* the messages of a failed check in words a player can do something with */
+std::string plain_reason(const std::string &raw)
+{
+    auto has = [&](const char *w) { return raw.find(w) != std::string::npos; };
+    if (has("not a readable ZIP")) return "The .zip file is damaged, or not a real .zip. Get the game again.";
+    if (has("SMA-protected")) return "This version of the game is protected in a way the launcher cannot read. Use another version of it.";
+    if (has("no S-ROM")) return "A file is missing in the .zip (the game's s1 file), or this version is protected. Use a complete copy.";
+    if (has("no P-ROM") || has("no M1-ROM") || has("incomplete")) return "Files are missing in the .zip. Use a complete copy of the game.";
+    if (has("without NEO-GEO header")) return "The game's program files are not right. Use another copy of the game.";
+    std::string last = raw;
+    while (!last.empty() && isspace((unsigned char)last.back())) last.pop_back();
+    if (size_t nl = last.rfind('\n'); nl != std::string::npos) last = last.substr(nl + 1);
+    return "The file could not be read as a game" + (last.empty() ? std::string(".") : ": " + last.substr(0, 120));
+}
+
+std::string run_print_id(const Game &g, std::string *why)
 {
     const auto &path = g.path;
     const char *argv[] = { g_exe.c_str(), path.c_str(), "--print-id", g.board_arg(), nullptr };
@@ -511,6 +908,7 @@ std::string run_print_id(const Game &g)
     if (nl != std::string::npos) out = out.substr(nl + 1);
     if (out.empty() || out.find_first_not_of("0123456789abcdef") != std::string::npos) {
         launcher_log("id of %s: unexpected output \"%s\"", path.c_str(), raw.substr(0, 300).c_str());
+        *why = plain_reason(raw);
         return "";
     }
     return out;
@@ -528,7 +926,7 @@ void start_id_worker()
             std::vector<Game> todo;
             {
                 std::lock_guard<std::mutex> lk(g_mx);
-                for (auto &g : g_games) if (g.id.empty()) todo.push_back(g);
+                for (auto &g : g_games) if (g.id.empty() && !g_bad.count(id_key(g))) todo.push_back(g);
             }
             g_id_todo = (int)todo.size();
             std::mutex qm;
@@ -537,14 +935,14 @@ void start_id_worker()
                 for (;;) {
                     size_t i;
                     { std::lock_guard<std::mutex> lk(qm); if (next >= todo.size()) return; i = next++; }
-                    std::string id = run_print_id(todo[i]);
+                    std::string why, id = run_print_id(todo[i], &why);
                     std::string key = id_key(todo[i]);
                     std::lock_guard<std::mutex> lk(g_mx);
                     if (!id.empty()) {
                         g_idcache[key] = id;
                         g_id_dirty = true;
                         for (auto &g : g_games) if (id_key(g) == key) g.id = id;
-                    }
+                    } else if (!why.empty()) g_bad[key] = why;
                     g_id_todo--;
                 }
             };
@@ -612,6 +1010,8 @@ extern plat_proc *g_game;
 
 /* Older libraries remain on disk until the translator atomically replaces them. */
 static std::string play_after_translation;
+static std::function<void()> g_when_ready;   /* ArcadeRecomp: what to do then instead of playing alone (host or join a match) */
+static void forget_waiting() { play_after_translation.clear(); g_when_ready = nullptr; }
 static int lib_generation(const std::string &dir)
 {
     int gen = 1;
@@ -687,6 +1087,7 @@ void poll_jobs()
     std::lock_guard<std::mutex> lk(g_mx);
     for (auto &g : g_games)
         if (g.key() == p) {
+            if (g.id.empty() && g_bad.count(id_key(g))) { g_queue.pop_front(); return; }   /* it never gets one */
             if (g.id.empty()) return;          /* wait for the id */
             g_queue.pop_front();
             std::string d = game_cache(g);
@@ -699,7 +1100,7 @@ void poll_jobs()
 
 void cancel_job()
 {
-    if (play_after_translation == g_job_path) play_after_translation.clear();
+    if (play_after_translation == g_job_path) forget_waiting();
     if (g_job) plat_stop(g_job);
 }
 
@@ -717,13 +1118,14 @@ void mark_duplicates()
     std::map<std::string, int> first;   /* key -> lowest scan order */
     /* ZIPs by set name (clones may share a P-ROM), .neo files and CDs by id once it is known */
     auto key = [](const Game &g) { return g.sys == Sys::AES && !g.set.empty() ? "set:" + lower(g.set) : g.id.empty() ? "" : (g.sys == Sys::CD ? "cd:" : "neo:") + g.id; };
+    auto order = [](const Game &g) { return g.order + (g.id.empty() && g_bad.count(id_key(g)) ? 1000000 : 0); };   /* (a copy that can be read wins) */
     for (auto &g : g_games) {
         std::string k = key(g);
         if (k.empty()) continue;
         auto it = first.find(k);
-        if (it == first.end() || g.order < it->second) first[k] = g.order;
+        if (it == first.end() || order(g) < it->second) first[k] = order(g);
     }
-    for (auto &g : g_games) { std::string k = key(g); g.dup = !k.empty() && first[k] != g.order; }
+    for (auto &g : g_games) { std::string k = key(g); g.dup = !k.empty() && first[k] != order(g); }
 }
 
 void refresh_status()
@@ -733,8 +1135,13 @@ void refresh_status()
     std::lock_guard<std::mutex> lk(g_mx);
     mark_duplicates();
     for (auto &g : g_games) {
-        if (g.sys == Sys::CPS) { g.status = Status::Native; continue; }   /* its program holds the game's code */
-        if (g.id.empty()) { g.status = Status::Unknown; continue; }
+        if (g.sys == Sys::CPS) { g.status = g.need.empty() ? Status::Native : Status::Missing; continue; }   /* its program holds the game's code */
+        if (g.id.empty()) {
+            auto bad = g_bad.find(id_key(g));
+            if (bad != g_bad.end()) { g.status = Status::Bad; g.why = bad->second; }
+            else g.status = std::find(g_queue.begin(), g_queue.end(), g.key()) != g_queue.end() ? Status::Queued : Status::Unknown;
+            continue;
+        }
         std::string d = game_cache(g);
         if (g.key() == g_job_path || lock_active(d)) g.status = Status::Translating;
         else if (std::find(g_queue.begin(), g_queue.end(), g.key()) != g_queue.end()) g.status = Status::Queued;
@@ -799,6 +1206,22 @@ DipInfo read_dips(const Game &g, int region)
     free(out);
     di.loaded = true;
     return di;
+}
+
+/* the list of a look through the folders is there: put in place (launcher's thread) */
+bool poll_scan()
+{
+    if (!g_scan.valid() || g_scan.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    Scan r = g_scan.get();
+    apply_scan(r);
+    refresh_meta();
+    start_id_worker();
+    refresh_status();
+    if (g_scan_again) { g_scan_again = false; rescan_behind(nullptr); return true; }   /* asked for again meanwhile: the callers wait for that one */
+    auto done = std::move(g_scan_done);
+    g_scan_done.clear();
+    for (auto &f : done) f();
+    return true;
 }
 
 /* ---------- playing -------------------------------------------------------- */
@@ -884,10 +1307,10 @@ void apply_library_fullscreen()
         ui.say(message);
 }
 
-enum Filter { F_ALL, F_FAVOURITES, F_RECENT, F_NEOGEO, F_CPS, F_CD, F_AES, F_NATIVE, F_NOT_NATIVE, F_COUNT };
+enum Filter { F_ALL, F_FAVOURITES, F_RECENT, F_NEOGEO, F_CPS, F_CD, F_AES, F_NATIVE, F_NOT_NATIVE, F_MISSING, F_COUNT };
 int g_filter = F_ALL;
 const char *filter_names[] = { "ALL GAMES", "FAVOURITES", "RECENTLY PLAYED", "NEO GEO", "CAPCOM CPS", "NEO GEO CD", "NEO GEO AES/MVS", "READY TO PLAY",
-                               "NOT TRANSLATED" };
+                               "NOT TRANSLATED", "MISSING A FILE" };
 
 const char *status_text(Status s)
 {
@@ -898,6 +1321,8 @@ const char *status_text(Status s)
     case Status::Untranslated: return "UNTRANSLATED";
     case Status::Failed: return "FAILED";
     case Status::Outdated: return "OUTDATED";
+    case Status::Bad: return "CANNOT BE READ";
+    case Status::Missing: return "MISSING A FILE";
     default: return "CHECKING";
     }
 }
@@ -908,7 +1333,7 @@ ImU32 status_col(Status s)
     case Status::Translating: return neoui::COL_ORANGE;
     case Status::Queued: return neoui::COL_YELLOW;
     case Status::Untranslated: return neoui::COL_WHITE;
-    case Status::Failed: return neoui::COL_RED;
+    case Status::Failed: case Status::Bad: return neoui::COL_RED;
     case Status::Outdated: return neoui::COL_ORANGE;
     default: return neoui::COL_GREY;
     }
@@ -917,6 +1342,7 @@ ImU32 status_col(Status s)
 bool matches(const Game &g)
 {
     if (g.dup) return false;
+    if (!g.need.empty() || g_filter == F_MISSING) return g_filter == F_MISSING && !g.need.empty();
     switch (g_filter) {
     case F_FAVOURITES: return g.favourite;
     case F_RECENT: return g.last_played > 0;
@@ -956,7 +1382,7 @@ std::string selected_path()
     int s = ui.pages.front().sel;
     if (s < 0 || s >= (int)v.size()) return "";
     std::lock_guard<std::mutex> lk(g_mx);
-    return g_games[(size_t)v[(size_t)s]].path;
+    return g_games[(size_t)v[(size_t)s]].key();
 }
 
 void play(const std::string &path, bool interpreter, const std::vector<std::string> &extra = {});
@@ -965,6 +1391,10 @@ void online_join_page();
 void online_host(const std::string &path);
 void online_join();
 void online_pick_host_page();
+void choose_missing(const Game &g);
+void add_files_dialog();
+void add_paths(const std::vector<std::string> &paths);
+bool get_ready(const Game &g, std::function<void()> then, const std::string &say);
 std::string fit_title(const std::string &path) { return upper(game_copy(path).title); }
 
 /* Shared folder browser for ROM and custom shader directories. */
@@ -1060,7 +1490,7 @@ void settings_page()
                     rr.push_back(neoui::info("PATH", upper(d)));
                     rr.push_back(neoui::action("REMOVE THIS FOLDER", [d]() {
                         g_cfg.rom_dirs.erase(std::remove(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), d), g_cfg.rom_dirs.end());
-                        save_settings(); rescan(); refresh_meta(); start_id_worker();
+                        save_settings(); rescan_behind(nullptr);
                         ui.say("FOLDER REMOVED");
                         ui.pop();
                     }, d));
@@ -1070,12 +1500,34 @@ void settings_page()
             if (!exists(d)) r.value_col = neoui::COL_RED;
             rows.push_back(r);
         }
-        if (!g_cps_note.empty()) rows.push_back(neoui::action("CPS GAMES: SOMETHING IS MISSING", []() { add_games_dialog(); }, g_cps_note));
+        rows.push_back(neoui::choice("FIND GAMES BY ITSELF", { "OFF", "ON" }, []() { return g_cfg.find_games ? 1 : 0; },
+                                     [](int v) { g_cfg.find_games = v != 0; save_settings(); rescan_behind(nullptr); },
+                                     "looks in Downloads, Desktop, Documents, beside the launcher and in folders like D:/Roms. nothing is moved or sent anywhere"));
+        if (!g_cfg.rom_files.empty()) {
+            Row r = neoui::page_row("SINGLE GAME FILES", []() {
+                ui.push("SINGLE GAME FILES", []() {
+                    std::vector<Row> rr;
+                    rr.push_back(neoui::header(g_cfg.rom_files.empty() ? "NONE" : "PRESS ONE TO TAKE IT OFF THE LIST (THE FILE ITSELF STAYS)"));
+                    for (auto &f : g_cfg.rom_files) {
+                        Row one = neoui::action(f.substr(f.rfind('/') + 1), [f]() {
+                            g_cfg.rom_files.erase(std::remove(g_cfg.rom_files.begin(), g_cfg.rom_files.end(), f), g_cfg.rom_files.end());
+                            save_settings(); rescan_behind(nullptr);
+                            ui.say("TAKEN OFF THE LIST");
+                        }, f + (exists(f) ? "" : "  (NOT FOUND)"));
+                        rr.push_back(one);
+                    }
+                    return rr;
+                });
+            }, "game files added one by one with \"+ Add games\"");
+            r.value = []() { return std::to_string(g_cfg.rom_files.size()); };
+            rows.push_back(r);
+        }
+        rows.push_back(neoui::action("ADD GAME FILES", []() { add_files_dialog(); }, "choose one or more game files (.zip, .neo, CD images). they stay where they are"));
         rows.push_back(neoui::action("ADD FOLDER", []() {
             size_t depth = ui.pages.size();
             folder_browser(browser_start(), [depth](const std::string &d) {
                 if (std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), d) == g_cfg.rom_dirs.end()) g_cfg.rom_dirs.push_back(d);
-                save_settings(); rescan(); refresh_meta(); start_id_worker();
+                save_settings(); rescan_behind(nullptr);
                 pop_to(depth);
                 ui.say(g_cps_note.empty() ? "FOLDER ADDED: " + d : g_cps_note, g_cps_note.empty() ? 4000 : 10000);
             });
@@ -1312,7 +1764,7 @@ std::string online_result_file() { return cache_dir() + "/online_result.txt"; }
 std::string code_game(const Game &g) { return lower(!g.set.empty() ? g.set : stem_of(g.path)); }
 std::string clipboard_text()
 {
-    char *t = SDL_GetClipboardText();
+    char *t = plat_clipboard_get();
     std::string out = t ? t : "";
     SDL_free(t);
     return out;
@@ -1325,13 +1777,28 @@ std::string line_text()
     return "GOOD FOR DIRECT PLAY";
 }
 
-/* does a CPS game program have ArcadeRecomp's change (the fixed joining port, the host's say)? Looked up in the file */
-bool cps_has_our_change(const std::string &program)
+/* what a CPS game program can do is looked up in its file (remembered until the file changes) */
+bool cps_program_has(const std::string &program, const char *words);
+/* ArcadeRecomp's change: the fixed joining port, the host's say */
+bool cps_has_our_change(const std::string &program) { return cps_program_has(program, "ARCADERECOMP_NET_LOCAL_PORT"); }
+/* how many people a match of this game can be for (a program built with ArcadeRecomp's online_players.h: up to four) */
+int cps_online_most(const Game &g)
+{
+    static const struct { const char *set; int most; } kMost[] = {
+        { "dino", 4 }, { "dinoj", 3 }, { "captcomm", 4 }, { "avsp", 4 }, { "armwar", 4 },
+        { "slammast", 4 }, { "mbombrd", 4 }, { "ffightae", 3 },
+    };
+    for (const auto &m : kMost)
+        if (g.set == m.set) return cps_program_has(g.program, "online_players") ? m.most : 2;
+    return 2;
+}
+
+bool cps_program_has(const std::string &program, const char *words)
 {
     static std::map<std::string, bool> known;
     struct stat st;
     if (stat(program.c_str(), &st)) return false;
-    const std::string key = program + "\t" + std::to_string((long long)st.st_size) + "\t" + std::to_string((long long)st.st_mtime);
+    const std::string key = std::string(words) + "\t" + program + "\t" + std::to_string((long long)st.st_size) + "\t" + std::to_string((long long)st.st_mtime);
     auto it = known.find(key);
     if (it != known.end()) return it->second;
     std::string all((size_t)st.st_size, 0);
@@ -1339,17 +1806,16 @@ bool cps_has_our_change(const std::string &program)
     if (FILE *f = fopen(program.c_str(), "rb")) {
         all.resize(fread(&all[0], 1, all.size(), f));
         fclose(f);
-        has = all.find("ARCADERECOMP_NET_LOCAL_PORT") != std::string::npos;
+        has = all.find(words) != std::string::npos;
     }
     return known[key] = has;
 }
 
-/* this side's code made from a fresh check of the line, and copied. false: said why */
-bool online_make_code(int port)
+/* this side's code made from a check of the line, and copied. false: said why */
+bool online_take_probe(const online::Probe &pr)
 {
     Game g = game_copy(g_on.path);
     if (g.path.empty()) return false;
-    online::Probe pr = online::probe(port);
     if (!pr.port) { ui.say(upper(pr.why), 8000); return false; }
     if (!pr.ok && pr.local.empty()) { ui.say(upper(pr.why), 8000); return false; }
     g_on.probe = pr;
@@ -1361,15 +1827,26 @@ bool online_make_code(int port)
     if (!pr.seen.empty()) c.addresses.push_back(pr.seen);
     if (!pr.local.empty() && pr.local != pr.seen) c.addresses.push_back(pr.local);
     g_on.my_code = online::make_code(c);
-    return SDL_SetClipboardText(g_on.my_code.c_str()) == 0;
+    return plat_clipboard_set(g_on.my_code.c_str()) == 0;
+}
+bool online_make_code(int port) { return online_take_probe(online::probe(port)); }
+/* the same without holding up the window: online_direct_poll takes the answer */
+std::future<online::Probe> g_probe;
+std::string g_probe_path;
+void online_make_code_behind()
+{
+    if (g_probe.valid()) return;
+    g_probe_path = g_on.path;
+    g_probe = std::async(std::launch::async, [port = g_on.hosting ? kHostPort : kJoinPort]() { return online::probe(port); });
 }
 
 void online_start()
 {
     Game g = game_copy(g_on.path);
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
-    if (g.status != Status::Native) { ui.say("PLAY THIS GAME ALONE ONCE FIRST (IT HAS TO BE TRANSLATED)", 8000); return; }
     if (!g_on.hosting && !g_on.have_theirs) { ui.say("PASTE THE CODE FROM YOUR FRIEND FIRST"); return; }
+    if (g_probe.valid()) { ui.say("ONE MOMENT: YOUR CODE IS BEING MADE"); return; }
+    if (!get_ready(g, []() { online_start(); }, "Getting the game ready first (a few minutes, only this once). Then the match starts by itself.")) return;
     if (g_on.my_code.empty() && !online_make_code(g_on.hosting ? kHostPort : kJoinPort)) return;
     if (g_on.have_theirs) {
         /* the port must still look the same from outside as when the code was made */
@@ -1428,8 +1905,20 @@ std::string online_find_game(const online::Code &c)
 {
     std::lock_guard<std::mutex> lk(g_mx);
     for (auto &g : g_games)
-        if (!g.dup && g.sys != Sys::CD && (g.sys == Sys::CPS) == c.cps && code_game(g) == c.game) return g.key();
+        if (counted(g) && g.sys != Sys::CD && (g.sys == Sys::CPS) == c.cps && code_game(g) == c.game) return g.key();
     return "";
+}
+/* a friend's match is for a game that is not here: which, and the file it needs */
+std::string online_not_here(bool cps, const std::string &name)
+{
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        for (auto &g : g_games)
+            if (!g.need.empty() && cps && g.set == name) return "That match is " + g.title + ". On this PC it still needs " + g.need + " (Library > Missing a file).";
+    }
+    const CpsName *n = cps ? cps_name(name) : nullptr;
+    const char *title = cps ? (n ? n->title : nullptr) : cart_title(name.c_str(), nullptr, nullptr);
+    return "That match is " + std::string(title ? title : name) + ", which is not in your list. Add " + (n ? n->set : name) + ".zip first (Library > + Add games), then join again.";
 }
 
 Row online_router_row()
@@ -1439,79 +1928,133 @@ Row online_router_row()
                          "UPnP: the game asks your home router to let the match in, and to close the port after. try YES if you cannot connect");
 }
 
+const char *const kDirectHost = "HOST: DIRECT CODES", *const kDirectJoin = "JOIN: DIRECT CODES";
+std::string g_clip_old;        /* what was on the clipboard already when the page was opened: not an answer to this match */
+bool online_page_is(const char *title) { return ui.pages.size() > 1 && ui.pages.back().title == title; }
+
+/* the friend's reply code (hosting): taken, and the match starts */
+bool online_take_reply(const std::string &text, bool quiet)
+{
+    online::Code c;
+    std::string why;
+    if (!online::read_code(text, c, why)) { if (!quiet) ui.say(why, 8000); return false; }
+    if (c.host) { if (!quiet) ui.say("THAT IS A HOST CODE (MAYBE YOUR OWN). COPY THE REPLY CODE YOUR FRIEND SENT", 9000); return false; }
+    Game g = game_copy(g_on.path);
+    if (c.game != code_game(g) || c.cps != (g.sys == Sys::CPS)) { if (!quiet) ui.say("THAT REPLY CODE IS FOR ANOTHER GAME: " + upper(c.game), 9000); return false; }
+    g_on.theirs = c;
+    g_on.have_theirs = true;
+    ui.say(c.strict ? "REPLY CODE TAKEN. YOUR FRIEND HAS A STRICT ROUTER: IT MAY NOT CONNECT" : "REPLY CODE TAKEN. THE MATCH STARTS", 9000);
+    online_start();
+    return true;
+}
+/* the host's code (joining): taken, and this side's reply code is made and copied */
+bool online_take_host_code(const std::string &text, bool quiet)
+{
+    online::Code c;
+    std::string why;
+    if (!online::read_code(text, c, why)) { if (!quiet) ui.say(why, 8000); return false; }
+    if (!c.host) { if (!quiet) ui.say("THAT IS A REPLY CODE (MAYBE YOUR OWN). COPY THE CODE YOUR FRIEND SENT", 9000); return false; }
+    std::string path = online_find_game(c);
+    if (path.empty()) { ui.say(online_not_here(c.cps, c.game), 14000); return false; }
+    g_on = OnlineSide();
+    g_on.path = path;
+    g_on.theirs = c;
+    g_on.have_theirs = true;
+    if (game_copy(path).status != Status::Native) enqueue(path);   /* (got ready meanwhile) */
+    ui.say("CODE TAKEN. MAKING YOUR REPLY CODE...", 6000);
+    online_make_code_behind();
+    return true;
+}
+/* while a direct codes page is open: the code being made, and the friend's code picked up from the clipboard by itself */
+bool online_direct_poll()
+{
+    bool changed = false;
+    if (g_probe.valid() && g_probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        online::Probe pr = g_probe.get();
+        const bool here = online_page_is(g_on.hosting ? kDirectHost : kDirectJoin);
+        if (here && g_on.path == g_probe_path && g_on.my_code.empty() && online_take_probe(pr)) {
+            g_clip_old = g_on.my_code;
+            ui.say(g_on.hosting ? "YOUR CODE IS COPIED. PASTE IT IN A CHAT TO YOUR FRIEND" : "YOUR REPLY CODE IS COPIED. PASTE IT IN THE CHAT TO YOUR FRIEND, THEN START", 15000);
+        } else if (here && g_on.path != g_probe_path && !g_on.path.empty()) online_make_code_behind();
+        changed = true;
+    }
+    static Uint32 next = 0;
+    const Uint32 now = SDL_GetTicks();
+    const bool host = online_page_is(kDirectHost), join = online_page_is(kDirectJoin);
+    if ((!host && !join) || g_game || g_probe.valid() || !SDL_TICKS_PASSED(now, next)) return changed;
+    next = now + 600;
+    if (g_on.have_theirs && host) return changed;
+    const std::string clip = clipboard_text();
+    if (clip == g_clip_old) return changed;
+    g_clip_old = clip;
+    if (clip.find(host ? "ARJ-" : "ARH-") == std::string::npos) return changed;
+    if (host ? online_take_reply(clip, true) : online_take_host_code(clip, true)) changed = true;
+    return changed;
+}
+
 void online_host_page(const std::string &path)
 {
     g_on = OnlineSide();
     g_on.path = path;
     g_on.hosting = true;
-    ui.push("HOST: DIRECT CODES", []() {
+    g_clip_old = clipboard_text();
+    if (game_copy(path).status != Status::Native) enqueue(path);   /* (got ready while the codes are passed) */
+    ui.push(kDirectHost, []() {
         std::vector<Row> rows;
-        rows.push_back(neoui::header("STEP 1: YOUR CODE"));
-        Row mk = neoui::action(g_on.my_code.empty() ? "MAKE MY CODE AND COPY IT" : "COPY MY CODE AGAIN", []() {
-            if (!g_on.my_code.empty()) { ui.say(SDL_SetClipboardText(g_on.my_code.c_str()) == 0 ? "CODE COPIED. PASTE IT IN A CHAT TO YOUR FRIEND" : "COULD NOT COPY THE CODE", 8000); return; }
-            if (online_make_code(kHostPort)) ui.say("CODE COPIED. PASTE IT IN A CHAT TO YOUR FRIEND", 10000);
-        }, "the code tells your friend's launcher which game and where your PC is. send it in any chat app");
-        mk.value = []() { return g_on.my_code.empty() ? std::string("NOT MADE YET") : neoui::fit(g_on.my_code, 20) + ".."; };
+        rows.push_back(neoui::header("1. SEND YOUR FRIEND THIS CODE (IN ANY CHAT)"));
+        Row mk = neoui::action("COPY MY CODE AGAIN", []() {
+            if (g_probe.valid()) { ui.say("ONE MOMENT: YOUR CODE IS BEING MADE"); return; }
+            if (g_on.my_code.empty()) { online_make_code_behind(); return; }
+            ui.say(plat_clipboard_set(g_on.my_code.c_str()) == 0 ? "CODE COPIED. PASTE IT IN A CHAT TO YOUR FRIEND" : "COULD NOT COPY THE CODE", 8000);
+            g_clip_old = g_on.my_code;
+        }, "it is copied already: just paste it. it tells your friend's launcher which game and where your PC is");
+        mk.value = []() { return g_on.my_code.empty() ? std::string(g_probe.valid() ? "BEING MADE..." : "NOT MADE") : neoui::fit(g_on.my_code, 20) + ".."; };
+        mk.value_col = g_on.my_code.empty() ? neoui::COL_ORANGE : neoui::COL_GREEN;
         rows.push_back(mk);
-        rows.push_back(neoui::info("YOUR INTERNET LINE", line_text()));
-        rows.push_back(neoui::header("STEP 2: THE REPLY CODE"));
-        Row rp = neoui::action("PASTE THE REPLY CODE FROM YOUR FRIEND", []() {
-            online::Code c;
-            std::string why;
-            if (!online::read_code(clipboard_text(), c, why)) { ui.say(why, 8000); return; }
-            if (c.host) { ui.say("THAT IS A HOST CODE (MAYBE YOUR OWN). COPY THE REPLY CODE YOUR FRIEND SENT", 9000); return; }
-            Game g = game_copy(g_on.path);
-            if (c.game != code_game(g) || c.cps != (g.sys == Sys::CPS)) { ui.say("THAT REPLY CODE IS FOR ANOTHER GAME: " + upper(c.game), 9000); return; }
-            g_on.theirs = c;
-            g_on.have_theirs = true;
-            ui.say(c.strict ? "REPLY CODE TAKEN. YOUR FRIEND HAS A STRICT ROUTER: IT MAY NOT CONNECT" : "REPLY CODE TAKEN. NOW START THE MATCH", 9000);
-        }, "your friend's launcher makes it from your code. not needed on the same network or with an opened port");
-        rp.value = []() { return std::string(g_on.have_theirs ? "TAKEN" : "NOT YET"); };
+        rows.push_back(neoui::header("2. COPY THE REPLY CODE YOUR FRIEND SENDS BACK"));
+        Row rp = neoui::action("PASTE THE REPLY CODE", []() { online_take_reply(clipboard_text(), false); },
+                               "only copy it in your chat: it is taken from there by itself and the match starts. or press here");
+        rp.value = []() { return std::string(g_on.have_theirs ? "TAKEN" : "WAITING FOR IT"); };
         rp.value_col = g_on.have_theirs ? neoui::COL_GREEN : neoui::COL_GREY;
         rows.push_back(rp);
-        rows.push_back(neoui::header("STEP 3"));
-        rows.push_back(neoui::action("START THE MATCH", []() { online_start(); },
+        rows.push_back(neoui::header("MORE"));
+        rows.push_back(neoui::action(g_on.have_theirs ? "START THE MATCH" : "START WITHOUT A REPLY CODE", []() { online_start(); },
                                      g_on.have_theirs ? "the game opens and waits for your friend to start too"
-                                                      : "without a reply code: only for the same network, or an opened port (UDP 7845)"));
+                                                      : "only for the same network, or an opened port (UDP 7845)"));
+        rows.push_back(neoui::info("YOUR INTERNET LINE", line_text()));
         rows.push_back(online_router_row());
         return rows;
     }, nullptr, "A:OK  B:BACK", [path]() { return fit_title(path); });
+    online_make_code_behind();
 }
 
 void online_join_page()
 {
     g_on = OnlineSide();
     g_on.hosting = false;
-    ui.push("JOIN: DIRECT CODES", []() {
+    g_clip_old.clear();        /* (a code copied before the page was opened counts) */
+    ui.push(kDirectJoin, []() {
         std::vector<Row> rows;
-        rows.push_back(neoui::header("STEP 1: THE CODE FROM YOUR FRIEND"));
-        Row ps = neoui::action("PASTE THE CODE FROM YOUR FRIEND", []() {
-            online::Code c;
-            std::string why;
-            if (!online::read_code(clipboard_text(), c, why)) { ui.say(why, 8000); return; }
-            if (!c.host) { ui.say("THAT IS A REPLY CODE (MAYBE YOUR OWN). COPY THE CODE YOUR FRIEND SENT", 9000); return; }
-            std::string path = online_find_game(c);
-            if (path.empty()) { ui.say("YOUR FRIEND HOSTS " + upper(c.game) + ": THAT GAME IS NOT IN YOUR LIST", 10000); return; }
-            g_on = OnlineSide();
-            g_on.path = path;
-            g_on.theirs = c;
-            g_on.have_theirs = true;
-            if (online_make_code(kJoinPort)) ui.say("REPLY CODE COPIED. PASTE IT IN THE CHAT TO YOUR FRIEND, THEN START", 12000);
-        }, "copy the whole code your friend sent (ARH-...), then press here");
-        ps.value = []() { return g_on.have_theirs ? neoui::fit(upper(game_copy(g_on.path).title), 22) : std::string("NOT YET"); };
+        rows.push_back(neoui::header("1. COPY THE CODE YOUR FRIEND SENT (ARH-...)"));
+        Row ps = neoui::action("PASTE THE CODE FROM YOUR FRIEND", []() { online_take_host_code(clipboard_text(), false); },
+                               "only copy the whole code in your chat: it is taken from there by itself. or press here");
+        ps.value = []() { return g_on.have_theirs ? neoui::fit(upper(game_copy(g_on.path).title), 22) : std::string("WAITING FOR IT"); };
         ps.value_col = g_on.have_theirs ? neoui::COL_GREEN : neoui::COL_GREY;
         rows.push_back(ps);
-        rows.push_back(neoui::header("STEP 2: YOUR REPLY CODE"));
+        rows.push_back(neoui::header("2. SEND YOUR REPLY CODE BACK"));
         Row cp = neoui::action("COPY MY REPLY CODE AGAIN", []() {
-            if (g_on.my_code.empty()) { ui.say("PASTE THE CODE FROM YOUR FRIEND FIRST"); return; }
-            ui.say(SDL_SetClipboardText(g_on.my_code.c_str()) == 0 ? "REPLY CODE COPIED. PASTE IT IN THE CHAT TO YOUR FRIEND" : "COULD NOT COPY THE CODE", 8000);
-        }, "your friend pastes it in their launcher. it tells their game where your PC is");
-        cp.value = []() { return g_on.my_code.empty() ? std::string("NOT MADE YET") : neoui::fit(g_on.my_code, 20) + ".."; };
+            if (g_probe.valid()) { ui.say("ONE MOMENT: YOUR REPLY CODE IS BEING MADE"); return; }
+            if (g_on.my_code.empty()) { ui.say("COPY THE CODE FROM YOUR FRIEND FIRST"); return; }
+            g_clip_old = g_on.my_code;
+            ui.say(plat_clipboard_set(g_on.my_code.c_str()) == 0 ? "REPLY CODE COPIED. PASTE IT IN THE CHAT TO YOUR FRIEND" : "COULD NOT COPY THE CODE", 8000);
+        }, "it is copied by itself: paste it in the chat. it tells your friend's game where your PC is");
+        cp.value = []() { return g_on.my_code.empty() ? std::string(g_probe.valid() ? "BEING MADE..." : "NOT YET") : neoui::fit(g_on.my_code, 20) + ".."; };
+        cp.value_col = g_on.my_code.empty() ? neoui::COL_GREY : neoui::COL_GREEN;
         rows.push_back(cp);
-        rows.push_back(neoui::info("YOUR INTERNET LINE", line_text()));
-        rows.push_back(neoui::header("STEP 3"));
+        rows.push_back(neoui::header("3. WHEN IT IS SENT"));
         rows.push_back(neoui::action("START THE MATCH", []() { online_start(); },
                                      "the game opens and keeps looking for your friend for five minutes"));
+        rows.push_back(neoui::info("YOUR INTERNET LINE", line_text()));
         rows.push_back(online_router_row());
         return rows;
     }, nullptr, "A:OK  B:BACK", []() { return g_on.path.empty() ? std::string() : fit_title(g_on.path); });
@@ -1526,9 +2069,10 @@ std::string online_service()
 {
     if (const char *t = getenv("ARCADERECOMP_ONLINE_SERVICE")) return t;   /* test */
     static std::string found;
-    static bool read = false;
-    if (read) return found;
-    read = true;
+    static Uint32 next = 0;        /* (looked for again while there is none: it may be put there meanwhile) */
+    if (!found.empty() || (next && !SDL_TICKS_PASSED(SDL_GetTicks(), next))) return found;
+    next = SDL_GetTicks() + 3000;
+    if (!next) next = 1;
     if (FILE *f = fopen((std::string(plat_exe_dir()) + "/online_service.txt").c_str(), "r")) {
         char line[400];
         while (fgets(line, sizeof line, f)) {
@@ -1551,7 +2095,6 @@ std::string online_service_name()
 
 const char kCodeLetters[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";   /* the service's: no 0, O, 1, I or L */
 std::string g_join_code;       /* as typed: up to six of kCodeLetters */
-size_t g_code_depth = 0;       /* the Join page's place among the open pages while its code can be typed (0: not open) */
 std::future<std::string> g_lookup;
 bool g_looking = false;
 
@@ -1575,15 +2118,12 @@ void online_start_with_service(const std::string &path, const std::string &join_
 {
     Game g = game_copy(path);
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
-    if (g.status != Status::Native) { ui.say("PLAY THIS GAME ALONE ONCE FIRST (IT HAS TO BE TRANSLATED)", 8000); return; }
-    if (g.sys == Sys::CPS && join_code.empty() && g_cfg.net_door != 1 && !cps_has_our_change(g.program)) {
-        static std::string told;      /* the room's rule cannot be kept by this program: said once, then as the player wants */
-        if (told != path) {
-            told = path;
-            ui.say("THIS GAME'S PROGRAM CANNOT ASK YOU FIRST: ANYONE WITH THE CODE COMES IN. PRESS HOST AGAIN TO GO ON", 12000);
-            return;
-        }
-    }
+    if (!g.need.empty()) { ui.say(upper(g.title) + " STILL NEEDS " + upper(g.need), 9000); return; }
+    if (!get_ready(g, [path, join_code]() { online_start_with_service(path, join_code); },
+                   join_code.empty() ? "Getting the game ready first (a few minutes, only this once). Then it hosts by itself and shows the code."
+                                     : "Getting the game ready first (a few minutes, only this once). Then it joins by itself.")) return;
+    if (join_code.empty() && g_cfg.net_players > 2 && (g.sys != Sys::CPS || cps_online_most(g) < g_cfg.net_players))
+        ui.say("THIS GAME PLAYS ONLINE WITH UP TO " + std::to_string(g.sys == Sys::CPS ? cps_online_most(g) : 2), 9000);   /* (and hosts for that many) */
     std::vector<std::string> extra;
     if (join_code.empty()) extra = { "--host", std::to_string(kHostPort) };
     else extra = { "--join", join_code };
@@ -1597,7 +2137,7 @@ void online_start_with_service(const std::string &path, const std::string &join_
     } else {
         online_cps_room(extra, true);
         if (join_code.empty())   /* hosting: how many the match is for (a game without the choice stays at two) */
-            extra.insert(extra.end(), { "--features", "online_players=" + std::to_string(std::clamp(g_cfg.net_players, 2, 4) - 2) });
+            extra.insert(extra.end(), { "--features", "online_players=" + std::to_string(std::clamp(g_cfg.net_players, 2, cps_online_most(g)) - 2) });
     }
     launcher_log("online: %s %s with the match service", join_code.empty() ? "host" : "join", code_game(g).c_str());
     play(path, false, extra);
@@ -1626,6 +2166,7 @@ void online_lookup()
 }
 bool online_poll()
 {
+    if (online_direct_poll()) return true;
     if (!g_looking || !g_lookup.valid() || g_lookup.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
     g_looking = false;
     std::string body = g_lookup.get();
@@ -1640,11 +2181,16 @@ bool online_poll()
     {
         std::lock_guard<std::mutex> lk(g_mx);
         for (auto &g : g_games) {
-            if (g.dup || g.sys == Sys::CD) continue;
+            if (!counted(g) || g.sys == Sys::CD) continue;
             if (g.sys == Sys::CPS ? code_game(g) == lower(id) : "neogeo-" + code_game(g) == lower(id)) { path = g.key(); break; }
         }
     }
-    if (path.empty()) { ui.say("THAT MATCH IS " + upper(id) + ": THE GAME IS NOT IN YOUR LIST", 10000); return true; }
+    if (path.empty()) {
+        const std::string low = lower(id);
+        const bool neo = low.rfind("neogeo-", 0) == 0;
+        ui.say(online_not_here(!neo, neo ? low.substr(7) : low), 14000);
+        return true;
+    }
     online_start_with_service(path, g_join_code);
     return true;
 }
@@ -1673,7 +2219,7 @@ void online_options_page()
         rows.push_back(pp);
         rows.push_back(neoui::choice("PLAYERS IN MY MATCH", { "2", "3", "4" }, []() { return std::clamp(g_cfg.net_players, 2, 4) - 2; },
                                      [](int v) { g_cfg.net_players = v + 2; ngl::save_settings(g_cfg); },
-                                     "3 or 4: for a game made for that many (Cadillacs and Dinosaurs). every friend types the same code and the match starts when all have joined. other games stay at 2. needs the match service, not direct codes"));
+                                     "3 or 4: for a game made for that many (Cadillacs and Dinosaurs, Alien vs. Predator, Captain Commando ...; a game's options say how many). every friend types the same code and the match starts when all have joined. other games stay at 2. needs the match service, not direct codes"));
         rows.push_back(neoui::header("CONNECTION"));
         rows.push_back(online_delay_row());
         rows.push_back(online_router_row());
@@ -1682,30 +2228,107 @@ void online_options_page()
         return rows;
     });
 }
-/* JOIN: the code typed (keyboard) or pasted, then JOIN. Without the service: the direct codes page */
-void online_join()
+/* the ONLINE page: one page as in cps2recomp's launcher - the game and Host, the friend's code and Join. The code is
+   typed on the keyboard or pasted; a long direct code (ARH-...) is understood there too */
+std::string g_host_key;        /* the game to host */
+std::vector<std::pair<std::string, std::string>> online_games()   /* title, key */
 {
-    if (online_service().empty()) { online_join_page(); return; }
-    ui.push("JOIN A MATCH", []() {
+    std::vector<std::pair<std::string, std::string>> list;
+    std::lock_guard<std::mutex> lk(g_mx);
+    for (auto &g : g_games)
+        if (counted(g) && g.sys != Sys::CD && g.status != Status::Bad) list.push_back({ g.title, g.key() });
+    std::sort(list.begin(), list.end());
+    return list;
+}
+void online_paste()
+{
+    const std::string clip = clipboard_text();
+    if (clip.find("ARH-") != std::string::npos) { online_join_page(); return; }   /* (takes the code from the clipboard) */
+    const std::string c = code_in(clip);
+    if (g_join_code.size() == 6 && (c.empty() || c == g_join_code)) { online_lookup(); return; }   /* typed in full: OK joins */
+    if (c.empty()) { ui.say("TYPE THE CODE ON THE KEYBOARD, OR COPY IT IN YOUR CHAT AND PRESS HERE TO PASTE IT", 9000); return; }
+    g_join_code = c;
+    ui.say("CODE PASTED: " + code_said(c) + ". NOW PRESS JOIN");
+}
+void online_page()
+{
+    auto choose = [](bool from_library) {
+        auto list = online_games();
+        const std::string chosen = selected_path();
+        auto in = [&](const std::string &k) { for (auto &x : list) if (x.second == k) return true; return false; };
+        if (from_library && in(chosen)) g_host_key = chosen;       /* the game chosen in the library */
+        else if (!in(g_host_key)) g_host_key = in(chosen) ? chosen : list.empty() ? "" : list[0].second;
+    };
+    choose(true);
+    ui.push("ONLINE", [choose]() {
+        choose(false);                                             /* (games found while the page is open) */
         std::vector<Row> rows;
-        rows.push_back(neoui::header("THE CODE THE HOST'S GAME SHOWS"));
-        Row code = neoui::action("CODE", []() {
-            std::string c = code_in(clipboard_text());
-            if (c.empty()) { ui.say("TYPE THE CODE ON THE KEYBOARD, OR COPY IT IN YOUR CHAT AND PRESS HERE TO PASTE", 9000); return; }
-            g_join_code = c;
-            ui.say("CODE PASTED: " + code_said(c));
-        }, "type it on the keyboard (Backspace takes a letter away), or copy it in your chat and press here to paste it");
-        code.value = []() { return g_join_code.empty() ? std::string("___-___") : code_said(g_join_code + std::string(6 - g_join_code.size(), '_')); };
-        code.value_col = neoui::COL_GREEN;
-        rows.push_back(code);
-        rows.push_back(neoui::action("JOIN", []() { online_lookup(); }, "the game is found from the code and joins the match"));
+        const bool service = !online_service().empty();
+        Game g = game_copy(g_host_key);
+        rows.push_back(neoui::header("HOST: YOU START THE MATCH"));
+        Row gm = neoui::page_row("GAME", []() { online_pick_host_page(); }, "left and right: the next game. OK: the whole list");
+        gm.value = [title = g.title]() { return title.empty() ? std::string(g_scan.valid() ? "LOOKING FOR YOUR GAMES..." : "ADD A GAME FIRST") : neoui::fit(title, 34); };
+        gm.change = [](int d) {
+            auto list = online_games();
+            if (list.empty()) return;
+            size_t at = 0;
+            for (size_t i = 0; i < list.size(); i++) if (list[i].second == g_host_key) at = i;
+            g_host_key = list[(at + list.size() + (size_t)(d < 0 ? -1 : 1)) % list.size()].second;
+        };
+        rows.push_back(gm);
+        const bool waiting = !g_host_key.empty() && play_after_translation == g_host_key && g_when_ready;
+        const bool cannot_ask = g.sys == Sys::CPS && !g.path.empty() && g_cfg.net_door != 1 && !cps_has_our_change(g.program);
+        Row ho = neoui::action("HOST THIS GAME", []() {
+            if (g_host_key.empty()) { ui.say(g_scan.valid() ? "STILL LOOKING FOR YOUR GAMES. TRY AGAIN IN A MOMENT" : "Add a game first: Library, then the button Add games"); return; }
+            online_host(g_host_key);
+        }, !service ? "makes a code for your friend. they send one back, and the match starts"
+           : g.status != Status::Native && !g.path.empty() ? "the launcher gets the game ready first (a few minutes, only once), then it opens and shows the code for your friend"
+           : cannot_ask ? "the game opens and shows a code to give your friend. this game's program cannot ask you first: anyone with the code comes in"
+           : "the game opens and shows a short code, like K7Q-M2X, to give your friend");
+        if (waiting) { ho.value = []() { return std::string("GETTING READY, THEN IT HOSTS"); }; ho.value_col = neoui::COL_ORANGE; }
+        rows.push_back(ho);
+        if (service)
+            rows.push_back(neoui::choice("WHO MAY JOIN", { "ASK ME EACH TIME", "ANYONE WITH THE CODE", "FRIENDS IN, OTHERS ASK", "ONLY FRIENDS" },
+                                         []() { return g_cfg.net_door; }, [](int v) { g_cfg.net_door = v; ngl::save_settings(g_cfg); },
+                                         "only someone you gave the code to can reach your match. friends = people you have played with"));
+        rows.push_back(neoui::header("JOIN: YOUR FRIEND GAVE YOU A CODE"));
+        if (service) {
+            Row code = neoui::action("THE CODE", []() { online_paste(); },
+                                     "type it on the keyboard (Backspace takes a letter away), or copy it in your chat and press here to paste it");
+            code.value = []() { return g_join_code.empty() ? std::string("___-___") : code_said(g_join_code + std::string(6 - g_join_code.size(), '_')); };
+            code.value_col = neoui::COL_GREEN;
+            rows.push_back(code);
+            rows.push_back(neoui::action("JOIN", []() { online_lookup(); }, "the game is found from the code and joins the match"));
+        } else rows.push_back(neoui::page_row("JOIN WITH THE CODE", []() { online_join_page(); }, "copy the code your friend sent (ARH-...), then open this: it is taken by itself"));
         rows.push_back(neoui::header("MORE"));
-        rows.push_back(neoui::page_row("ONLINE OPTIONS", []() { online_options_page(); }, "input delay, the router, the match service"));
-        rows.push_back(neoui::page_row("NO SERVICE: DIRECT CODES", []() { online_join_page(); },
-                                       "the older way: long codes both players send each other, no service in between"));
+        Row nm = neoui::page_row("MY NAME", []() { online_name_page(); }, "what the other player sees when you join");
+        nm.value = []() { return online_name().empty() ? std::string("NOT SET") : upper(online_name()); };
+        rows.push_back(nm);
+        rows.push_back(neoui::page_row("ONLINE OPTIONS", []() { online_options_page(); }, "how many players, people I have played with, input delay, the router"));
+        if (service) rows.push_back(neoui::page_row("DIRECT CODES", []() {
+            ui.push("ONLINE: DIRECT CODES", []() {
+                std::vector<Row> r;
+                r.push_back(neoui::page_row("HOST " + upper(game_copy(g_host_key).title), []() { if (!g_host_key.empty()) online_host_page(g_host_key); }, "you and your friend send each other long codes"));
+                r.push_back(neoui::page_row("JOIN", []() { online_join_page(); }, "copy the code your friend sent (ARH-...) first"));
+                return r;
+            });
+        }, "only when the match service does not answer: long codes both players send each other"));
+        else {
+            Row sc = neoui::info("SHORT CODES (K7Q-M2X)", "NOT SET UP YET");
+            sc.value_col = neoui::COL_ORANGE;
+            rows.push_back(sc);
+        }
         return rows;
     }, nullptr, "A:OK  B:BACK  KEYS:TYPE THE CODE");
-    g_code_depth = ui.pages.size();
+}
+/* the Online page with the code in front */
+void online_join()
+{
+    if (ui.pages.size() > 1) { pop_to(1); ui.pages.reserve(8); }
+    online_page();
+    Page &pg = ui.pages.back();
+    const std::vector<Row> rows = pg.build();
+    for (size_t i = 0; i < rows.size(); i++) if (rows[i].label == "THE CODE" || rows[i].label == "JOIN WITH THE CODE") pg.sel = (int)i;
 }
 /* ---- the room: this player's name, who may join, the people played with -------------------------------- */
 std::string online_people_file() { return ngl::config_dir() + "/online_people.txt"; }
@@ -1847,15 +2470,15 @@ void online_people_page()
     });
 }
 
-/* a key while the Join page is in front: true if it was a letter of the code */
+/* a key while the Online page is in front: true if it was a letter of the friend's code */
 bool online_code_key(const SDL_Event &e)
 {
-    if (!g_code_depth || ui.pages.size() != g_code_depth) { if (ui.pages.size() < g_code_depth) g_code_depth = 0; return false; }
-    if (e.type != SDL_KEYDOWN) return false;
+    if (e.type != SDL_KEYDOWN || !online_page_is("ONLINE") || online_service().empty()) return false;
     SDL_Keycode k = e.key.keysym.sym;
     if (k == SDLK_v && (e.key.keysym.mod & KMOD_CTRL)) {
         std::string c = code_in(clipboard_text());
-        if (c.empty()) ui.say("NO MATCH CODE IN WHAT YOU COPIED");
+        if (clipboard_text().find("ARH-") != std::string::npos) online_join_page();
+        else if (c.empty()) ui.say("NO MATCH CODE IN WHAT YOU COPIED");
         else g_join_code = c;
         return true;
     }
@@ -1870,24 +2493,18 @@ bool online_code_key(const SDL_Event &e)
     return false;
 }
 
-/* MAIN MENU > ONLINE: HOST A MATCH: which game */
+/* which game to host: the Online page's list */
 void online_pick_host_page()
 {
     ui.push("HOST A MATCH: WHICH GAME?", []() {
         std::vector<Row> rows;
-        std::vector<std::pair<std::string, std::string>> list;
-        {
-            std::lock_guard<std::mutex> lk(g_mx);
-            for (auto &g : g_games)
-                if (!g.dup && g.sys != Sys::CD && g.status == Status::Native) list.push_back({ g.title, g.key() });
-        }
-        std::sort(list.begin(), list.end());
-        for (auto &[title, path] : list)
-            rows.push_back(neoui::action(neoui::fit(upper(title), 40), [path = path]() { online_host(path); },
-                                         online_service().empty() ? "the direct codes page opens" : "the game opens and shows a code to give your friend"));
-        if (list.empty()) rows.push_back(neoui::info("NO GAME IS READY", "PLAY ONE ALONE FIRST"));
+        for (auto &[title, path] : online_games())
+            rows.push_back(neoui::action(neoui::fit(upper(title), 40), [path = path]() { g_host_key = path; ui.pop(); }, "chooses it for your match"));
+        if (rows.empty()) rows.push_back(neoui::info("NO GAMES YET", "LIBRARY > + ADD GAMES"));
         return rows;
     });
+    auto list = online_games();
+    for (size_t i = 0; i < list.size(); i++) if (list[i].second == g_host_key) ui.pages.back().sel = (int)i;
 }
 
 void main_menu_page()
@@ -1895,11 +2512,7 @@ void main_menu_page()
     ui.push("MAIN MENU", []() {
         std::vector<Row> rows;
         rows.push_back(neoui::action("BACK TO THE GAMES", []() { ui.pop(); }));
-        rows.push_back(neoui::page_row("ONLINE: HOST A MATCH", []() { online_pick_host_page(); },
-                                       "pick the game: it opens and shows a code to give your friend"));
-        rows.push_back(neoui::page_row("ONLINE: JOIN A MATCH", []() { online_join(); },
-                                       "the code the host's game shows"));
-        rows.push_back(neoui::page_row("ONLINE: OPTIONS", []() { online_options_page(); }, "input delay, the router, the match service"));
+        rows.push_back(neoui::page_row("ONLINE: HOST OR JOIN A MATCH", []() { pop_to(1); online_page(); }, "play with a friend over the internet"));
         rows.push_back(neoui::action("TRANSLATE ALL GAMES", []() {
             std::vector<std::string> paths;
             { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (!g.dup && (g.status == Status::Untranslated || g.status == Status::Unknown || g.status == Status::Failed || g.status == Status::Outdated)) paths.push_back(g.key()); }
@@ -1908,7 +2521,8 @@ void main_menu_page()
         }, "every game without a current native library, one at a time"));
         rows.push_back(neoui::page_row("SETTINGS", []() { settings_page(); }));
         rows.push_back(neoui::page_row("UPDATES", []() { updates_page(); }));
-        rows.push_back(neoui::action("RESCAN FOLDERS", []() { rescan(); refresh_meta(); start_id_worker(); ui.say("FOLDERS SCANNED"); }));
+        rows.push_back(neoui::action("RESCAN FOLDERS", []() { ui.say("LOOKING FOR GAMES..."); rescan_behind([]() { ui.say("DONE: ALL FOLDERS LOOKED THROUGH"); }); }));
+        rows.push_back(neoui::action("OPEN THE GAMES FOLDER", []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); }, "game files pasted there show up in the library by themselves"));
         rows.push_back(neoui::action("QUIT LAUNCHER", []() { g_quit = true; }, "running translations continue in the background"));
         return rows;
     }, [](int key, int) { if (key == neoui::K_START) { ui.pop(); return true; } return false; });
@@ -2003,15 +2617,16 @@ void game_options_page(const std::string &path)
     ui.push("GAME OPTIONS", [path]() {
         Game g = game_copy(path);
         std::vector<Row> rows;
+        if (!g.need.empty()) {
+            rows.push_back(neoui::action(g.program.empty() ? "CHOOSE THE GAME PROGRAM" : "CHOOSE THE ROM SET", [g]() { choose_missing(g); }, "this game still needs " + g.need));
+            rows.push_back(neoui::info("IT IS MISSING", upper(g.need)));
+            return rows;
+        }
         rows.push_back(neoui::action("PLAY", [path]() { play(path, false); }));
         if (g.sys != Sys::CD) {
-            if (online_service().empty()) {
-                rows.push_back(neoui::page_row("ONLINE: HOST A MATCH", [path]() { online_host_page(path); },
-                                               "no match service is set up: you and your friend send each other long codes"));
-            } else {
-                rows.push_back(neoui::action("ONLINE: HOST A MATCH", [path]() { online_host(path); },
-                                             "waits for the other player. the game shows a code to give them"));
-            }
+            rows.push_back(neoui::action("ONLINE: HOST A MATCH", [path]() { online_host(path); },
+                                         online_service().empty() ? "makes a code for your friend. they send one back, and the match starts"
+                                                                  : "waits for the other player. the game shows a code to give them"));
             rows.push_back(neoui::page_row("ONLINE: JOIN A MATCH", []() { online_join(); }, "the code the host's game shows"));
         }
         if (g.sys == Sys::CPS) {
@@ -2021,7 +2636,7 @@ void game_options_page(const std::string &path)
             rows.push_back(neoui::info("SETTINGS", "IN THE GAME ITSELF"));
             /* every program cps2recomp makes plays online for two; more: the tag games, and Cadillacs with our change */
             const std::string tag = g.set.rfind("mvsc", 0) == 0 || g.set.rfind("mshvsf", 0) == 0 || g.set.rfind("xmvsf", 0) == 0 ? "2, OR 4 IN TEAMS" : "";
-            rows.push_back(neoui::info("PLAYERS ONLINE", !tag.empty() ? tag : g.set == "dino" && cps_has_our_change(g.program) ? "2 TO 4" : "2"));
+            rows.push_back(neoui::info("PLAYERS ONLINE", !tag.empty() ? tag : cps_online_most(g) == 4 ? "2 TO 4" : cps_online_most(g) == 3 ? "2 OR 3" : "2"));
             rows.push_back(neoui::info("ASK ME BEFORE A PLAYER JOINS", cps_has_our_change(g.program) ? "YES" : "NOT WITH THIS GAME PROGRAM"));
             return rows;
         }
@@ -2055,7 +2670,7 @@ void game_options_page(const std::string &path)
             }, "rebuild the native game library"));
         if (g.status == Status::Queued)
             rows.push_back(neoui::action("REMOVE FROM QUEUE", [path]() {
-                if (play_after_translation == path) play_after_translation.clear();
+                if (play_after_translation == path) forget_waiting();
                 g_queue.erase(std::remove(g_queue.begin(), g_queue.end(), path), g_queue.end());
             }));
         if (path == g_job_path) rows.push_back(neoui::action("CANCEL TRANSLATION", []() { cancel_job(); ui.say("CANCELLED"); }));
@@ -2066,11 +2681,12 @@ void game_options_page(const std::string &path)
         Row st = neoui::info("STATUS", status_text(g.status));
         st.value_col = status_col(g.status);
         rows.push_back(st);
+        if (g.status == Status::Bad) rows.push_back(neoui::action("WHY", [why = g.why]() { ui.say(why, 15000); }, g.why));
         if (g.status == Status::Failed && !g.id.empty()) {
             std::string dir = game_cache(g);
             std::string log = dir + "/recomp.log";
             Row er = neoui::action("ERROR", [log]() {
-                ui.say(SDL_SetClipboardText(log.c_str()) == 0 ? "LOG PATH COPIED" : "COULD NOT COPY LOG PATH");
+                ui.say(plat_clipboard_set(log.c_str()) == 0 ? "LOG PATH COPIED" : "COULD NOT COPY LOG PATH");
             }, "A: copy log path. " + log);
             er.value = [message = upper(translation_error(dir))]() { return message; };
             er.value_col = neoui::COL_RED;
@@ -2196,9 +2812,9 @@ std::string status_line()
     {
         std::lock_guard<std::mutex> lk(g_mx);
         total = 0;
-        for (auto &g : g_games) if (!g.dup) total++, native += g.status == Status::Native;
+        for (auto &g : g_games) if (counted(g)) total++, native += g.status == Status::Native;
     }
-    std::string s = std::to_string(total) + " GAMES  " + std::to_string(native) + " READY";
+    std::string s = std::to_string(total) + (total == 1 ? " GAME  " : " GAMES  ") + std::to_string(native) + " READY";
     if (g_id_todo > 0) s += "  CHECKING " + std::to_string((int)g_id_todo);
     if (g_job) {
         s += "  TRANSLATING " + stem_of(g_job_path);
@@ -2243,7 +2859,7 @@ void start_cover_worker()
     {
         std::lock_guard<std::mutex> lk(g_mx);
         for (auto &gm : g_games) {
-            if (gm.dup) continue;
+            if (gm.dup || (!gm.need.empty() && g_filter != F_MISSING)) continue;
             const std::string name = cover_name_for(gm), file = official_cover_file(gm);
             if (name.empty() || exists(file) || exists(file + ".none") || !tried.insert(file).second) continue;
             std::string enc;
@@ -2382,6 +2998,9 @@ float pic_shape(const Game &g) { const Pic *p = picture_for(g); return p ? p->sh
 const char *sys_name(const Game &g) { return g.sys == Sys::CPS ? "Capcom CPS" : g.sys == Sys::CD ? "Neo Geo CD" : "Neo Geo"; }
 std::string status_words(const Game &g)
 {
+    if (g.status == Status::Bad) return "Cannot be read";
+    if (!g.need.empty()) return "Needs " + g.need;
+    if (!play_after_translation.empty() && g_when_ready && g.key() == play_after_translation) return "Getting ready, then it goes online";
     if (g_tools_missing && g.sys != Sys::CPS && g.status != Status::Native) return "Cannot get ready: tools missing";
     switch (g.status) {
     case Status::Native: return "Ready to play";
@@ -2397,55 +3016,155 @@ ImU32 status_colour(const Game &g)
 {
     switch (g.status) {
     case Status::Native: return arcade::SUCCESS;
-    case Status::Failed: return arcade::DANGER;
+    case Status::Failed: case Status::Bad: return arcade::DANGER;
     case Status::Unknown: return arcade::THIRD;
     default: return arcade::WARN;
     }
 }
 
-/* a folder of games added from the home screen: the folder window of Windows, or a folder dropped on the launcher */
-void add_games_folder(std::string d)
+/* ---- adding games: files or folders, chosen in Windows' own window or dropped on the launcher. The files stay where
+   they are. What came of each is said, and the (first) new game is chosen in the list. */
+void select_game(const std::string &key, bool missing)
 {
-    for (auto &c : d) if (c == '\\') c = '/';
-    while (d.size() > 3 && d.back() == '/') d.pop_back();
-    if (d.empty()) return;
-    bool known = std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), d) != g_cfg.rom_dirs.end();
-    size_t before = 0, now = 0;
-    { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) before += !g.dup; }
-    if (!known) g_cfg.rom_dirs.push_back(d);
-    save_settings(); rescan(); refresh_meta(); start_id_worker();
-    { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) now += !g.dup; }
-    ui.say((known ? "FOLDER LOOKED THROUGH AGAIN: " : "FOLDER ADDED: ") + d + "  (" + std::to_string(now > before ? now - before : 0) + " NEW GAMES)",
-           g_cps_note.empty() ? 8000 : 4000);   /* (what is missing for CPS games stays at the foot of the home screen) */
+    if (ui.pages.empty() || ui.pages.front().title != "GAMES") return;
+    pop_to(1);
+    Page &pg = ui.pages.front();
+    auto find = [&]() {
+        std::vector<int> v = visible_games();
+        std::lock_guard<std::mutex> lk(g_mx);
+        for (size_t i = 0; i < v.size(); i++) if (g_games[(size_t)v[i]].key() == key) { pg.sel = (int)i; return true; }
+        return false;
+    };
+    if (missing) g_filter = F_MISSING;
+    if (!find()) { g_filter = missing ? F_MISSING : F_ALL; find(); }
+    g_home_seen_sel = -2;
 }
-void add_games_dialog()
+void add_paths(const std::vector<std::string> &paths)
+{
+    std::vector<std::string> files, dirs;
+    std::string said;                        /* what cannot be added, and why */
+    auto also = [&said](const std::string &w) { if (said.size() < 260) said += (said.empty() ? "" : "  ") + w; };
+    for (std::string p : paths) {
+        for (auto &c : p) if (c == '\\') c = '/';
+        while (p.size() > 3 && p.back() == '/') p.pop_back();
+        struct stat st;
+        if (p.empty() || stat(p.c_str(), &st)) continue;
+        if (S_ISDIR(st.st_mode)) { dirs.push_back(p); continue; }
+        const std::string x = ext_of(p), name = (p.substr(p.rfind('/') + 1)), stem = lower(stem_of(p));
+        if (x == "zip" && (stem == "neogeo" || stem == "aes" || stem == "neocdz")) also(name + " is the Neo Geo system file, not a game. Just keep it in the same folder as your Neo Geo games.");
+        else if (x == "exe" && stem.find("launcher") != std::string::npos) dirs.push_back(parent_of(p));   /* cps2recomp's own: the games are beside it */
+        else if (x == "zip" || x == "neo" || x == "chd" || x == "cue" || x == "iso" || x == "exe" || x == "7z" || x == "rar") files.push_back(p);
+        else also(name + " is not a game file (.zip, .neo, .chd, .cue, .iso).");
+    }
+    if (files.empty() && dirs.empty()) { if (!said.empty()) ui.say(said, 14000); return; }
+    auto put = [](std::vector<std::string> &list, const std::string &p) { if (std::find(list.begin(), list.end(), p) == list.end()) { list.push_back(p); return true; } return false; };
+    auto put_files = std::make_shared<std::vector<std::string>>();
+    for (auto &d : dirs) put(g_cfg.rom_dirs, d);
+    for (auto &f : files) if (put(g_cfg.rom_files, f)) put_files->push_back(f);
+    save_settings();
+    auto before = std::make_shared<std::set<std::string>>();
+    { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (counted(g)) before->insert(g.key()); }
+    ui.say(dirs.empty() ? "Adding..." : "Looking through " + dirs[0] + " ...", 60000);
+    rescan_behind([files, dirs, said, before, put_files]() {
+        std::string text = said, first, first_need;
+        auto add = [&text](const std::string &w) { if (text.size() < 300) text = w + (text.empty() ? "" : "  ") + text; };
+        std::vector<std::string> fresh, bad_files;
+        int rank = 9;
+        {
+            std::lock_guard<std::mutex> lk(g_mx);
+            for (auto &g : g_games) if (counted(g) && !before->count(g.key())) {
+                fresh.push_back(g.title);
+                const int r = g.sys == Sys::CPS ? 2 : g.sys == Sys::CD ? 1 : 0;   /* (the first as the list shows them) */
+                if (r < rank) { rank = r; first = g.key(); }
+            }
+            for (auto &f : files) {
+                const Game *at = nullptr;
+                const auto made = g_unpacked.find(f);
+                for (auto &g : g_games) if (g.path == f || g.program == f || (made != g_unpacked.end() && std::find(made->second.begin(), made->second.end(), g.path) != made->second.end())) { if (!at || (!g.dup && g.need.empty())) at = &g; }
+                const std::string name = (f.substr(f.rfind('/') + 1));
+                const CpsName *cps = nullptr;
+                if (!at && ext_of(f) == "zip") for (auto &n : CPS_NAMES) if (!cps && zip_has_game(f, n)) cps = &n;
+                if (cps) { bad_files.push_back(f); add(std::string(cps->title) + " is already in your list."); continue; }   /* (another copy) */
+                if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game the launcher knows.")); continue; }
+                if (!at->need.empty()) {
+                    if (first_need.empty()) first_need = at->key();
+                    add(name + " is " + at->title + ". It still needs " + at->need + (at->program.empty() ? " (the game's program, made with cps2recomp)." : " (its ROM set)."));
+                    continue;
+                }
+                if (at->dup || before->count(at->key())) {
+                    for (auto &g : g_games) if (first.empty() && counted(g) && (&g == at || (!at->set.empty() && g.sys == at->sys && g.set == at->set))) first = g.key();
+                    add(at->title + " is already in your list.");
+                }
+            }
+        }
+        if (!bad_files.empty()) {   /* nothing came of them: not kept */
+            for (auto &f : bad_files) if (std::find(put_files->begin(), put_files->end(), f) != put_files->end())
+                g_cfg.rom_files.erase(std::remove(g_cfg.rom_files.begin(), g_cfg.rom_files.end(), f), g_cfg.rom_files.end());
+            save_settings();
+        }
+        if (fresh.size() == 1) add("Added: " + fresh[0] + ".");
+        else if (fresh.size() > 1) add(std::to_string(fresh.size()) + " games added.");
+        else if (!dirs.empty()) add("No new games found in " + dirs[0] + ".");
+        int lacking = 0;
+        if (!dirs.empty()) { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) lacking += !g.need.empty(); }
+        if (lacking) text += "  " + std::to_string(lacking) + (lacking == 1 ? " CPS game still lacks a file: see \"Missing a file\"." : " CPS games still lack a file: see \"Missing a file\".");
+        ui.say(text.empty() ? "Done" : text, said.empty() && !fresh.empty() ? 8000 : 14000);
+        if (!first.empty()) select_game(first, false);
+        else if (!first_need.empty()) select_game(first_need, true);
+    });
+}
+void *window_handle()
 {
 #ifdef _WIN32
     SDL_SysWMinfo info;
     SDL_VERSION(&info.version);
-    void *owner = SDL_GetWindowWMInfo(g_win, &info) ? (void *)info.info.win.window : nullptr;
-    std::string d;
-    if (arcade::pick_folder_native(owner, d)) add_games_folder(d);
+    return SDL_GetWindowWMInfo(g_win, &info) ? (void *)info.info.win.window : nullptr;
 #else
-    size_t depth = ui.pages.size();
-    folder_browser(browser_start(), [depth](const std::string &d) { pop_to(depth); add_games_folder(d); });
+    return nullptr;
 #endif
 }
-
-
-void online_page()
+/* "+ Add games": one or more game files */
+void add_files_dialog()
 {
-    ui.push("ONLINE", []() {
-        std::vector<Row> rows;
-        rows.push_back(neoui::header("PLAY WITH A FRIEND OVER THE INTERNET"));
-        rows.push_back(neoui::page_row("HOST A MATCH", []() { online_pick_host_page(); },
-                                       "pick the game: it opens and shows a code to give your friend"));
-        rows.push_back(neoui::page_row("JOIN A MATCH", []() { online_join(); }, "the code the host's game shows"));
-        rows.push_back(neoui::header("MORE"));
-        rows.push_back(neoui::page_row("OPTIONS", []() { online_options_page(); }, "input delay, the router, the match service"));
-        return rows;
-    });
+#ifdef _WIN32
+    std::vector<std::string> files;
+    if (arcade::pick_files_native(window_handle(), "Choose your game files (several at once: hold Ctrl)", 0, files)) add_paths(files);
+#else
+    add_games_dialog();
+#endif
 }
+/* "Add a folder": every game in it and in the folders inside it */
+void add_games_dialog()
+{
+#ifdef _WIN32
+    std::string d;
+    if (arcade::pick_folder_native(window_handle(), d)) add_paths({ d });
+#else
+    size_t depth = ui.pages.size();
+    folder_browser(browser_start(), [depth](const std::string &d) { pop_to(depth); add_paths({ d }); });
+#endif
+}
+/* the missing half of a CPS game chosen: its ROM set (checked by what is in it), or its program */
+void choose_missing(const Game &g)
+{
+    const CpsName *n = cps_name(g.set);
+    if (!n || g.need.empty()) return;
+    const bool rom = !g.program.empty();
+    std::vector<std::string> files, good;
+    if (!arcade::pick_files_native(window_handle(), rom ? "Choose the ROM set of " + g.title + " (" + g.need + ")" : "Choose the game program " + g.need + " (made with cps2recomp)", rom ? 1 : 2, files)) return;
+    for (auto &f : files) {
+        const std::string stem = lower(stem_of(f));
+        if (rom ? ext_of(f) == "zip" && (zip_has_game(f, *n) || stem == lower(n->set) || stem == n->program) : stem == n->program) good.push_back(f);
+    }
+    if (good.empty()) {
+        ui.say(files[0].substr(files[0].rfind('/') + 1) + " is not the " + (rom ? "ROM set" : "program") + " of " + g.title + ". It needs " + g.need + ".", 12000);
+        return;
+    }
+    if (rom) good.push_back(g.program);      /* (kept in the list wherever it is) */
+    else good.push_back(g.path);
+    add_paths(good);
+}
+
 int current_tab()
 {
     if (ui.pages.size() <= 1) return 0;
@@ -2497,7 +3216,7 @@ float draw_topbar(ImDrawList *dl, ImVec2 pos, float W, float s, std::function<vo
     float x = pos.x + 24 * s;
     draw_logo(dl, ImVec2(x, pos.y + 12 * s), 36 * s);
     size_t total = 0;
-    { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) total += !g.dup; }
+    { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) total += counted(g); }
     const std::string name = "Arcade Launcher", sub = std::to_string(total) + (total == 1 ? " game" : " games") + "  \xC2\xB7  " ARCADE_RELEASE;
     text(dl, fb, 16 * s, x + 48 * s, pos.y + 11 * s, TEXT, name);
     text(dl, fr, 11.5f * s, x + 48 * s, pos.y + 33 * s, THIRD, sub);
@@ -2529,12 +3248,12 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
     ImFont *fr = regular(), *fb = semibold();
     Page &pg = ui.pages.front();
     std::vector<Game> gs;
-    size_t all = 0;
+    size_t all = 0, lacking = 0;
     {
         std::vector<int> v = visible_games();
         std::lock_guard<std::mutex> lk(g_mx);
         for (int i : v) gs.push_back(g_games[(size_t)i]);
-        for (auto &g : g_games) all += !g.dup;
+        for (auto &g : g_games) { all += counted(g); lacking += !g.need.empty(); }
     }
     const int n = (int)gs.size();
     if (pg.sel >= n) pg.sel = n - 1;
@@ -2544,43 +3263,44 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
 
     /* the filters, and "Add games" */
     static const char *names[F_COUNT] = { "All games", "Favourites", "Recently played", "Neo Geo", "Capcom CPS", "Neo Geo CD",
-                                          "Neo Geo cartridges", "Ready to play", "Not prepared" };
-    static const int order[] = { F_ALL, F_NEOGEO, F_CPS, F_FAVOURITES, F_RECENT };   /* (Tab goes through the rest too) */
-    const float pill_h = 34 * s, add_w = 138 * s, dir_w = 150 * s;
+                                          "Neo Geo cartridges", "Ready to play", "Not prepared", "Missing a file" };
+    std::vector<int> order = { F_ALL, F_NEOGEO, F_CPS, F_FAVOURITES, F_RECENT };   /* (Tab goes through the rest too) */
+    if (lacking) order.insert(order.begin() + 3, F_MISSING);
+    const float pill_h = 34 * s, add_w = 138 * s, dir_w = 126 * s;
     float px = pos.x + pad;
     const float pills_end = pos.x + W - pad - add_w - dir_w - 20 * s;
-    if (std::find(std::begin(order), std::end(order), g_filter) == std::end(order)) {   /* one of the rest is on: it is shown */
+    if (std::find(order.begin(), order.end(), g_filter) == order.end()) {   /* one of the rest is on: it is shown */
         float w = 0;
         pill(dl, ImVec2(px, y), pill_h, names[g_filter], true, s, &w);
         px += w + 8 * s;
     }
     for (int f : order) {
-        float w = text_w(f == g_filter ? fb : fr, 13.5f * s, names[f]) + 26 * s;
+        const std::string label = f == F_MISSING ? std::string(names[f]) + "  \xC2\xB7  " + std::to_string(lacking) : names[f];
+        float w = text_w(f == g_filter ? fb : fr, 13.5f * s, label) + 26 * s;
         if (px + w > pills_end) break;
-        if (pill(dl, ImVec2(px, y), pill_h, names[f], f == g_filter, s, &w))
+        if (pill(dl, ImVec2(px, y), pill_h, label, f == g_filter, s, &w))
             after = [f]() { g_filter = f; Page &p = ui.pages.front(); p.sel = 0; p.top = 0; g_home_scroll = 0; g_home_seen_sel = -2; };
         px += w + 8 * s;
     }
     if (button(dl, ImVec2(pos.x + W - pad - add_w, y), ImVec2(pos.x + W - pad, y + pill_h), "+  Add games", PRIMARY, s))
+        after = []() { add_files_dialog(); };
+    if (button(dl, ImVec2(pos.x + W - pad - add_w - dir_w - 8 * s, y), ImVec2(pos.x + W - pad - add_w - 8 * s, y + pill_h), "Add a folder", SECONDARY, s))
         after = []() { add_games_dialog(); };
-    if (W > 900 * s && button(dl, ImVec2(pos.x + W - pad - add_w - dir_w - 8 * s, y), ImVec2(pos.x + W - pad - add_w - 8 * s, y + pill_h), "Games folder", GHOST, s))
-        after = []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); };
     y += pill_h + 18 * s;
     const float foot = 40 * s, bottom = pos.y + H - foot;
 
     /* the line at the foot: a message, or the keys; the status at the right */
     {
-        std::string note, status = nice(upper(status_line()));
+        std::string status = nice(upper(status_line()));
         float sw = text_w(fr, 12.5f * s, status), fy = pos.y + H - 28 * s;
         text(dl, fr, 12.5f * s, pos.x + W - pad - sw, fy, THIRD, status);
-        if (ui.note(&note)) text(dl, fb, 13.5f * s, pos.x + pad, fy - 1 * s, ACCENT, fit_end(fb, 13.5f * s, nice(upper(note)), W - 2 * pad - sw - 20 * s));
-        else text(dl, fr, 12.5f * s, pos.x + pad, fy, g_tools_missing || g_cps_note.empty() ? THIRD : WARN,
-                  fit_end(fr, 12.5f * s, !g_tools_missing && !g_cps_note.empty() ? g_cps_note : g_tools_missing ? "Games cannot be got ready: the folders tools, tcc and python must stay beside the launcher. Use the whole Arcade Launcher folder."
-                                 : "Click a game, then Play (or double-click it).   New games: paste their .zip files into the \"games\" folder beside the launcher.", W - 2 * pad - sw - 20 * s));
+        text(dl, fr, 12.5f * s, pos.x + pad, fy, g_tools_missing ? WARN : THIRD,
+             fit_end(fr, 12.5f * s, g_tools_missing ? "Games cannot be got ready: the folders tools, tcc and python must stay beside the launcher. Use the whole Arcade Launcher folder."
+                                  : "Click a game, then Play (or double-click it).   New games: press + Add games, or drop the files on this window.", W - 2 * pad - sw - 20 * s));
     }
 
-    if (!all) {   /* nothing added yet */
-        const float cw = std::min(W - 2 * pad, 640 * s), ch = 270 * s;
+    if (!all && g_filter != F_MISSING) {   /* nothing added yet */
+        const float cw = std::min(W - 2 * pad, 660 * s), ch = 270 * s;
         ImVec2 a(pos.x + (W - cw) / 2, y + std::max(0.0f, (bottom - y - ch) / 2)), b(a.x + cw, a.y + ch);
         glow(dl, a, b, ACCENT_SOFT, 16 * s, 14 * s);
         dl->AddRectFilled(a, b, SURFACE, 16 * s);
@@ -2588,16 +3308,20 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
         float ix = a.x + 26 * s, iy = a.y + 24 * s;
         text(dl, fb, 12.5f * s, ix, iy, ACCENT, "FIND YOUR GAMES");
         iy += 26 * s;
-        text(dl, fb, 22 * s, ix, iy, TEXT, fit_end(fb, 22 * s, "Add the folder your games are in", cw - 52 * s));
+        text(dl, fb, 22 * s, ix, iy, TEXT, fit_end(fb, 22 * s, lacking ? "Your games still lack a file" : "Add your games", cw - 52 * s));
         iy += 40 * s;
-        const std::string body = !g_cps_note.empty() ? g_cps_note : "Neo Geo games (.zip or .neo sets, CD images) and Capcom CPS games show here in one list. "
-                                 "Add as many folders as you like, on any drive. Your game files stay where they are and nothing leaves this computer.";
+        const std::string body = !g_cps_note.empty() ? g_cps_note : "Choose the game files themselves (.zip as they are, do not unpack them), or a whole folder of games. "
+                                 "Neo Geo, Neo Geo CD and Capcom CPS games show here in one list. Your files stay where they are and nothing leaves this computer.";
         dl->AddText(fr, 14.5f * s, ImVec2(ix, iy), SECOND, body.c_str(), body.c_str() + body.size(), cw - 52 * s);
         iy = b.y - 70 * s;
-        if (button(dl, ImVec2(ix, iy), ImVec2(ix + 170 * s, iy + 44 * s), "Choose folder...", PRIMARY, s)) after = []() { add_games_dialog(); };
-        if (button(dl, ImVec2(ix + 182 * s, iy), ImVec2(ix + 400 * s, iy + 44 * s), "Open the games folder", SECONDARY, s))
+        if (button(dl, ImVec2(ix, iy), ImVec2(ix + 190 * s, iy + 44 * s), "Choose game files...", PRIMARY, s)) after = []() { add_files_dialog(); };
+        if (button(dl, ImVec2(ix + 202 * s, iy), ImVec2(ix + 362 * s, iy + 44 * s), "Choose a folder...", SECONDARY, s)) after = []() { add_games_dialog(); };
+        if (lacking) {
+            if (button(dl, ImVec2(ix + 374 * s, iy), ImVec2(b.x - 26 * s, iy + 44 * s), "See what is missing", SECONDARY, s))
+                after = []() { g_filter = F_MISSING; Page &p = ui.pages.front(); p.sel = 0; p.top = 0; g_home_scroll = 0; g_home_seen_sel = -2; };
+        } else if (button(dl, ImVec2(ix + 374 * s, iy), ImVec2(b.x - 26 * s, iy + 44 * s), "Open the games folder", GHOST, s))
             after = []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); };
-        text(dl, fr, 12.5f * s, ix, iy - 26 * s, THIRD, fit_end(fr, 12.5f * s, "Easiest: paste your game .zip files into the \"games\" folder beside the launcher. They show up here by themselves.", cw - 52 * s));
+        text(dl, fr, 12.5f * s, ix, iy - 26 * s, THIRD, fit_end(fr, 12.5f * s, "You can also drop files or folders on this window, or paste them into the \"games\" folder.", cw - 52 * s));
         return;
     }
     if (!n) {
@@ -2681,7 +3405,7 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
             star(dl, c, 7.5f * s, IM_COL32(255, 200, 87, 255));
         }
         bool play_hot = false;
-        if (hot || sel) {   /* Play, on the picture: one click */
+        if ((hot || sel) && g.need.empty() && g.status != Status::Bad) {   /* Play, on the picture: one click */
             ImVec2 c(b.x - 28 * s, a.y + pic_h - 28 * s);
             const float pr = 19 * s;
             play_hot = hot && (io.MousePos.x - c.x) * (io.MousePos.x - c.x) + (io.MousePos.y - c.y) * (io.MousePos.y - c.y) <= (pr + 3 * s) * (pr + 3 * s);
@@ -2750,11 +3474,23 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
         dl->AddCircleFilled(ImVec2(ix + 5 * s, iy + 9 * s), 4.5f * s, status_colour(g), 14);
         text(dl, fr, 13.5f * s, ix + 16 * s, iy, SECOND, fit_end(fr, 13.5f * s, status_words(g), iw - 16 * s));
         iy += 30 * s;
-        if (button(dl, ImVec2(ix, iy), ImVec2(ix + iw, iy + 48 * s), g.status == Status::Native ? "Play" : "Get ready and play", PRIMARY, s))
-            after = [key]() { play(key, false); };
+        const bool bad = g.status == Status::Bad, missing = !g.need.empty();
+        if (bad || missing) {   /* what is wrong, and what to do */
+            const std::string say = bad ? g.why : g.program.empty() ? "This is the game's ROM set. A Capcom CPS game also needs its program, " + g.need + ", made with cps2recomp."
+                                                                    : "The game program is here. It also needs your ROM set of the game, " + g.need + ".";
+            const float wh = fr->CalcTextSizeA(13.5f * s, FLT_MAX, iw, say.c_str(), say.c_str() + say.size()).y;
+            dl->AddText(fr, 13.5f * s, ImVec2(ix, iy - 4 * s), TEXT, say.c_str(), say.c_str() + say.size(), iw);
+            iy += wh + 10 * s;
+        }
+        const char *what = missing ? (g.program.empty() ? "Choose the program..." : "Choose ROM set...") : bad ? "Choose another copy..." : g.status == Status::Native ? "Play" : "Get ready and play";
+        if (button(dl, ImVec2(ix, iy), ImVec2(ix + iw, iy + 48 * s), what, PRIMARY, s)) {
+            if (missing) after = [g]() { choose_missing(g); };
+            else if (bad) after = []() { add_files_dialog(); };
+            else after = [key]() { play(key, false); };
+        }
         iy += 58 * s;
         const float half = (iw - 10 * s) / 2;
-        const bool can_host = g.status == Status::Native && g.sys != Sys::CD;
+        const bool can_host = !bad && !missing && g.sys != Sys::CD;
         if (button(dl, ImVec2(ix, iy), ImVec2(ix + half, iy + 38 * s), "Host online", SECONDARY, s, can_host))
             after = [key]() { online_host(key); };
         if (button(dl, ImVec2(ix + half + 10 * s, iy), ImVec2(ix + iw, iy + 38 * s), "Join a match", SECONDARY, s))
@@ -2792,8 +3528,22 @@ void draw_ui(Uint32 *redraw_in_ms)
     std::function<void()> after;   /* what a click does: run when the drawing is done */
     const float bar = draw_topbar(dl, vp->Pos, vp->Size.x, s, after);
     const ImVec2 pos(vp->Pos.x, vp->Pos.y + bar), size(vp->Size.x, vp->Size.y - bar);
-    if (ui.pages.size() == 1 && ui.pages.front().title == "GAMES" && !ui.capturing()) draw_home(dl, pos, size, s, redraw_in_ms, after);
-    else {
+    if (ui.pages.size() == 1 && ui.pages.front().title == "GAMES" && !ui.capturing()) {
+        draw_home(dl, pos, size, s, redraw_in_ms, after);
+        std::string note;
+        if (ui.note(&note)) {   /* a message: in a box of its own over the foot of the list */
+            note = arcade::message(note);
+            ImFont *f = arcade::semibold();
+            const float fs = 14.5f * s, room = size.x >= 860 * s ? size.x - std::min(380 * s, size.x * 0.34f) - 44 * s : size.x,   /* (not over the chosen game's buttons) */
+                        most = std::min(room - 48 * s, 900 * s) - 44 * s;
+            ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, most, note.c_str(), note.c_str() + note.size());
+            ImVec2 b(std::floor(pos.x + (room + ts.x) / 2 + 22 * s), pos.y + size.y - 44 * s), a(std::floor(b.x - ts.x - 44 * s), b.y - ts.y - 26 * s);
+            arcade::glow(dl, a, b, arcade::ACCENT_SOFT, 12 * s, 12 * s);
+            dl->AddRectFilled(a, b, arcade::SURFACE_HI, 12 * s);
+            dl->AddRect(a, b, arcade::ACCENT, 12 * s, 0, 1.5f * s);
+            dl->AddText(f, fs, ImVec2(a.x + 22 * s, a.y + 13 * s), arcade::TEXT, note.c_str(), note.c_str() + note.size(), most);
+        }
+    } else {
         neoui::Style st;
         st.status = status_line();
         st.help = "Enter: OK    Esc: back    Left and Right: change    Mouse: click, right button goes back";
@@ -2802,33 +3552,48 @@ void draw_ui(Uint32 *redraw_in_ms)
     if (after && !update_installing) after();
 }
 
+/* can the game start now? If it still has to be checked or translated, that is done first, and then `then` runs
+   (nothing given: the game is played) */
+bool get_ready(const Game &g, std::function<void()> then, const std::string &say)
+{
+    if (g.sys == Sys::CPS) { forget_waiting(); return true; }
+    if (g.status == Status::Bad) { ui.say(g.why, 12000); return false; }
+#ifdef NGL_AOT_ONLY_68K
+    const std::string key = g.key();
+    bool busy = key == g_job_path;
+    if (!g.id.empty()) {
+        const std::string dir = game_cache(g);
+        busy |= lock_active(dir);
+        if (!busy && exists(dir + "/game.so") && !exists(dir + "/game.so.load_error") && lib_generation(dir) == NGL_LIB_GENERATION) {
+            forget_waiting();
+            return true;
+        }
+    }
+    if (!busy) {
+        g_queue.erase(std::remove(g_queue.begin(), g_queue.end(), key), g_queue.end());
+        g_queue.push_front(key);
+    }
+    play_after_translation = key;
+    g_when_ready = std::move(then);
+    ui.say(say, 12000);
+    return false;
+#else
+    (void)then; (void)say;
+    return true;
+#endif
+}
+
 void play(const std::string &path, bool interpreter, const std::vector<std::string> &extra)
 {
     Game g = game_copy(path);
     if (g.path.empty()) return;
-#ifdef NGL_AOT_ONLY_68K
-    if (g.sys == Sys::CPS) play_after_translation.clear();
-    else {
-    if (play_after_translation == path) {
-        play_after_translation.clear();
+    if (!g.need.empty()) { choose_missing(g); return; }
+    if (g.sys != Sys::CPS && play_after_translation == path && !g_when_ready) {
+        forget_waiting();
         ui.say("AUTO PLAY CANCELLED");
         return;
     }
-    play_after_translation.clear();
-    if (g.id.empty()) { ui.say("WAIT FOR THE GAME CHECK TO FINISH"); return; }
-    std::string dir = game_cache(g);
-    if (path == g_job_path || lock_active(dir) || !exists(dir + "/game.so") ||
-        exists(dir + "/game.so.load_error") || lib_generation(dir) != NGL_LIB_GENERATION) {
-        if (path != g_job_path && !lock_active(dir)) {
-            g_queue.erase(std::remove(g_queue.begin(), g_queue.end(), path), g_queue.end());
-            g_queue.push_front(path);
-        }
-        play_after_translation = path;
-        ui.say("WILL PLAY AFTER TRANSLATION. PRESS PLAY AGAIN TO CANCEL");
-        return;
-    }
-    }
-#endif
+    if (!interpreter && !get_ready(g, nullptr, "Getting the game ready first (a few minutes, only this once). Then it starts by itself. Press Play again to cancel.")) return;
     /* Release the display before starting the child. Keep the library visible for the focus handoff. */
     bool released = (SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN;
     if (released) {
@@ -2863,7 +3628,7 @@ int gui_main(const char *argv0)
                       "  - Neo Geo games: the game's .zip (for example kof97.zip) and the Neo Geo system file neogeo.zip\r\n"
                       "  - Neo Geo CD games: the game's folder or disc image\r\n\r\n"
                       "The games show up in the launcher's Library by themselves.\r\n"
-                      "You can also keep games anywhere else: press \"+ Add games\" in the launcher and choose the folder.\r\n", f);
+                      "You can also keep games anywhere else: press \"+ Add games\" in the launcher and choose the files.\r\n", f);
                 fclose(f);
             }
         for (const std::string beside : { games_folder(), std::string(plat_exe_dir()) + "/roms" })
@@ -2873,6 +3638,7 @@ int gui_main(const char *argv0)
     load_idcache();
     rescan(); refresh_meta();
     start_id_worker();
+    rescan_behind(nullptr);          /* the usual places, and what has to be unpacked: shown as soon as it is there */
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -2917,10 +3683,10 @@ int gui_main(const char *argv0)
     if (const char *t = getenv("NGL_GUI_TEST_ONLINE_HOST")) {                  /* test: open Host a match for a game */
         std::string found;
         { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (!g.dup && g.path.find(t) != std::string::npos) { found = g.key(); break; } }
-        if (!found.empty()) { refresh_status(); online_host_page(found); }
+        if (!found.empty()) { refresh_status(); g_host_key = found; online_host_page(found); }
     }
     if (const char *t = getenv("ARCADERECOMP_NET_FORWARD")) g_net_forward = strcmp(t, "off") != 0;   /* test: the router not asked */
-    if (getenv("NGL_GUI_TEST_ONLINE_JOIN")) { refresh_status(); online_join(); }   /* test: open Join a match */
+    if (getenv("NGL_GUI_TEST_ONLINE_JOIN")) { refresh_status(); if (online_service().empty()) online_join_page(); else online_join(); }   /* test: open Join a match */
     if (const char *t = getenv("NGL_GUI_TEST_ONLINE_HOST_NOW")) {              /* test: host a game with the service */
         std::string found;
         { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (!g.dup && g.path.find(t) != std::string::npos) { found = g.key(); break; } }
@@ -2948,6 +3714,8 @@ int gui_main(const char *argv0)
     if (shot && strchr(shot, '@')) { shot_after = atoi(strchr(shot, '@') + 1); shot_path.resize(shot_path.find('@')); }
     bool redraw = true;
     Uint32 drawn_at = shot_t0 - 16, redraw_in_ms = 1000, drawn_revision = 0;
+    std::vector<std::string> dropped;
+    const char *test_add_files = getenv("NGL_GUI_TEST_ADD_FILES");   /* test: "file|file@ms", as dropped on the launcher */
     while (!done) {
         SDL_Event e;
         {   /* ArcadeRecomp: the launcher works with the mouse too, so the pointer stays */
@@ -2980,13 +3748,12 @@ int gui_main(const char *argv0)
                 if (no_mouse) continue;
                 ImGui_ImplSDL2_ProcessEvent(&e);   /* the mouse: tiles, tabs, buttons and rows (arcade_look.h) */
                 redraw = true;
-            } else if (e.type == SDL_DROPFILE) {   /* a folder (or a game file: its folder) dropped on the launcher */
-                std::string d = e.drop.file ? e.drop.file : "";
+            } else if (e.type == SDL_DROPFILE) {   /* game files and folders dropped on the launcher: taken together when all are here */
+                if (e.drop.file) dropped.push_back(e.drop.file);
                 SDL_free(e.drop.file);
-                for (auto &c : d) if (c == '\\') c = '/';
-                struct stat st;
-                if (!d.empty() && !stat(d.c_str(), &st) && !S_ISDIR(st.st_mode) && d.rfind('/') != std::string::npos) d.resize(d.rfind('/'));
-                if (!g_game && !update_installing && !d.empty()) { add_games_folder(d); redraw = true; }
+            } else if (e.type == SDL_DROPCOMPLETE) {
+                if (!g_game && !update_installing && !dropped.empty()) { add_paths(dropped); redraw = true; }
+                dropped.clear();
             } else if (!g_game && !update_installing) {
                 if (online_code_key(e) || online_type_key(e)) redraw = true;   /* Join a match: the code typed; a name typed */
                 else ui.key_event(&e);
@@ -2994,6 +3761,7 @@ int gui_main(const char *argv0)
         }
         if (poll_update()) redraw = true;
         if (online_poll()) redraw = true;
+        if (!g_game && poll_scan()) redraw = true;
         if (g_quit) done = true;
         if (done) break;
         if (g_game) {                             /* a game is running: wait for it */
@@ -3054,8 +3822,15 @@ int gui_main(const char *argv0)
             std::string d = test_add_dir;
             d = d.substr(0, d.rfind('@'));
             test_add_dir = nullptr;
-            if (std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), d) == g_cfg.rom_dirs.end()) g_cfg.rom_dirs.push_back(d);
-            save_settings(); rescan(); refresh_meta(); start_id_worker();
+            add_paths({ d });
+            redraw = true;
+        }
+        if (test_add_files && strrchr(test_add_files, '@') && now - shot_t0 >= (Uint32)atol(strrchr(test_add_files, '@') + 1)) {
+            std::string all(test_add_files, strrchr(test_add_files, '@'));
+            test_add_files = nullptr;
+            std::vector<std::string> list;
+            for (size_t a = 0; a <= all.size();) { size_t b = std::min(all.find('|', a), all.size()); list.push_back(all.substr(a, b - a)); a = b + 1; }
+            add_paths(list);
             redraw = true;
         }
         if (now - last_status > 1000) {
@@ -3076,7 +3851,7 @@ int gui_main(const char *argv0)
                     if (it == seen.end() || it->second != m) { changed |= !first; seen[d] = m; }
                 }
                 first = false;
-                if (changed && !g_game) { rescan(); refresh_meta(); start_id_worker(); }
+                if (changed && !g_game) rescan_behind(nullptr);
             }
             start_cover_worker();   /* covers the listed games still lack (does nothing when there are none to fetch) */
             if (g_cover_new.exchange(false)) { pictures_look_again(); redraw = true; }
@@ -3084,9 +3859,11 @@ int gui_main(const char *argv0)
             if (!play_after_translation.empty()) {
                 Game pending = game_copy(play_after_translation);
                 if (pending.status != Status::Queued && pending.status != Status::Translating) {
-                    play_after_translation.clear();
-                    if (pending.status == Status::Native) play(pending.key(), false);
-                    else ui.say("CANNOT START GAME. CHECK GAME OPTIONS");
+                    std::function<void()> then = g_when_ready;
+                    forget_waiting();
+                    if (pending.status == Status::Native) { if (then) then(); else play(pending.key(), false); }
+                    else ui.say(pending.status == Status::Bad ? pending.why : g_tools_missing ? std::string("The game cannot be got ready: files of the launcher are missing. Use the whole Arcade Launcher folder.")
+                                : std::string("The game could not be got ready. Its Game options say why."), 12000);
                 }
             }
             if (g_id_dirty.exchange(false)) { std::lock_guard<std::mutex> lk(g_mx); save_idcache(); }
@@ -3141,6 +3918,7 @@ int gui_main(const char *argv0)
         if (spent < 8) SDL_Delay(8 - spent);
     }
 
+    g_scan_stop = true;
     if (update_job) plat_free(update_job);
     /* a running translation keeps going in its own session; its helper process removes the lock file */
     if (g_id_dirty) { std::lock_guard<std::mutex> lk(g_mx); save_idcache(); }

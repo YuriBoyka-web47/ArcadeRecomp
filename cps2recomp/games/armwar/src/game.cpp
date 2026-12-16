@@ -20,6 +20,7 @@
 // of a game at 0018A0 goes by it, 0018B6, 00198A, 001AA0) is never 2 from it; four players is 2 put in after 0012BE
 // (000EEC), with the chuter mode of three on one chute (3) or three with a chute each (6).
 #include "armwar.h"
+#include "online_players.h"
 
 #include <iterator>
 
@@ -60,6 +61,17 @@ namespace {
         {"board_continue", kSetContinue},     {"board_demo_sound", kSetDemoSound},
     };
 
+    // The Players choice, with an online match of three or four set for as many, so that everyone who joins has a player
+    // (one chute kept if chosen; else a chute each)
+    int PlayersChoice() {
+        const int choice = FeatureValue("board_player_mode");
+        const int online = OnlinePlayers();
+        if (online >= 4 && choice < 5) {
+            return choice == 1 || choice == 3 ? 5 : 6;
+        }
+        return online == 3 && choice < 3 ? (choice == 1 ? 3 : 4) : choice;
+    }
+
     // 000EE8 (0012BE next): the choices into the board's settings
     bool SettingsIn(M68K &) {
         if (ChoicesLeftOut()) {
@@ -71,7 +83,7 @@ namespace {
                 SetRam8(setting.variable, static_cast<uint8_t>(choice - 1));
             }
         }
-        const int mode = FeatureValue("board_player_mode");
+        const int mode = PlayersChoice();
         if (mode > 0 && mode <= static_cast<int>(std::size(kPlayerModes))) {
             SetRam8(kCabinet, kPlayerModes[mode - 1].chuterMode);
         }
@@ -86,7 +98,7 @@ namespace {
         if (ChoicesLeftOut()) {
             return false;
         }
-        const int mode = FeatureValue("board_player_mode");
+        const int mode = PlayersChoice();
         if (mode > 0 && mode <= static_cast<int>(std::size(kPlayerModes)) && kPlayerModes[mode - 1].four) {
             SetRam8(kPlayerCount, 2);
             SetRam8(kVars + 0xD7, kPlayerModes[mode - 1].chuterMode == 6 ? 0 : 1);
@@ -185,6 +197,7 @@ void RegisterGame() {
                              0,
                              {kAsSet, "Two, one chute", "Two, a chute each", "Three, one chute", "Three, a chute each", "Four, one chute",
                               "Four, a chute each"}});
+    OfferOnlinePlayers(kBoardPage, 4, " With three or four, Players above is set for as many.");
     game.features.push_back({"board_difficulty", kBoardPage, "Difficulty", "How hard the game is. A new board: 3 (medium).", 0,
                              {kAsSet, "0 (easiest)", "1 (very easy)", "2 (easy)", "3 (medium)", "4 (medium hard)", "5 (hard)",
                               "6 (very hard)", "7 (hardest)"}});

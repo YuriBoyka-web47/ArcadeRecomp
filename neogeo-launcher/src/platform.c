@@ -122,9 +122,48 @@ static void bind_stdio(DWORD which, FILE *f)
 }
 
 /* portable: everything the launcher writes lives in <exe folder>/user */
+/* a crash: user/crash.txt beside the program says where (module + offset of each call, no personal data) */
+static wchar_t s_crash[MAX_PATH * 2 + 32];
+static LONG WINAPI crashed(EXCEPTION_POINTERS *e)
+{
+    FILE *f = _wfopen(s_crash, L"a");
+    if (!f) return EXCEPTION_CONTINUE_SEARCH;
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d crash %08lx", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+            (unsigned long)e->ExceptionRecord->ExceptionCode);
+    if (e->ExceptionRecord->NumberParameters > 1)
+        fprintf(f, " %s %p", e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading", (void *)e->ExceptionRecord->ExceptionInformation[1]);
+    fprintf(f, "\n");
+#ifdef _M_X64
+    CONTEXT c = *e->ContextRecord;
+    for (int i = 0; i < 40 && c.Rip; i++) {
+        HMODULE m = NULL;
+        char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (const char *)c.Rip, &m))
+            GetModuleFileNameA(m, name, sizeof name);
+        const char *b = strrchr(name, '\\');
+        fprintf(f, "  %s+0x%llx\n", b ? b + 1 : name, (unsigned long long)(c.Rip - (DWORD64)m));
+        fflush(f);
+        DWORD64 base, frame;
+        void *data;
+        RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry(c.Rip, &base, NULL);
+        if (fn) RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, fn, &c, &data, &frame, NULL);
+        else { c.Rip = *(DWORD64 *)c.Rsp; c.Rsp += 8; }
+    }
+#endif
+    fclose(f);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 void plat_init(void)
 {
     exe_paths();
+    {
+        wchar_t *d = wide(s_dir);
+        if (d && wcslen(d) < MAX_PATH * 2) { swprintf(s_crash, sizeof s_crash / sizeof *s_crash, L"%ls/user/crash.txt", d); SetUnhandledExceptionFilter(crashed); }
+        free(d);
+    }
     /* a GUI program has no console: when started from one (cmd, PowerShell), print there (--version,
        --headless); output redirected by a parent (the translator, the library) is kept */
     HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -549,3 +588,24 @@ char *plat_capture(const char *const *argv)
     return buf;
 }
 #endif
+
+/* ======================================= all systems ======================================= */
+#include <SDL.h>
+int plat_clipboard_set(const char *text)
+{
+    const char *file = getenv("NGL_TEST_CLIPBOARD");
+    if (!file) return SDL_SetClipboardText(text);
+    FILE *f = plat_fopen(file, "wb");
+    if (!f) return -1;
+    fputs(text, f);
+    return fclose(f);
+}
+char *plat_clipboard_get(void)
+{
+    const char *file = getenv("NGL_TEST_CLIPBOARD");
+    if (!file) return SDL_GetClipboardText();
+    char buf[4096] = "";
+    FILE *f = plat_fopen(file, "rb");
+    if (f) { buf[fread(buf, 1, sizeof buf - 1, f)] = 0; fclose(f); }
+    return SDL_strdup(buf);
+}

@@ -40,6 +40,26 @@ static int classify(const char *name, int *num)
         if (t == 's') { *num = 1; return K_S; }
         if (t == 'm') { *num = 1; return K_M; }
     }
+    /* ArcadeRecomp: copies whose files were all given one ending: "kof97_s1.rom", "kof97-p1.bin", "kof97_v11.rom".
+       The last piece of the name says what the file is, exactly as the ending does in a normal set */
+    if (!strcasecmp(dot, ".rom") || !strcasecmp(dot, ".bin")) {
+        const char *at = dot;
+        while (at > name && isalnum((unsigned char)at[-1])) at--;
+        const size_t len = (size_t)(dot - at);
+        if (at > name && (at[-1] == '_' || at[-1] == '-') && len >= 2 && len <= 3) {
+            const char t = (char)tolower((unsigned char)at[0]);
+            const bool one = isdigit((unsigned char)at[1]) && len == 2, two = len == 3 && isdigit((unsigned char)at[1]) && isdigit((unsigned char)at[2]);
+            if (one) {
+                *num = at[1] - '0';
+                if (t == 'p') return K_P;
+                if (t == 's' && *num == 1) return K_S;
+                if (t == 'm' && *num == 1) return K_M;
+                if (t == 'v') return K_V;
+                if (t == 'c') return K_C;
+            } else if (two && t == 'v' && (at[1] == '1' || at[1] == '2')) { *num = at[2] - '0'; return at[1] == '1' ? K_VA : K_VB; }
+        }
+        *num = 0;
+    }
     char ext[16]; int n = 0;
     for (const char *p = dot + 1; *p && n < 15; p++) ext[n++] = (char)tolower((unsigned char)*p);
     ext[n] = 0;
@@ -92,6 +112,40 @@ static const CartLayout *find_layout(const char *set)
     for (size_t i = 0; i < sizeof cart_layouts / sizeof *cart_layouts; i++)
         if (!strcasecmp(cart_layouts[i].name, set)) return &cart_layouts[i];
     return NULL;
+}
+
+/* ArcadeRecomp: the set a ZIP with any name really is ("King of Fighters 97.zip"): the one all of whose files are in
+   it by checksum. NULL: none. crcs: the checksums of the ZIP's files */
+static const char *layout_by_crc(const uint32_t *crcs, int n)
+{
+    const CartLayout *best = NULL;
+    for (size_t i = 0; i < sizeof cart_layouts / sizeof *cart_layouts; i++) {
+        const CartLayout *L = &cart_layouts[i];
+        bool all = L->count > 0;
+        for (int k = 0; k < L->count && all; k++) {
+            const uint32_t want = cart_loads[L->first + k].crc;
+            bool have = false;
+            for (int j = 0; want && j < n && !have; j++) have = crcs[j] == want;
+            all = have;
+        }
+        if (all && (!best || L->count > best->count)) best = L;
+    }
+    return best ? best->name : NULL;
+}
+bool cart_prot_known(const char *set);
+const char *cart_identify(const char *zip_path)
+{
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    if (!mz_zip_reader_init_file(&z, zip_path, 0)) return NULL;
+    uint32_t crcs[256];
+    int n = 0;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && n < 256; i++) {
+        mz_zip_archive_file_stat st;
+        if (mz_zip_reader_file_stat(&z, i, &st) && !st.m_is_directory) crcs[n++] = st.m_crc32;
+    }
+    mz_zip_reader_end(&z);
+    return layout_by_crc(crcs, n);
 }
 
 /* Kizuna's shared program ROM, in the two layouts used by ZIP and NeoBuilder. */
@@ -243,10 +297,13 @@ bool cart_probe(const char *zip_path, bool *kizuna)
     memset(&z, 0, sizeof z);
     if (!mz_zip_reader_init_file(&z, zip_path, 0)) return false;
     bool have_p = false, have_c = false;
+    uint32_t crcs[256];
+    int nc = 0;
     for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); i++) {
         mz_zip_archive_file_stat st;
         if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_is_directory) continue;
         *kizuna |= kizuna_zip_program(st.m_uncomp_size, st.m_crc32);
+        if (nc < 256) crcs[nc++] = st.m_crc32;
         int num, k = classify(st.m_filename, &num);
         if (k == K_P && num >= 1) have_p = true;
         if (k == K_C) have_c = true;
@@ -256,7 +313,7 @@ bool cart_probe(const char *zip_path, bool *kizuna)
     const char *set = cart_stem(zip_path, stem);
     if (*kizuna) return true;
     if (!strcasecmp(set, "neogeo") || !strcasecmp(set, "neocdz") || !strcasecmp(set, "aes")) return false;
-    return find_layout(set) || (have_p && have_c);
+    return find_layout(set) || (have_p && have_c) || layout_by_crc(crcs, nc);
 }
 
 bool cart_have_lo;   /* 000-lo.lo loaded from the set (video_init then keeps ng->zoomy) */
@@ -279,6 +336,10 @@ bool cart_load(const char *zip_path, int four_player)
     Part pt[128]; int np = 0;
     char stem[64];
     const char *set = cart_stem(zip_path, stem);
+    if (!find_layout(set) && !cart_prot_known(set)) {   /* ArcadeRecomp: a ZIP with a name of its own */
+        const char *real = cart_identify(zip_path);
+        if (real) { port_log("cart: %s is the set %s\n", set, real); set = real; }
+    }
     /* FBNeo-style archives carry clone files in a folder named after the clone (jockeygp.zip:
        jockeygpa/008-epr_a.p1, issue #50): with files at the top level, a folder of another set is skipped */
     bool top = false;
@@ -317,7 +378,7 @@ bool cart_load(const char *zip_path, int four_player)
     for (int i = 0; i < np; i++) { have_s |= pt[i].kind == K_S; sma |= pt[i].kind == K_SMA; }
     if (known) have_s = true, sma = false;
     if (sma) { port_log("cart: SMA-protected set - not supported\n"); ok = false; }
-    if (ok && !have_s) { port_log("cart: no S-ROM - probably an encrypted set (CMC), not supported\n"); ok = false; }
+    if (ok && !have_s) { port_log("cart: no S-ROM - an incomplete set, or a protected one that is not supported\n"); ok = false; }
 
     const CartLayout *lay = ok ? find_layout(set) : NULL;
     bool by_table = lay && apply_layout(lay, pt, np);

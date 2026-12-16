@@ -13,6 +13,7 @@
 #include "beat.h"
 #include "ffightae.h"
 #include "game.h"
+#include "online_players.h"
 #include "lift.h"
 #include "machine.h"
 #include "state.h"
@@ -229,6 +230,7 @@ void RegisterGame() {
     RegisterBoard(g);
 
     g.features.push_back({"free_play", "Game", "Free play", "Start works without a coin (the game's own free play).", kFeatureEnhanced});
+    OfferOnlinePlayers("Game", 3);
     g.features.push_back({"skip_intro", "Game", "Straight to the title",
                           "Goes straight to the title when the game starts or resets."});
     g.features.push_back({"start_stage", "Game", "Start at stage", "A new game starts at the beginning of the stage chosen.", 0,

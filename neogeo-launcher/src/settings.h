@@ -34,6 +34,8 @@ using ShaderParams = std::map<std::string, float>;
 
 struct Settings {
     std::vector<std::string> rom_dirs;
+    bool find_games = true;                   // look in Downloads, Desktop and the like too, without being told
+    std::vector<std::string> rom_files;    /* ArcadeRecomp: single game files added ("+ Add games"); they stay where they are */
     int scale = 3;                /* initial window scale */
     bool fullscreen = false;
     bool exclusive_fullscreen = false;

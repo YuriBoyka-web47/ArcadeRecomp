@@ -185,6 +185,8 @@ Settings load_settings()
     read_kv(config_dir() + "/launcher.ini", [&](const std::string &k, const std::string &v) {
         int i = atoi(v.c_str());
         if (k == "rom_dir" && !v.empty()) s.rom_dirs.push_back(v);
+        else if (k == "rom_file" && !v.empty()) s.rom_files.push_back(v);
+        else if (k == "find_games") s.find_games = i != 0;
         else if (k == "scale") s.scale = std::clamp(i, 1, 8);
         else if (k == "fullscreen") s.fullscreen = i != 0;
         else if (k == "exclusive_fullscreen") s.exclusive_fullscreen = i != 0;
@@ -230,10 +232,12 @@ void save_settings(const Settings &s)
     make_dirs(config_dir());
     std::string t = "# Neo Geo Launcher settings\n";
     for (auto &d : s.rom_dirs) t += "rom_dir=" + d + "\n";
+    for (auto &d : s.rom_files) t += "rom_file=" + d + "\n";
     char buf[512];
     snprintf(buf, sizeof buf, "scale=%d\nfullscreen=%d\nregion=%d\nscale_mode=%d\naspect=%d\nsmooth=%d\nvolume=%d\nshader_on=%d\ntext_size=%d\n",
              s.scale, s.fullscreen, s.region, s.scale_mode, s.aspect, s.smooth, s.volume, s.shader_on, s.text_size);
     t += buf;
+    t += "find_games=" + std::to_string(s.find_games) + "\n";
     t += "exclusive_fullscreen=" + std::to_string(s.exclusive_fullscreen) + "\n";
     t += "auto_load_state=" + std::to_string(s.auto_load_state) + "\n";
     t += "auto_check_updates=" + std::to_string(s.auto_check_updates) + "\n";

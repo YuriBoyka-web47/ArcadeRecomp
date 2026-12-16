@@ -524,6 +524,10 @@ void ApplyBoardOptions(Machine &machine) {
         if (choice <= 0 || choice > static_cast<int>(option.values.size())) {
             continue;
         }
+        // (ArcadeRecomp: an online match of three or four: the cabinet is as game.cfg has it, for the most players)
+        if (option.name == "board_cabinet" && TheGame().matchPlayers && TheGame().matchPlayers() > 2) {
+            continue;
+        }
         const uint8_t mask = static_cast<uint8_t>(((1u << (option.high - option.low + 1)) - 1) << option.low);
         dip[option.bank] = static_cast<uint8_t>((dip[option.bank] & ~mask) | ((option.values[choice - 1] << option.low) & mask));
     }

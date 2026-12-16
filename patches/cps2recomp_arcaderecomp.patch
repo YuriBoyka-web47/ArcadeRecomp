@@ -12,11 +12,142 @@ index a4ac07f..af9691f 100644
  
  # (the sound files' decoders, third_party/, are other projects' code, compiled as they are)
  set_source_files_properties(port/decoders.cpp PROPERTIES COMPILE_OPTIONS "-w")
+diff --git a/games/armwar/src/game.cpp b/games/armwar/src/game.cpp
+index 32c8c21..7fe460c 100644
+--- a/games/armwar/src/game.cpp
++++ b/games/armwar/src/game.cpp
+@@ -20,6 +20,7 @@
+ // of a game at 0018A0 goes by it, 0018B6, 00198A, 001AA0) is never 2 from it; four players is 2 put in after 0012BE
+ // (000EEC), with the chuter mode of three on one chute (3) or three with a chute each (6).
+ #include "armwar.h"
++#include "online_players.h"
+ 
+ #include <iterator>
+ 
+@@ -60,6 +61,17 @@ namespace {
+         {"board_continue", kSetContinue},     {"board_demo_sound", kSetDemoSound},
+     };
+ 
++    // The Players choice, with an online match of three or four set for as many, so that everyone who joins has a player
++    // (one chute kept if chosen; else a chute each)
++    int PlayersChoice() {
++        const int choice = FeatureValue("board_player_mode");
++        const int online = OnlinePlayers();
++        if (online >= 4 && choice < 5) {
++            return choice == 1 || choice == 3 ? 5 : 6;
++        }
++        return online == 3 && choice < 3 ? (choice == 1 ? 3 : 4) : choice;
++    }
++
+     // 000EE8 (0012BE next): the choices into the board's settings
+     bool SettingsIn(M68K &) {
+         if (ChoicesLeftOut()) {
+@@ -71,7 +83,7 @@ namespace {
+                 SetRam8(setting.variable, static_cast<uint8_t>(choice - 1));
+             }
+         }
+-        const int mode = FeatureValue("board_player_mode");
++        const int mode = PlayersChoice();
+         if (mode > 0 && mode <= static_cast<int>(std::size(kPlayerModes))) {
+             SetRam8(kCabinet, kPlayerModes[mode - 1].chuterMode);
+         }
+@@ -86,7 +98,7 @@ namespace {
+         if (ChoicesLeftOut()) {
+             return false;
+         }
+-        const int mode = FeatureValue("board_player_mode");
++        const int mode = PlayersChoice();
+         if (mode > 0 && mode <= static_cast<int>(std::size(kPlayerModes)) && kPlayerModes[mode - 1].four) {
+             SetRam8(kPlayerCount, 2);
+             SetRam8(kVars + 0xD7, kPlayerModes[mode - 1].chuterMode == 6 ? 0 : 1);
+@@ -185,6 +197,7 @@ void RegisterGame() {
+                              0,
+                              {kAsSet, "Two, one chute", "Two, a chute each", "Three, one chute", "Three, a chute each", "Four, one chute",
+                               "Four, a chute each"}});
++    OfferOnlinePlayers(kBoardPage, 4, " With three or four, Players above is set for as many.");
+     game.features.push_back({"board_difficulty", kBoardPage, "Difficulty", "How hard the game is. A new board: 3 (medium).", 0,
+                              {kAsSet, "0 (easiest)", "1 (very easy)", "2 (easy)", "3 (medium)", "4 (medium hard)", "5 (hard)",
+                               "6 (very hard)", "7 (hardest)"}});
+diff --git a/games/avsp/src/game.cpp b/games/avsp/src/game.cpp
+index 03b6600..5db3de0 100644
+--- a/games/avsp/src/game.cpp
++++ b/games/avsp/src/game.cpp
+@@ -4,6 +4,7 @@
+ // Alien vs. Predator: what the game's own sources add to the port (see PROGRESS.md): free play, the board's
+ // settings, cheats, and where a game starts.
+ #include "avsp.h"
++#include "online_players.h"
+ #include "state.h"
+ #include "settings.h"
+ 
+@@ -71,6 +72,16 @@ namespace {
+     uint8_t g_board[std::size(kSettings)], g_boardThree[2]; // (the board's own, to put back for its test menu)
+     bool g_chosen = false;
+ 
++    // The Players choice, with an online match of three or four set for as many, so that everyone who joins has a player
++    // (one chute kept if chosen; else a chute each)
++    int PlayersChoice() {
++        const int choice = FeatureValue("board_player_mode");
++        const int online = OnlinePlayers();
++        if (online >= 4 && choice < 4) {
++            return choice == 1 ? 4 : 5;
++        }
++        return online == 3 && (choice == 0 || choice == 3) ? 2 : choice;
++    }
+     void PutChoices() {
+         g_chosen = false;
+         for (size_t n = 0; n < std::size(kSettings); n++) {
+@@ -79,7 +90,7 @@ namespace {
+         g_boardThree[0] = Ram8(kOneChute);
+         g_boardThree[1] = Ram8(kTwoPlayers);
+         for (const Setting &setting : kSettings) {
+-            const int choice = FeatureValue(setting.name);
++            const int choice = setting.variable == kSetPlayerMode ? PlayersChoice() : FeatureValue(setting.name);
+             if (choice > 0) {
+                 SetRam8(setting.variable, setting.values[choice - 1]);
+                 g_chosen = true;
+@@ -90,7 +101,7 @@ namespace {
+         // (a four kept in the settings memory by the test menu (Enhanced's) is the board's two in Pure, which has only
+         // three modes; one the Board page chooses is four in either)
+         const uint8_t mode = Ram8(kSetPlayerMode);
+-        const bool four = (mode == kFourChutes || mode == kFourOneChute) && (FeatureValue("board_player_mode") > 0 || !FeaturesPure());
++        const bool four = (mode == kFourChutes || mode == kFourOneChute) && (PlayersChoice() > 0 || !FeaturesPure());
+         SetFourPlayers(four);
+         if (mode > 2 && !four) { // (Pure with a four kept: the board's own, which 003C5E has made of it)
+             return;
+@@ -115,6 +126,7 @@ namespace {
+                                  "board's test menu has the four too).",
+                                  kFeatureEnhanced,
+                                  {kAsSet, "Three, one chute", "Three, a chute each", "Two", "Four, one chute", "Four, a chute each"}});
++        OfferOnlinePlayers(kBoardPage, 4, " With three or four, Players above is set for as many.");
+         game.features.push_back({"board_difficulty", kBoardPage, "Difficulty", "How hard the game is: 1 (easy) to 8 (hard). A new board: 4.", 0,
+                                  {kAsSet, "1 (easy)", "2", "3", "4", "5", "6", "7", "8 (hard)"}});
+         game.features.push_back({"board_extend", kBoardPage, "Extend", "The scores that give a life. A new board: only at 100,000.", 0,
+diff --git a/games/captcomm/src/game.cpp b/games/captcomm/src/game.cpp
+index 4b3c911..ffa7af5 100644
+--- a/games/captcomm/src/game.cpp
++++ b/games/captcomm/src/game.cpp
+@@ -8,6 +8,7 @@
+ #include "game.h"
+ #include "lift.h"
+ #include "machine.h"
++#include "online_players.h"
+ #include "state.h"
+ 
+ #include <algorithm>
+@@ -97,6 +98,7 @@ namespace {
+ void RegisterGame() {
+     Game &g = TheGame();
+     g.features.push_back({"free_play", "Game", "Free play", "Start works without a coin (the board's own free play).", kFeatureEnhanced});
++    OfferOnlinePlayers("Game", 4, " With three or four, the Board page's Cabinet is set for four.");
+     RegisterTitle();
+     g.features.push_back({"start_stage", "Game", "Start at stage", "A new game starts at the beginning of the stage chosen.", 0,
+                           {"Stage 1", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Stage 6", "Stage 7", "Stage 8", "Stage 9"}});
 diff --git a/games/dino/src/board.cpp b/games/dino/src/board.cpp
-index 35c0c4d..ec8bc26 100644
+index 35c0c4d..9743f3f 100644
 --- a/games/dino/src/board.cpp
 +++ b/games/dino/src/board.cpp
-@@ -5,6 +5,9 @@
+@@ -5,8 +5,12 @@
  // unless chosen, and a choice is what the test menu would have set. The game reads its settings from three bytes laid
  // out as the older CPS-1 boards' DIP switches (dino.h, kSwitches); the choices are put into them, on the board's own
  // (kBoardSwitches), before every frame but while the test menu is shown, which shows and saves the board's own.
@@ -25,21 +156,11 @@ index 35c0c4d..ec8bc26 100644
 +
  #include "beat.h"
  #include "dino.h"
++#include "online_players.h"
  
-@@ -29,6 +32,12 @@ namespace {
- bool ChoicesLeftOut(); // modes.cpp
- void SetFourPlayers(bool four); // four.cpp
+ namespace cps2recomp {
  
-+// How many people an online match is for (the Board page's Online players, the host's for every machine): two, three,
-+// or, where the fourth player is offered, four. Each machine's people play the board's players in the order they came.
-+static int OnlinePlayers() {
-+    return std::clamp(FeatureValue("online_players") + 2, 2, family::kFour ? 4 : 3);
-+}
-+
- void BoardFrame(Machine &machine) {
-     if (machine.testSwitch) {
-         return;
-@@ -53,7 +62,17 @@ void BoardFrame(Machine &machine) {
+@@ -53,7 +57,17 @@ void BoardFrame(Machine &machine) {
      }
      // How many play, and whether on one coin chute: switches A, bit 3 one chute, bit 4 two players (on one chute: their
      // panels laid out for two). Four is the port's own (four.cpp): three's switches, and a fourth.
@@ -58,23 +179,54 @@ index 35c0c4d..ec8bc26 100644
      SetFourPlayers(family::kFour && players >= 4);
      if (players > 0) {
          static constexpr uint8_t kPlayersSwitches[] = {0, 0x18, 0x00, 0x08, 0x08, 0x00}; // (by choice)
-@@ -82,6 +101,16 @@ void RegisterBoard() {
+@@ -82,6 +96,7 @@ void RegisterBoard() {
                                             : "How many can play at once, and whether they share one coin chute or have one each. A new "
                                               "board: three, a chute each.",
                               0, players});
-+    std::vector<const char *> online = {"Two", "Three"};
-+    if (family::kFour) {
-+        online.push_back("Four");
-+    }
-+    game.features.push_back({"online_players", kPage, "Online players",
-+                             "How many people an online match you host is for, one at each machine (or two at one, with the "
-+                             "Online page's People at this machine). The match begins when all of them have joined. With three "
-+                             "or four, Players above is set for as many.",
-+                             kFeatureMatch, online});
-+    game.matchPlayers = OnlinePlayers;
++    OfferOnlinePlayers(kPage, family::kFour ? 4 : 3, " With three or four, Players above is set for as many.");
      game.features.push_back({"board_difficulty", kPage, "Difficulty", "How hard the game is. A new board: level 3, normal.", 0,
                               {kAsSet, "Level 0, extra easy", "Level 1, very easy", "Level 2, easy", "Level 3, normal", "Level 4, hard",
                                "Level 5, very hard", "Level 6, extra hard", "Level 7, hardest"}});
+diff --git a/games/ffightae/src/game.cpp b/games/ffightae/src/game.cpp
+index 4eeff30..1d4ea64 100644
+--- a/games/ffightae/src/game.cpp
++++ b/games/ffightae/src/game.cpp
+@@ -13,6 +13,7 @@
+ #include "beat.h"
+ #include "ffightae.h"
+ #include "game.h"
++#include "online_players.h"
+ #include "lift.h"
+ #include "machine.h"
+ #include "state.h"
+@@ -229,6 +230,7 @@ void RegisterGame() {
+     RegisterBoard(g);
+ 
+     g.features.push_back({"free_play", "Game", "Free play", "Start works without a coin (the game's own free play).", kFeatureEnhanced});
++    OfferOnlinePlayers("Game", 3);
+     g.features.push_back({"skip_intro", "Game", "Straight to the title",
+                           "Goes straight to the title when the game starts or resets."});
+     g.features.push_back({"start_stage", "Game", "Start at stage", "A new game starts at the beginning of the stage chosen.", 0,
+diff --git a/games/slammast/src/game.cpp b/games/slammast/src/game.cpp
+index 8dac2a3..3289de5 100644
+--- a/games/slammast/src/game.cpp
++++ b/games/slammast/src/game.cpp
+@@ -6,6 +6,7 @@
+ #include "game.h"
+ #include "lift.h"
+ #include "machine.h"
++#include "online_players.h"
+ #include "slammast.h"
+ #include "state.h"
+ 
+@@ -90,6 +91,7 @@ namespace {
+ void RegisterGame() {
+     Game &g = TheGame();
+     g.features.push_back({"free_play", "Game", "Free play", "Start works without a coin (the board's own free play).", kFeatureEnhanced});
++    OfferOnlinePlayers("Game", 4);
+     g.features.push_back({"skip_intro", "Game", "Straight to the title",
+                           "Goes straight to the title when the game starts or resets.",
+                           0});
 diff --git a/port/frontend_sdl.cpp b/port/frontend_sdl.cpp
 index 2446dfb..e989fbf 100644
 --- a/port/frontend_sdl.cpp
@@ -339,7 +491,7 @@ index 0000000..90e5fa2
 +void DoorTestFrame(uint64_t frame);
 +}
 diff --git a/port/main.cpp b/port/main.cpp
-index 7d46383..62c6887 100644
+index 7d46383..13b960e 100644
 --- a/port/main.cpp
 +++ b/port/main.cpp
 @@ -27,6 +27,7 @@
@@ -350,7 +502,18 @@ index 7d46383..62c6887 100644
  #include "../recomp-common/arcade_screen.h"
  #include "../recomp-common/borderless.h"
  #include "../recomp-common/folders.h"
-@@ -1155,10 +1156,11 @@ void RegisterPortFeatures() {
+@@ -523,6 +524,10 @@ void ApplyBoardOptions(Machine &machine) {
+         if (choice <= 0 || choice > static_cast<int>(option.values.size())) {
+             continue;
+         }
++        // (ArcadeRecomp: an online match of three or four: the cabinet is as game.cfg has it, for the most players)
++        if (option.name == "board_cabinet" && TheGame().matchPlayers && TheGame().matchPlayers() > 2) {
++            continue;
++        }
+         const uint8_t mask = static_cast<uint8_t>(((1u << (option.high - option.low + 1)) - 1) << option.low);
+         dip[option.bank] = static_cast<uint8_t>((dip[option.bank] & ~mask) | ((option.values[choice - 1] << option.low) & mask));
+     }
+@@ -1155,10 +1160,11 @@ void RegisterPortFeatures() {
                                    "Keeps matches you host out of the public lobby. Anyone you give the code to can "
                                    "still join.", 0});
      // How many physical controllers at this machine will play in the match.
@@ -365,7 +528,7 @@ index 7d46383..62c6887 100644
                                        0, {"1", "2"}});
      }
      // (display_drawn: the CPU's picture, --video native, unless the GPU's is chosen, --video gpu; docs/NATIVE_VIDEO.md; read
-@@ -2264,6 +2266,8 @@ bool Port::Tick() {
+@@ -2264,6 +2270,8 @@ bool Port::Tick() {
      if (net && connecting) {
          // (the other player not here yet: said on the screen, as the readout, over the board's black picture)
          std::string error;
@@ -374,7 +537,7 @@ index 7d46383..62c6887 100644
          const int state = net->Waiting(*this, error);
          if (state == 0 && net->Hosting() && !net->Crossed().empty() && !net->Found()) {
              // (the invited player had invited this one to the same game at about the same moment: their match joined,
-@@ -2332,8 +2336,16 @@ bool Port::Tick() {
+@@ -2332,8 +2340,16 @@ bool Port::Tick() {
              if (!rejoin.empty()) {
                  lines.push_back({0.5f, 0, 0, recomp::Tr(rejoin)});
              }
@@ -393,7 +556,7 @@ index 7d46383..62c6887 100644
                  lines.push_back({0.5f, 0, 0, recomp::i18n::TrFormat("Match code {}", {net->code}), 96, 230, 120});
                  if (net->Listed()) {
                      lines.push_back({0.5f, 0, 0, "Listed in the lobby"});
-@@ -2342,7 +2354,7 @@ bool Port::Tick() {
+@@ -2342,7 +2358,7 @@ bool Port::Tick() {
                      lines.push_back({0.5f, 0, 0, InvitationLine(*net)});
                  }
              }
@@ -402,7 +565,7 @@ index 7d46383..62c6887 100644
              for (size_t n = 0; n < lines.size(); n++) {
                  lines[n].y = 0.5f + (static_cast<float>(n) - (lines.size() - 1) / 2.0f) * 0.1f;
              }
-@@ -2355,6 +2367,7 @@ bool Port::Tick() {
+@@ -2355,6 +2371,7 @@ bool Port::Tick() {
      if (net) {
          // Online: a frame a tick when the other side's controls allow (and as fast as it goes while the game's
          // sources take it somewhere); no stopping, slowing or speeding up
@@ -410,7 +573,7 @@ index 7d46383..62c6887 100644
          const bool ready = net->Ready(frame);
          HearChat();
          HearEvents();
-@@ -5326,6 +5339,16 @@ void Port::OpenOnlineMenu() {
+@@ -5326,6 +5343,16 @@ void Port::OpenOnlineMenu() {
                                     "Fightcade: for a game that got stuck. A mode running ends. The other player is told who "
                                     "reset it. F3 does this while playing."});
      }
@@ -427,7 +590,7 @@ index 7d46383..62c6887 100644
      // (this player's own buttons, at any time: the panel over this menu, which stays open, as alone; frontend_sdl.cpp)
      for (const auto &command : TheGame().commands) {
          if (!strcmp(command.name, "button_setup")) {
-@@ -5734,6 +5757,11 @@ void Port::Matched() {
+@@ -5734,6 +5761,11 @@ void Port::Matched() {
      }
      startedAtTitle = false;
      connecting = false;
@@ -439,7 +602,7 @@ index 7d46383..62c6887 100644
      onlinePickLog.clear();
      onlinePicks.clear();
      onlineOptionLog.clear();
-@@ -6712,7 +6740,9 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
+@@ -6712,7 +6744,9 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
              const std::string how = next();
              o.net.relay = how == "only" ? 1 : how == "off" ? -1 : 0;
          } else if (a == "--net-forward") {
@@ -520,3 +683,49 @@ index 30798fb..8745405 100644
      SendHeld();
      Pump();
      WatchService();
+diff --git a/runtime/online_players.h b/runtime/online_players.h
+new file mode 100644
+index 0000000..d48127f
+--- /dev/null
++++ b/runtime/online_players.h
+@@ -0,0 +1,40 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// ArcadeRecomp addition: online matches of three or four in the games that seat as many at one board.
++//
++// A game that offers it calls OfferOnlinePlayers as it registers: a row "Online players" on one of its pages (the
++// host's choice, sent to every machine), and Game::matchPlayers, which the online code waits for. A game whose board
++// has to be set for as many asks OnlinePlayers() where it puts its board's settings in.
++#pragma once
++
++#include <algorithm>
++#include <string>
++#include <vector>
++
++#include "game.h"
++
++namespace cps2recomp {
++
++inline int g_onlinePlayersMost = 2; // (as the game offered it)
++
++// How many people an online match is for, one at each machine (or two at one): 2 to the most the game seats
++inline int OnlinePlayers() {
++    return g_onlinePlayersMost > 2 ? std::clamp(FeatureValue("online_players") + 2, 2, g_onlinePlayersMost) : 2;
++}
++
++inline void OfferOnlinePlayers(const char *page, int most, const char *more = "") {
++    static std::string description; // (the feature keeps a pointer)
++    g_onlinePlayersMost = std::clamp(most, 2, 4);
++    if (g_onlinePlayersMost < 3) {
++        return;
++    }
++    description = std::string("How many people an online match you host is for, one at each machine (or two at one, with the "
++                              "Online page's People at this machine). The match begins when all of them have joined.") + more;
++    std::vector<const char *> choices = {"Two", "Three"};
++    if (g_onlinePlayersMost == 4) {
++        choices.push_back("Four");
++    }
++    TheGame().features.push_back({"online_players", page, "Online players", description.c_str(), kFeatureMatch, choices});
++    TheGame().matchPlayers = OnlinePlayers;
++}
++
++} // namespace cps2recomp

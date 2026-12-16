@@ -115,6 +115,17 @@ std::string nice(const std::string &label)
         size_t j = i;
         while (j < label.size() && isalnum((unsigned char)label[j])) j++;
         std::string word = label.substr(i, j - i);
+        if (j < label.size() && label[j] == '-' && word.size() == 3) {   /* a match code in a sentence (K7Q-M2X) stays as it is */
+            size_t k = j + 1;
+            while (k < label.size() && isalnum((unsigned char)label[k])) k++;
+            const std::string both = word + label.substr(j + 1, k - j - 1);
+            if (both.size() == 6 && both.find_first_of("0123456789") != std::string::npos) {
+                out += label.substr(i, k - i);
+                sentence = false;
+                i = k;
+                continue;
+            }
+        }
         auto it = names.find(word);
         bool single_letter_key = word.size() == 1 && j < label.size() && label[j] == ':';   /* "A:OK" */
         if (it != names.end() && (word.size() > 1 || single_letter_key || word == "I")) out += it->second;
@@ -127,6 +138,13 @@ std::string nice(const std::string &label)
         i = j;
     }
     return out;
+}
+
+std::string message(const std::string &text)
+{
+    int up = 0, low = 0;
+    for (unsigned char ch : text) up += isupper(ch) != 0, low += islower(ch) != 0;
+    return low > up ? text : nice(neoui::upper(text));
 }
 
 bool over(ImVec2 a, ImVec2 b)
@@ -304,6 +322,48 @@ bool pick_folder_native(void *owner, std::string &folder)
     d->Release();
     return ok;
 }
+
+bool pick_files_native(void *owner, const std::string &title, int which, std::vector<std::string> &files)
+{
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IFileOpenDialog *d = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void **)&d))) return false;
+    DWORD opt = 0;
+    d->GetOptions(&opt);
+    d->SetOptions(opt | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    std::wstring wt((size_t)MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, nullptr, 0), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, &wt[0], (int)wt.size());
+    d->SetTitle(wt.c_str());
+    static const COMDLG_FILTERSPEC games[] = { { L"Games (.zip, .neo, .chd, .cue, .iso, .exe)", L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar" }, { L"All files", L"*.*" } },
+                                   sets[] = { { L"ROM sets (.zip)", L"*.zip" }, { L"All files", L"*.*" } },
+                                   programs[] = { { L"Game programs (.exe)", L"*.exe" }, { L"All files", L"*.*" } };
+    d->SetFileTypes(2, which == 1 ? sets : which == 2 ? programs : games);
+    if (SUCCEEDED(d->Show((HWND)owner))) {
+        IShellItemArray *items = nullptr;
+        if (SUCCEEDED(d->GetResults(&items))) {
+            DWORD n = 0;
+            items->GetCount(&n);
+            for (DWORD i = 0; i < n; i++) {
+                IShellItem *item = nullptr;
+                PWSTR p = nullptr;
+                if (FAILED(items->GetItemAt(i, &item))) continue;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) {
+                    int len = WideCharToMultiByte(CP_UTF8, 0, p, -1, nullptr, 0, nullptr, nullptr);
+                    std::string s((size_t)std::max(len, 1), '\0');
+                    WideCharToMultiByte(CP_UTF8, 0, p, -1, &s[0], len, nullptr, nullptr);
+                    s.resize(strlen(s.c_str()));
+                    for (auto &ch : s) if (ch == '\\') ch = '/';
+                    if (!s.empty()) files.push_back(s);
+                    CoTaskMemFree(p);
+                }
+                item->Release();
+            }
+            items->Release();
+        }
+    }
+    d->Release();
+    return !files.empty();
+}
 #else
 SDL_Surface *picture_load(const char *path)
 {
@@ -311,6 +371,7 @@ SDL_Surface *picture_load(const char *path)
     return n > 4 && !strcasecmp(path + n - 4, ".bmp") ? SDL_LoadBMP(path) : nullptr;
 }
 bool pick_folder_native(void *, std::string &) { return false; }
+bool pick_files_native(void *, const std::string &, int, std::vector<std::string> &) { return false; }
 #endif
 
 int fetch_png(const char *url, const char *file)

@@ -960,6 +960,7 @@ int main(int argc, char **argv)
         /* windowed play: region and soft DIPs from the launcher settings (settings.h), unless given here */
         int reg, dip[10], cnt[2], mvs, free_play, cpu;
         present_game_settings(disc, &reg, dip, cnt, &mvs, &free_play, &cpu);
+        if (net_on) { reg = 0; mvs = 0; free_play = 1; cpu = 100; }   /* a match: both players' machines set up the same (these are not sent) */
         if (cpu_cli < 0) cpu_cli = cpu;
         if (!region_cli) ng->region = reg;
         if (mvs_cli < 0) mvs_cli = mvs;
@@ -1068,6 +1069,9 @@ int main(int argc, char **argv)
     }
     if (force_interp) recomp_lib = NULL;
 
+    extern bool hle_same_for_all;
+    hle_same_for_all = net_on;
+    if (net_on) hle_load_bios_data(NULL); else
     load_bios_data(bios, disc, cart);
     if (ng->sys == SYS_AES) hle_load_cart_bios(disc);
     hle_bios_set_header();
@@ -1538,7 +1542,7 @@ int main(int argc, char **argv)
                     if (code[0] && !net_code_said) {
                         net_code_said = true;
                         fprintf(stderr, "online: match code %s\n", code);
-                        SDL_SetClipboardText(code);   /* ready to paste in a chat */
+                        plat_clipboard_set(code);   /* ready to paste in a chat */
                     }
                 } else { present_wait(NULL, NULL); present_ask(NULL); }
                 if (st < 0) {

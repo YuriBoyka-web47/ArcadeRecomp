@@ -51,8 +51,7 @@ and your own game set.
 Both players need a program built from the same source and the same
 game set, or the match is refused.
 
-With a match service set up (online_service.txt beside the launcher, short
-codes like K7Q-M2X) a program WITHOUT the change still plays two-player
+With the short codes (like K7Q-M2X) a program WITHOUT the change still plays two-player
 matches, but without the host's say and without three or four players.
 Every player of one match needs the same build.
 
@@ -66,9 +65,16 @@ HOW MANY PLAYERS ONLINE (the game's options in the launcher say it too):
   Marvel vs. Capcom, Marvel Super Heroes vs.
   Street Fighter, X-Men vs. Street Fighter     2, or 4 in teams (chosen
                                                in the game's own menu)
-  Cadillacs and Dinosaurs with the change      2, 3 or 4
-Other games for 3 or 4 at one cabinet (Alien vs. Predator, Captain
-Commando, Armored Warriors ...) play online with 2 for now.
+Built WITH the change from step 1 (0.6 and later), these take more:
+  Cadillacs and Dinosaurs, Captain Commando,
+  Alien vs. Predator, Armored Warriors,
+  Saturday Night Slam Masters,
+  Muscle Bomber Duo (mbombrd)                  2, 3 or 4
+  Cadillacs Kyouryuu-Shinseiki (dinoj),
+  Final Fight Anniversary Edition              2 or 3
+Every player needs that same build. 3 or 4 needs the match service (a
+short code); the long direct codes carry one friend. Of these only
+Cadillacs and Dinosaurs has been played with 3 and 4 so far.
 
 The CPS game keeps its settings and saves in  user\config\...\cps\<set>.
 Its controls and options are set in the game's own menu.

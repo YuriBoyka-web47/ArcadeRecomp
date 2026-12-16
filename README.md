@@ -10,7 +10,7 @@ you want to play, and you add its files yourself:
 
 | System | What you add | Where |
 |---|---|---|
-| Neo Geo | the game's `.zip` and the system file `neogeo.zip` | the `games` folder beside the launcher, or any folder you add in it |
+| Neo Geo | the game's `.zip` (`neogeo.zip` too if you have it: the real start-up picture) | Downloads, Desktop, Documents or the `games` folder: found by themselves. Or any folder you add |
 | Neo Geo CD | the game's folder or disc image | the same |
 | Capcom CPS | a game program you build from your own game set, and the set's `.zip` | `cps` and `cps\roms`, or any folder you add in the launcher, see [share_files/README-CPS.txt](share_files/README-CPS.txt) |
 
@@ -22,20 +22,22 @@ games. All game names and trademarks belong to their owners and are used only to
 
 ## Download
 
-Get `ArcadeLauncher-0.5-windows.zip` from the [Releases](../../releases) page, unzip it, put your own games in
-the `games` folder and start `arcade-launcher.exe`.
+Get `ArcadeLauncher-0.6-windows.zip` from the [Releases](../../releases) page, unzip it and start
+`arcade-launcher.exe`. It finds your own games in the usual places by itself.
 
 ## What it does
 
 - Neo Geo and CPS games in one library, dark and light look, keyboard, mouse and gamepad
-- Host and join a match from the launcher, with a short code or a direct code, no VPN
+- Finds your games by itself (any file name; also .7z, .rar and unpacked folders)
+- Host and join a match from one page in the launcher, with a short code, no VPN and nothing to set up
 - The host decides who comes in: ask each time, friends only, or anyone with the code
-- Three or four players online in Cadillacs and Dinosaurs
+- Three or four players online in Cadillacs and Dinosaurs (other co-op CPS games: in the source, not tried)
 - 16:9 (with more of the stage where a Neo Geo game allows it), 4:3 and screen filters
 
 It is a test build. Online play was tested with several copies on one PC, not yet between two homes.
-Short codes need a match service of your own (see [service/README.txt](service/README.txt)); none is set
-up here. Without it the launcher uses direct codes. The full guide is [share_files/GUIDE.txt](share_files/GUIDE.txt).
+For now the short codes use the match service of cps2recomp (thanks to its author); a service of our own
+comes later ([service/README.txt](service/README.txt)). When no service answers, the launcher uses longer direct
+codes. The full guide is [share_files/GUIDE.txt](share_files/GUIDE.txt).
 
 ## What is in this repository
 
@@ -43,7 +45,7 @@ up here. Without it the launcher uses direct codes. The full guide is [share_fil
 |---|---|
 | `neogeo-launcher/` | [Neo Geo Launcher](https://github.com/vornoff/neogeo-launcher) 0.19 by vornoff (commit 34b670f) with our changes: the new look, online play, faster save states |
 | `cps2recomp/` | [cps2recomp](https://github.com/tmcleroy/cps2recomp) by tmcleroy (commit 9b61346) with our changes: the host's say, more players |
-| `patches/` | our changes as patch files on those two commits (as of release 0.5) |
+| `patches/` | our changes as patch files on those two commits (as of release 0.6) |
 | `service/` | the match service of cps2recomp, to run on your own Cloudflare account |
 | `share_files/` | the guide and text files that go beside the launcher |
 | `scripts/` | build and test scripts |

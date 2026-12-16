@@ -10,6 +10,7 @@
 #include <SDL.h>
 
 #include <string>
+#include <vector>
 
 namespace arcade {
 
@@ -41,6 +42,8 @@ void text(ImDrawList *dl, ImFont *f, float size, float x, float y, ImU32 col, co
 /* the menus' texts are written in capitals for the pixel font: "ONLINE: HOST A MATCH" -> "Online: host a match"
    (names such as CPS, Neo Geo, CRT stay as they are written; paths and codes are left alone) */
 std::string nice(const std::string &label);
+/* a message: one written as a sentence stays as it is, one in capitals goes through nice() */
+std::string message(const std::string &text);
 
 bool over(ImVec2 a, ImVec2 b);           /* the pointer is inside */
 bool clicked(ImVec2 a, ImVec2 b);        /* a left click inside, this frame */
@@ -55,5 +58,7 @@ SDL_Surface *picture_load(const char *path);
 /* Windows' own "choose a folder" window (owner: the launcher's window, HWND). false: closed without a choice,
    or not Windows */
 bool pick_folder_native(void *owner, std::string &folder);
+/* Windows' own "choose files" window, several at once. which: 0 game files, 1 ROM sets (.zip), 2 programs (.exe) */
+bool pick_files_native(void *owner, const std::string &title, int which, std::vector<std::string> &files);
 
 } // namespace arcade

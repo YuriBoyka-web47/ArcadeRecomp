@@ -1603,6 +1603,7 @@ static bool loose_find(const char *dir, const char *const *names, uint32_t crc, 
     return false;
 }
 
+bool hle_same_for_all;   /* a match over the network: the BIOS data one player has and the other may not is left out */
 void hle_load_cart_bios(const char *game_zip)
 {
     static const struct { uint32_t crc; const char *name; } known[] = {
@@ -1619,7 +1620,7 @@ void hle_load_cart_bios(const char *game_zip)
     snprintf(cand[2], sizeof cand[2], "%saes.zip", dir);
     static uint8_t rom[0x20000];
     eye_bios_ok = false;
-    for (unsigned k = 0; k < sizeof known / sizeof *known && !eye_bios_ok; k++)
+    for (unsigned k = 0; k < sizeof known / sizeof *known && !eye_bios_ok && !hle_same_for_all; k++)
         for (int c = 0; c < 4 && !eye_bios_ok; c++) {
             static const char *const loose[] = { "sp-s2.sp1", "sp-s.sp1", "sp-e.sp1", "neo-epo.sp1", "neo-epo.bin", NULL };
             if (c < 3 ? !zip_find(cand[c], known[k].crc, rom, sizeof rom) : !loose_find(dir, loose, known[k].crc, rom, sizeof rom)) continue;
@@ -1645,7 +1646,8 @@ void hle_load_cart_bios(const char *game_zip)
         if (!cart_have_lo) cart_have_lo = loose_find(dir, lo_names, 0x5A86CFF2, lo, sizeof lo);
         if (cart_have_lo) memcpy(ng->zoomy, lo, sizeof ng->zoomy);
     }
-    if (!eye_bios_ok) port_log("BIOS: no cartridge BIOS found (sp-s2/sp-s/sp-e/neo-epo) - no BIOS eye-catcher\n");
+    if (hle_same_for_all) port_log("BIOS: left out, the same for both players\n");
+    else if (!eye_bios_ok) port_log("BIOS: no cartridge BIOS found (sp-s2/sp-s/sp-e/neo-epo) - no BIOS eye-catcher\n");
 }
 
 /* save states: an optional tail, so states without it (older versions) still load */

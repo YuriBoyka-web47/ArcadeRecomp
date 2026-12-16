@@ -548,7 +548,7 @@ void Menu::draw_modern(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st,
     std::string inf;
     ImU32 inf_col = SECOND;
     if (note(&inf)) {
-        inf = nice(upper(inf));
+        inf = message(inf);
         inf_col = ACCENT;
         if (redraw_in_ms) *redraw_in_ms = std::min(*redraw_in_ms, note_until_ - now);
     } else if (pg.sel >= 0 && pg.sel < n) inf = nice(upper(rows[(size_t)pg.sel].desc));

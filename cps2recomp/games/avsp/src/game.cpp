@@ -4,6 +4,7 @@
 // Alien vs. Predator: what the game's own sources add to the port (see PROGRESS.md): free play, the board's
 // settings, cheats, and where a game starts.
 #include "avsp.h"
+#include "online_players.h"
 #include "state.h"
 #include "settings.h"
 
@@ -71,6 +72,16 @@ namespace {
     uint8_t g_board[std::size(kSettings)], g_boardThree[2]; // (the board's own, to put back for its test menu)
     bool g_chosen = false;
 
+    // The Players choice, with an online match of three or four set for as many, so that everyone who joins has a player
+    // (one chute kept if chosen; else a chute each)
+    int PlayersChoice() {
+        const int choice = FeatureValue("board_player_mode");
+        const int online = OnlinePlayers();
+        if (online >= 4 && choice < 4) {
+            return choice == 1 ? 4 : 5;
+        }
+        return online == 3 && (choice == 0 || choice == 3) ? 2 : choice;
+    }
     void PutChoices() {
         g_chosen = false;
         for (size_t n = 0; n < std::size(kSettings); n++) {
@@ -79,7 +90,7 @@ namespace {
         g_boardThree[0] = Ram8(kOneChute);
         g_boardThree[1] = Ram8(kTwoPlayers);
         for (const Setting &setting : kSettings) {
-            const int choice = FeatureValue(setting.name);
+            const int choice = setting.variable == kSetPlayerMode ? PlayersChoice() : FeatureValue(setting.name);
             if (choice > 0) {
                 SetRam8(setting.variable, setting.values[choice - 1]);
                 g_chosen = true;
@@ -90,7 +101,7 @@ namespace {
         // (a four kept in the settings memory by the test menu (Enhanced's) is the board's two in Pure, which has only
         // three modes; one the Board page chooses is four in either)
         const uint8_t mode = Ram8(kSetPlayerMode);
-        const bool four = (mode == kFourChutes || mode == kFourOneChute) && (FeatureValue("board_player_mode") > 0 || !FeaturesPure());
+        const bool four = (mode == kFourChutes || mode == kFourOneChute) && (PlayersChoice() > 0 || !FeaturesPure());
         SetFourPlayers(four);
         if (mode > 2 && !four) { // (Pure with a four kept: the board's own, which 003C5E has made of it)
             return;
@@ -115,6 +126,7 @@ namespace {
                                  "board's test menu has the four too).",
                                  kFeatureEnhanced,
                                  {kAsSet, "Three, one chute", "Three, a chute each", "Two", "Four, one chute", "Four, a chute each"}});
+        OfferOnlinePlayers(kBoardPage, 4, " With three or four, Players above is set for as many.");
         game.features.push_back({"board_difficulty", kBoardPage, "Difficulty", "How hard the game is: 1 (easy) to 8 (hard). A new board: 4.", 0,
                                  {kAsSet, "1 (easy)", "2", "3", "4", "5", "6", "7", "8 (hard)"}});
         game.features.push_back({"board_extend", kBoardPage, "Extend", "The scores that give a life. A new board: only at 100,000.", 0,
