@@ -133,6 +133,7 @@ static void make_parent_dirs(const char *path)
 static void ng_small(ngstate_t *s)
 {
     ST_IO(s, ng->prom_bank); ST_IO(s, ng->prom_bank_base); ST_IO(s, ng->z80_bank);
+    st_io(s, ng->ram + 0x100, 4);        /* KOF '98's board swaps these two words of the P-ROM's view while it runs */
     st_io(s, ng->ram + 0x100000, 0x10000);
     ST_IO(s, ng->z80ram);
     NG_RANGE(s, vram, in_p1);            /* video, interrupts, CD controller latches, sound communication */

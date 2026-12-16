@@ -45,7 +45,13 @@ std::string peers_text(const Code &code);
 // PC only (127.0.0.1), answering with the other player's addresses from the code. start: its "http://127.0.0.1:PORT"
 // or "" if it could not start.
 std::string service_start(const std::vector<std::string> &peer_addresses);
-void service_stop();
+void service_stop();      // (the bridge too)
+
+// For a CPS game program built WITHOUT ArcadeRecomp's change (cps2recomp's own builds): it joins from any free UDP port,
+// but the reply code told the host which port to expect. The bridge holds that port and passes everything on between
+// the game (which sees the host as an address on this PC) and the host. start: the address for the game,
+// "127.0.0.1:PORT", or "" if it could not start. Only addresses of the host's code are listened to.
+std::string bridge_start(int port, const std::vector<std::string> &host_addresses);
 
 // Tests, from the command line (main.c): --online-probe [PORT], --online-code-test, --online-service-test.
 // -1: not one of those.

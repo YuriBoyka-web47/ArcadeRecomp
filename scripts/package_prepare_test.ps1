@@ -28,7 +28,7 @@ while ($sw.Elapsed.TotalSeconds -lt $MaxSeconds -and -not $p.HasExited) {
 $secs = [int]$sw.Elapsed.TotalSeconds
 if ($lib) { Start-Sleep -Seconds 6 }      # (the game starts by itself after it is prepared)
 $kids = @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $p.Id })
-$played = ($kids | Where-Object { $_.Name -eq 'arcade-launcher.exe' }).Count
+$played = @($kids | Where-Object { $_.Name -eq 'arcade-launcher.exe' }).Count
 foreach ($k in $kids) { Stop-Process -Id $k.ProcessId -Force -ErrorAction SilentlyContinue }
 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 if ($lib) { "PASSED: the game was prepared in the unpacked package after $secs s ($([int]($lib.Length / 1MB)) MB); the game was started by the launcher: $(if ($played) { 'yes' } else { 'not seen' })" }

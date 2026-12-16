@@ -7,7 +7,7 @@ set -eu
 BASE=/d/Dev/Projects/ArcadeRecomp
 ROOT=$BASE/neogeo-launcher
 BUILD=$ROOT/build/cmake
-PKG=$BASE/share/${NAME:-ArcadeLauncher}
+PKG=${SHARE:-$BASE/share}/${NAME:-ArcadeLauncher}   # (SHARE=... makes it somewhere else than in share/)
 [ -e "$PKG" ] && { echo "the folder is already there: $PKG (move it away first)"; exit 1; }
 mkdir -p "$PKG/tools" "$PKG/src" "$PKG/third_party/neogeorecomp" "$PKG/licenses" "$PKG/fonts" "$PKG/tcc" "$PKG/python" "$PKG/source"
 
@@ -66,7 +66,7 @@ cp "$ROOT/docs/MANUAL.md" "$PKG/MANUAL of the original program.md"
 cp "$BASE/patches/neogeo-launcher_online_play.patch" "$PKG/source/changes-to-neogeo-launcher-34b670f.patch"
 ( cd "$BASE" && python -c "
 import os, sys, zipfile
-skip = ('neogeo-launcher/build', 'neogeo-launcher/.git', 'neogeo-launcher/tcc')
+skip = ('neogeo-launcher/build', 'neogeo-launcher/.git', 'neogeo-launcher/tcc', 'neogeo-launcher/docs/screenshots')   # (in-game pictures are not passed on)
 with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for root, dirs, files in os.walk('neogeo-launcher'):
         r = root.replace(os.sep, '/')
@@ -81,7 +81,7 @@ cp "$BASE/scripts/neo_online_test.sh" "$BASE/scripts/neo_rebuild.sh" "$BASE/scri
 #     programs and NO game sets (a game program holds the game's code) ---
 mkdir -p "$PKG/cps/roms"
 mkdir -p "$PKG/games" && cp "$BASE/share_files/PUT YOUR GAMES HERE.txt" "$PKG/games/"   # the default place for a player's own game files (none is shipped)
-cp "$BASE/scripts/make_icon.ps1" "$BASE/scripts/make_cover_names.py" "$BASE/scripts/launcher_look_test.ps1" "$BASE/scripts/package_prepare_test.ps1" "$BASE/scripts/neo_host_say_test.sh" "$BASE/scripts/neo_room_test.sh" "$BASE/scripts/cps_host_say_test.sh" "$BASE/scripts/cps_three_players_test.sh" "$BASE/scripts/cps_service_players_test.sh" "$BASE/scripts/netplay_host_say_patch.py" "$PKG/source/" 2>/dev/null || true
+cp "$BASE/scripts/make_icon.ps1" "$BASE/scripts/make_cover_names.py" "$BASE/scripts/make_cps_names.py" "$BASE/scripts/cps_folder_test.sh" "$BASE/scripts/cps_online_games_test.sh" "$BASE/scripts/launcher_online_games_test.ps1" "$BASE/scripts/launcher_look_test.ps1" "$BASE/scripts/package_prepare_test.ps1" "$BASE/scripts/neo_host_say_test.sh" "$BASE/scripts/neo_room_test.sh" "$BASE/scripts/cps_host_say_test.sh" "$BASE/scripts/cps_three_players_test.sh" "$BASE/scripts/cps_service_players_test.sh" "$BASE/scripts/netplay_host_say_patch.py" "$PKG/source/" 2>/dev/null || true
 cp "$BASE/share_files/cps_titles.tsv" "$PKG/cps/titles.tsv"
 cp "$BASE/share_files/README-CPS.txt" "$PKG/cps/"
 cp "$BASE/patches/cps2recomp_arcaderecomp.patch" "$PKG/source/"

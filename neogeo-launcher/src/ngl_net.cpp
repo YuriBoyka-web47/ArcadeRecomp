@@ -308,7 +308,7 @@ const char *ngl_net_signature(void) {
     static std::string text;
     if (text.empty()) {
         char line[256];
-        snprintf(line, sizeof line, "neogeo launcher %s sys%d prom%08x m1-%08x bios%08x mvs%d free%d four%d cycles%d", NGL_VERSION, ng->sys,
+        snprintf(line, sizeof line, "neogeo launcher %s state2 sys%d prom%08x m1-%08x bios%08x mvs%d free%d four%d cycles%d", NGL_VERSION, ng->sys,
                  ng->sys == SYS_AES ? cart_id() : 0u, ng->m1 ? recomp_hash(ng->m1, ng->m1_size) : 0u,
                  ng->have_bios ? recomp_hash(ng->bios, sizeof ng->bios) : 0u, ngl_mvs ? 1 : 0, ngl_free_play ? 1 : 0, ngl_ftc1b ? 1 : 0,
                  ngl_cyc_line);

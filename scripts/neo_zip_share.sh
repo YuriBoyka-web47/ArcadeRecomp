@@ -4,9 +4,10 @@
 # Stops if anything that looks like a game, a BIOS or translated game code would go in.   MSYS2 UCRT64 shell.
 set -eu
 BASE=/d/Dev/Projects/ArcadeRecomp
-cd "$BASE/share"
+SHARE=${SHARE:-$BASE/share}
+cd "$SHARE"
 NAME=${NAME:-ArcadeLauncher}
-OUT="$BASE/share/$NAME-$(date +%Y-%m-%d).zip"
+OUT="$SHARE/${ZIP:-$NAME-$(date +%Y-%m-%d)}.zip"
 rm -f "$OUT"
 python - "$OUT" "$NAME" <<'EOF'
 import os, sys, zipfile

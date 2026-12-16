@@ -7,7 +7,7 @@ so nobody may pass one on. Each player builds theirs from their own game.
 
 What goes here
 --------------
-  cps\<set>.exe         the game program built with cps2recomp, for
+  cps\<game>.exe        the game program built with cps2recomp, for
                         example cps\dino.exe
   cps\*.dll             the DLL files that program needs beside it
                         (SDL3.dll, zlib1.dll, libstdc++-6.dll,
@@ -15,8 +15,21 @@ What goes here
   cps\roms\<set>.zip    your own game set, for example cps\roms\dino.zip
   cps\titles.tsv        the games' names (already here)
 
-A program without its game set is not listed. After adding files:
-MAIN MENU > RESCAN FOLDERS.
+New files show up by themselves after a moment.
+
+You already have a folder with cps2recomp games?
+------------------------------------------------
+Nothing has to be copied. Press  + Add games  and choose that folder.
+The launcher looks in it, in the folders inside it and one folder up, so
+it does not matter whether you choose the folder with the game programs
+(dino.exe, punisher.exe ...) or the "Games" folder inside it with the
+ROM sets.
+
+A game needs BOTH its program and your own ROM set. If one of the two is
+missing, the bottom line of the home screen says which file is needed.
+The ROM set is not always named like the program: punisher.exe plays
+punisheru.zip, sfa3.exe plays sfa3u.zip. The launcher knows which belongs
+to which; leave the files named as they are.
 
 How to build a game program
 ---------------------------
@@ -43,9 +56,19 @@ codes like K7Q-M2X) a program WITHOUT the change still plays two-player
 matches, but without the host's say and without three or four players.
 Every player of one match needs the same build.
 
-Without the change from step 1, a game program still plays alone and can
-HOST; joining with a code then only works when the host's port is open
-(same network, or UDP 7845 forwarded in the host's router).
+A game program WITHOUT the change from step 1 (cps2recomp's own builds)
+plays online for two too, hosting and joining: this launcher (0.5 and
+later) connects it. Keep the launcher open during the match. Such a
+program cannot ask the host before a player joins.
+
+HOW MANY PLAYERS ONLINE (the game's options in the launcher say it too):
+  every CPS game                               2
+  Marvel vs. Capcom, Marvel Super Heroes vs.
+  Street Fighter, X-Men vs. Street Fighter     2, or 4 in teams (chosen
+                                               in the game's own menu)
+  Cadillacs and Dinosaurs with the change      2, 3 or 4
+Other games for 3 or 4 at one cabinet (Alien vs. Predator, Captain
+Commando, Armored Warriors ...) play online with 2 for now.
 
 The CPS game keeps its settings and saves in  user\config\...\cps\<set>.
 Its controls and options are set in the game's own menu.

@@ -1,5 +1,5 @@
 ARCADE LAUNCHER: NEO GEO AND CPS GAMES WITH ONLINE PLAY - GUIDE
-(test build 4 of 15 December 2026, Windows 10 / 11, 64-bit)
+(test build 0.5 of 16 December 2026, Windows 10 / 11, 64-bit)
 
 One launcher for Neo Geo games and Capcom CPS games. Two people, each on
 their own PC, play the same game against each other. Hosting and joining
@@ -117,7 +117,10 @@ Keys in a game (player 1 / player 2 / gamepad):
 You can change keys: Game options > CONTROLS.
 
 HOW THE PICTURE LOOKS (Neo Geo games): Settings > PICTURE
-  SHAPE   16:9 WIDE (the default) fills a wide screen with the whole
+  SHAPE   16:9 MORE OF THE STAGE (the default) shows more of the stage at
+          the left and right where the game allows it, nothing stretched.
+          Other scenes and games are shown as 16:9 STRETCHED EDGES.
+          16:9 STRETCHED EDGES fills a wide screen with the whole
           picture: the middle keeps nearly its shape, the edges are
           stretched a little more. No bars at the sides.
           16:9 ZOOM fills the screen and cuts a bit off the top and
@@ -130,8 +133,8 @@ More looks (many screen shaders): in a game press Esc > SHADER SETTINGS.
 A REAL WIDER VIEW (more of the stage, nothing stretched)
   CPS fighting games and The Punisher have it built in: in the game
   press Esc > Display > Widescreen.
-  Neo Geo games do not have it: these games only draw a 4:3 picture.
-  16:9 WIDE is the closest there is today.
+  Neo Geo games: the shape 16:9 MORE OF THE STAGE (see above). It is new
+  and was tried with The King of Fighters '97 only.
 
 
 5. PLAY ONLINE (FROM THE LAUNCHER)
@@ -281,17 +284,26 @@ program, built with the cps2recomp project from YOUR OWN game set, on a
 PC with the build tools. This folder holds NO CPS game programs, and you
 must not pass them on (they contain the game's code).
 
-If you have built one (see the file cps\README-CPS.txt):
-  cps\<set>.exe          the game program, with its DLL files beside it
+If you have a folder with cps2recomp games: press + Add games and choose
+it. Its "Games" folder with the ROM sets may be chosen too, both work.
+Or put the files here (see the file cps\README-CPS.txt):
+  cps\<game>.exe         the game program, with its DLL files beside it
   cps\roms\<set>.zip     your game set
+A game needs both, its program and your game set. If one is missing, the
+bottom line of the home screen says which file is needed.
 The game then shows in the launcher's list with "CPS" beside it. Playing
 alone, HOST A MATCH and JOIN A MATCH work the same as for Neo Geo games.
-Both players need a game program built from the same source version.
+Both players need the same game program (the same version and build) and
+the same game set. Every CPS game plays online for two; a few for more:
+see cps\README-CPS.txt.
 
 
 8. HOW FAR THIS IS TESTED
 -------------------------
-Tested on 15 December 2026, on ONE PC:
+Tested on 16 December 2026, on ONE PC:
+- CPS games in cps2recomp's own builds, through two copies of the launcher
+  with the codes: The Punisher, Final Fight, Street Fighter Alpha, Street
+  Fighter Alpha 3, Cadillacs and Dinosaurs. Both sides stayed the same.
 - Two copies of the launcher, one hosting and one joining with the codes
   (passed through the clipboard), with The King of Fighters '97 (Neo Geo)
   and Cadillacs and Dinosaurs (CPS): the match started and both sides
@@ -304,6 +316,8 @@ Tested on 15 December 2026, on ONE PC:
 
 NOT tested yet: two real PCs in two different homes over the internet
 (this is the important one: please tell us how it goes), strict lines,
+Neo Geo games other than The King of Fighters '97 and '97 Plus (online play
+is the same part of the launcher for every cartridge game),
 the router option (UPnP), other games, slow PCs, gamepads online, arcade
 (MVS) mode online. CD games do not work online.
 

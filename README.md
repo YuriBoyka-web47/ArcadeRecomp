@@ -12,7 +12,7 @@ you want to play, and you add its files yourself:
 |---|---|---|
 | Neo Geo | the game's `.zip` and the system file `neogeo.zip` | the `games` folder beside the launcher, or any folder you add in it |
 | Neo Geo CD | the game's folder or disc image | the same |
-| Capcom CPS | a game program you build from your own game set, and the set's `.zip` | `cps` and `cps\roms`, see [share_files/README-CPS.txt](share_files/README-CPS.txt) |
+| Capcom CPS | a game program you build from your own game set, and the set's `.zip` | `cps` and `cps\roms`, or any folder you add in the launcher, see [share_files/README-CPS.txt](share_files/README-CPS.txt) |
 
 A prepared Neo Geo game and a built CPS game program both hold the game's own code. They are made on
 your PC from your files: do not upload them or pass them on.
@@ -22,7 +22,7 @@ games. All game names and trademarks belong to their owners and are used only to
 
 ## Download
 
-Get `ArcadeLauncher-0.4-windows.zip` from the [Releases](../../releases) page, unzip it, put your own games in
+Get `ArcadeLauncher-0.5-windows.zip` from the [Releases](../../releases) page, unzip it, put your own games in
 the `games` folder and start `arcade-launcher.exe`.
 
 ## What it does
@@ -31,7 +31,7 @@ the `games` folder and start `arcade-launcher.exe`.
 - Host and join a match from the launcher, with a short code or a direct code, no VPN
 - The host decides who comes in: ask each time, friends only, or anyone with the code
 - Three or four players online in Cadillacs and Dinosaurs
-- 16:9, 4:3 and screen filters
+- 16:9 (with more of the stage where a Neo Geo game allows it), 4:3 and screen filters
 
 It is a test build. Online play was tested with several copies on one PC, not yet between two homes.
 Short codes need a match service of your own (see [service/README.txt](service/README.txt)); none is set
@@ -43,7 +43,7 @@ up here. Without it the launcher uses direct codes. The full guide is [share_fil
 |---|---|
 | `neogeo-launcher/` | [Neo Geo Launcher](https://github.com/vornoff/neogeo-launcher) 0.19 by vornoff (commit 34b670f) with our changes: the new look, online play, faster save states |
 | `cps2recomp/` | [cps2recomp](https://github.com/tmcleroy/cps2recomp) by tmcleroy (commit 9b61346) with our changes: the host's say, more players |
-| `patches/` | our changes as patch files on those two commits (as of release 0.4; the folders above may be newer) |
+| `patches/` | our changes as patch files on those two commits (as of release 0.5) |
 | `service/` | the match service of cps2recomp, to run on your own Cloudflare account |
 | `share_files/` | the guide and text files that go beside the launcher |
 | `scripts/` | build and test scripts |

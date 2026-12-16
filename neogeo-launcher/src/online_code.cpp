@@ -2,6 +2,7 @@
 // ArcadeRecomp: connection codes, the check of the internet line, and the small local service (online_code.h).
 #include "online_code.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -370,10 +371,12 @@ void serve()
 }
 } // namespace
 
+static void local_service_stop();
+
 std::string service_start(const std::vector<std::string> &peer_addresses)
 {
     net_init();
-    service_stop();
+    local_service_stop();      // (not the bridge: it was started just before, for the same match)
     { std::lock_guard<std::mutex> lk(g_service_mx); g_service_peers = peer_addresses; }
     g_listen = socket(AF_INET, SOCK_STREAM, 0);
     if (g_listen == INVALID_SOCKET) return "";
@@ -392,13 +395,133 @@ std::string service_start(const std::vector<std::string> &peer_addresses)
     return "http://127.0.0.1:" + std::to_string(ntohs(me.sin_port));
 }
 
-void service_stop()
+// ---- the bridge for unchanged CPS programs ------------------------------------------------------------------------
+static std::atomic<bool> g_bridge_stop{false};
+static std::thread g_bridge;
+static sock_t g_bridge_in = INVALID_SOCKET, g_bridge_out = INVALID_SOCKET;
+
+static bool same_address(const sockaddr_in &a, const sockaddr_in &b)
+{
+    return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port;
+}
+
+static sock_t bridge_socket(uint32_t ip, int port)
+{
+    sock_t s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s == INVALID_SOCKET) return s;
+    int room = 1 << 20;
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&room, sizeof room);
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char *)&room, sizeof room);
+#ifdef _WIN32
+    /* (a packet to a port nobody has open yet must not make the next receive fail) */
+    BOOL off = FALSE; DWORD got = 0;
+    WSAIoctl(s, _WSAIOW(IOC_VENDOR, 12), &off, sizeof off, nullptr, 0, &got, nullptr, nullptr);
+#endif
+    sockaddr_in me{};
+    me.sin_family = AF_INET;
+    me.sin_addr.s_addr = htonl(ip);
+    me.sin_port = htons((unsigned short)port);
+    if (bind(s, (sockaddr *)&me, sizeof me) != 0) { CLOSESOCK(s); return INVALID_SOCKET; }
+    return s;
+}
+
+static void bridge_run(std::vector<sockaddr_in> hosts)
+{
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#endif
+    const size_t listed = hosts.size();
+    sockaddr_in game{}, host{};
+    bool have_game = false, have_host = false;
+    uint64_t heard = 0;
+    std::vector<char> buf(65536);
+    while (!g_bridge_stop) {
+        fd_set set;
+        FD_ZERO(&set);
+        FD_SET(g_bridge_in, &set);
+        FD_SET(g_bridge_out, &set);
+        timeval t{0, 100000};
+        if (select((int)std::max(g_bridge_in, g_bridge_out) + 1, &set, nullptr, nullptr, &t) <= 0) continue;
+        sockaddr_in from{};
+        socklen_t len = sizeof from;
+        if (FD_ISSET(g_bridge_in, &set)) {
+            const int n = (int)recvfrom(g_bridge_in, buf.data(), (int)buf.size(), 0, (sockaddr *)&from, &len);
+            if (n > 0 && from.sin_addr.s_addr == htonl(INADDR_LOOPBACK)) {
+                game = from;
+                have_game = true;
+                /* until the host has answered: to each of its addresses, as the game itself does */
+                if (have_host) sendto(g_bridge_out, buf.data(), n, 0, (sockaddr *)&host, sizeof host);
+                else for (sockaddr_in &h : hosts) sendto(g_bridge_out, buf.data(), n, 0, (sockaddr *)&h, sizeof h);
+            }
+        }
+        len = sizeof from;
+        if (FD_ISSET(g_bridge_out, &set)) {
+            const int n = (int)recvfrom(g_bridge_out, buf.data(), (int)buf.size(), 0, (sockaddr *)&from, &len);
+            bool known = false;
+            for (size_t i = 0; i < listed; i++) known |= hosts[i].sin_addr.s_addr == from.sin_addr.s_addr;
+            if (n <= 0 || !known) continue;
+            const bool opening = n > 4 && buf[4] == 6;      /* (netplay.cpp's kPunch: it only opens the router) */
+            if (opening) {
+                bool have = false;
+                for (sockaddr_in &h : hosts) have |= same_address(h, from);
+                if (!have && hosts.size() < 12) hosts.push_back(from);   /* (the host's router gave it another port) */
+            } else {
+                if (have_host && !same_address(host, from) && now_ms() - heard < 2000) continue;   /* (its other address) */
+                host = from;
+                have_host = true;
+                heard = now_ms();
+            }
+            if (have_game) sendto(g_bridge_in, buf.data(), n, 0, (sockaddr *)&game, sizeof game);
+        }
+    }
+}
+
+static void bridge_stop()
+{
+    if (g_bridge.joinable()) { g_bridge_stop = true; g_bridge.join(); }
+    if (g_bridge_in != INVALID_SOCKET) { CLOSESOCK(g_bridge_in); g_bridge_in = INVALID_SOCKET; }
+    if (g_bridge_out != INVALID_SOCKET) { CLOSESOCK(g_bridge_out); g_bridge_out = INVALID_SOCKET; }
+}
+
+std::string bridge_start(int port, const std::vector<std::string> &host_addresses)
+{
+    net_init();
+    bridge_stop();
+    std::vector<sockaddr_in> hosts;
+    for (const std::string &text : host_addresses) {
+        const size_t colon = text.rfind(':');
+        unsigned a, b, c, d;
+        if (colon == std::string::npos || sscanf(text.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 || c > 255 || d > 255) continue;
+        sockaddr_in h{};
+        h.sin_family = AF_INET;
+        h.sin_addr.s_addr = htonl(a << 24 | b << 16 | c << 8 | d);
+        h.sin_port = htons((unsigned short)atoi(text.c_str() + colon + 1));
+        hosts.push_back(h);
+    }
+    if (hosts.empty()) return "";
+    g_bridge_in = bridge_socket(INADDR_LOOPBACK, 0);
+    g_bridge_out = bridge_socket(INADDR_ANY, port);
+    sockaddr_in me{};
+    socklen_t len = sizeof me;
+    if (g_bridge_in == INVALID_SOCKET || g_bridge_out == INVALID_SOCKET || getsockname(g_bridge_in, (sockaddr *)&me, &len) != 0) { bridge_stop(); return ""; }
+    g_bridge_stop = false;
+    g_bridge = std::thread(bridge_run, hosts);
+    return "127.0.0.1:" + std::to_string(ntohs(me.sin_port));
+}
+
+static void local_service_stop()
 {
     if (g_service.joinable()) {
         g_service_stop = true;
         g_service.join();
     }
     if (g_listen != INVALID_SOCKET) { CLOSESOCK(g_listen); g_listen = INVALID_SOCKET; }
+}
+
+void service_stop()
+{
+    bridge_stop();
+    local_service_stop();
 }
 
 } // namespace online
@@ -450,6 +573,14 @@ extern "C" int online_cli(int argc, char **argv)
         printf("code test: example %s (%zu characters)\n", online::make_code(c).c_str(), online::make_code(c).size());
         printf("code test: %s\n", bad ? "FAILED" : "PASSED (120 codes there and back, 120 changed codes refused)");
         return bad ? 1 : 0;
+    }
+    if (cmd == "--online-bridge-test" && argc > 4) {   /* PORT HOST:PORT SECONDS: prints the address for the game */
+        const std::string at = online::bridge_start(atoi(argv[2]), {argv[3]});
+        printf("bridge: %s\n", at.c_str());
+        fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::seconds(atoi(argv[4])));
+        online::service_stop();
+        return at.empty() ? 1 : 0;
     }
     if (cmd == "--online-service-test") {
         const std::string url = online::service_start({"1.2.3.4:7845", "192.168.1.9:7845"});
