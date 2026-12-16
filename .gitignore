@@ -1,0 +1,37 @@
+# never upload games, BIOS files or anything made from a game
+*.zip
+*.7z
+*.rar
+*.rom
+*.neo
+*.chd
+*.bin
+*.cue
+*.iso
+*.img
+*.lo
+*.state
+*.key
+*.sav
+rom/
+roms/
+games_here/
+/games/
+/work/
+/play/
+/share/
+/cps/
+
+# built files
+build/
+*.exe
+*.dll
+*.so
+*.o
+*.a
+tcc/
+__pycache__/
+node_modules/
+.wrangler/
+.dev.vars
+online_service.txt

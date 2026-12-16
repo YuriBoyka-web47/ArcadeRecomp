@@ -1,0 +1,8 @@
+Arcade Launcher looks in this folder every time it starts, and while it is open.
+
+Paste your game files here, as they are (do not unpack them):
+  - Neo Geo games: the game's .zip (for example kof97.zip) and the Neo Geo system file neogeo.zip
+  - Neo Geo CD games: the game's folder or disc image
+
+The games show up in the launcher's Library by themselves.
+You can also keep games anywhere else: press "+ Add games" in the launcher and choose the folder.

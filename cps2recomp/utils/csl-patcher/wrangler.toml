@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Tommy McLeroy. Part of cps2recomp.
+# The CSL patcher's page, https://csl-patcher.tmcleroy.workers.dev: site/ as it is, no code on the server.
+# To update it: npx wrangler deploy, in this folder.
+name = "csl-patcher"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./site"

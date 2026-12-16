@@ -1,0 +1,522 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a4ac07f..af9691f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -53,7 +53,8 @@ set(MACHINE_SOURCES
+ # once for all the games of a build. Only the few files below that take the game's own headers (game_info.h, the
+ # game's family.h and features) are compiled for each game, with its sources and its translated code.
+ set(TOOLKIT_SOURCES port/movie.cpp port/scene.cpp port/video_record.cpp port/gpu_picture.cpp recomp-common/arcade_screen.cpp port/present.cpp port/bezel.cpp port/shading.cpp port/zoom.cpp port/menu.cpp port/hud.cpp port/soundtrack.cpp recomp-common/launcher/src/online.cpp recomp-common/launcher/src/run_program.cpp port/decoders.cpp recomp-common/menu.cpp recomp-common/settings.cpp runtime/game.cpp runtime/board.cpp runtime/spare.cpp runtime/guest.cpp fight/frames.cpp fight/training.cpp fight/colours.cpp fight/colour_editor.cpp fight/battle.cpp fight/court.cpp fight/alternative.cpp fight/session.cpp fight/tag.cpp fight/marvel.cpp fight/guest_stages.cpp beat/modes.cpp beat/model.cpp model/model.cpp shmup/modes.cpp ${MACHINE_SOURCES})
+-set(PORT_SOURCES port/main.cpp port/match_replay.cpp port/frontend_sdl.cpp port/touch.cpp port/netplay.cpp video/lifts.cpp)
++# (port/host_say.cpp: ArcadeRecomp addition, the host's say in who plays)
++set(PORT_SOURCES port/main.cpp port/match_replay.cpp port/frontend_sdl.cpp port/touch.cpp port/netplay.cpp port/host_say.cpp video/lifts.cpp)
+ 
+ # (the sound files' decoders, third_party/, are other projects' code, compiled as they are)
+ set_source_files_properties(port/decoders.cpp PROPERTIES COMPILE_OPTIONS "-w")
+diff --git a/games/dino/src/board.cpp b/games/dino/src/board.cpp
+index 35c0c4d..ec8bc26 100644
+--- a/games/dino/src/board.cpp
++++ b/games/dino/src/board.cpp
+@@ -5,6 +5,9 @@
+ // unless chosen, and a choice is what the test menu would have set. The game reads its settings from three bytes laid
+ // out as the older CPS-1 boards' DIP switches (dino.h, kSwitches); the choices are put into them, on the board's own
+ // (kBoardSwitches), before every frame but while the test menu is shown, which shows and saves the board's own.
++#include <algorithm>
++#include <vector>
++
+ #include "beat.h"
+ #include "dino.h"
+ 
+@@ -29,6 +32,12 @@ namespace {
+ bool ChoicesLeftOut(); // modes.cpp
+ void SetFourPlayers(bool four); // four.cpp
+ 
++// How many people an online match is for (the Board page's Online players, the host's for every machine): two, three,
++// or, where the fourth player is offered, four. Each machine's people play the board's players in the order they came.
++static int OnlinePlayers() {
++    return std::clamp(FeatureValue("online_players") + 2, 2, family::kFour ? 4 : 3);
++}
++
+ void BoardFrame(Machine &machine) {
+     if (machine.testSwitch) {
+         return;
+@@ -53,7 +62,17 @@ void BoardFrame(Machine &machine) {
+     }
+     // How many play, and whether on one coin chute: switches A, bit 3 one chute, bit 4 two players (on one chute: their
+     // panels laid out for two). Four is the port's own (four.cpp): three's switches, and a fourth.
+-    const int players = ChoicesLeftOut() ? 0 : FeatureValue("board_player_mode");
++    int players = ChoicesLeftOut() ? 0 : FeatureValue("board_player_mode");
++    // (Online players of three or four: the board is set for as many, so that everyone who joins has a player. Two on
++    // the board becomes three, a chute each, a new board's own; four keeps the chutes chosen)
++    if (!ChoicesLeftOut()) {
++        const int online = OnlinePlayers();
++        if (online >= 4 && players < 4) {
++            players = players == 3 ? 4 : 5;
++        } else if (online == 3 && players < 2) {
++            players = 2;
++        }
++    }
+     SetFourPlayers(family::kFour && players >= 4);
+     if (players > 0) {
+         static constexpr uint8_t kPlayersSwitches[] = {0, 0x18, 0x00, 0x08, 0x08, 0x00}; // (by choice)
+@@ -82,6 +101,16 @@ void RegisterBoard() {
+                                            : "How many can play at once, and whether they share one coin chute or have one each. A new "
+                                              "board: three, a chute each.",
+                              0, players});
++    std::vector<const char *> online = {"Two", "Three"};
++    if (family::kFour) {
++        online.push_back("Four");
++    }
++    game.features.push_back({"online_players", kPage, "Online players",
++                             "How many people an online match you host is for, one at each machine (or two at one, with the "
++                             "Online page's People at this machine). The match begins when all of them have joined. With three "
++                             "or four, Players above is set for as many.",
++                             kFeatureMatch, online});
++    game.matchPlayers = OnlinePlayers;
+     game.features.push_back({"board_difficulty", kPage, "Difficulty", "How hard the game is. A new board: level 3, normal.", 0,
+                              {kAsSet, "Level 0, extra easy", "Level 1, very easy", "Level 2, easy", "Level 3, normal", "Level 4, hard",
+                               "Level 5, very hard", "Level 6, extra hard", "Level 7, hardest"}});
+diff --git a/port/frontend_sdl.cpp b/port/frontend_sdl.cpp
+index 2446dfb..e989fbf 100644
+--- a/port/frontend_sdl.cpp
++++ b/port/frontend_sdl.cpp
+@@ -18,6 +18,7 @@
+ #include "socd.h"
+ #include "i18n.h"
+ #include "port.h"
++#include "host_say.h" // (ArcadeRecomp: the host's say in who plays)
+ #include "png_write.h"
+ #include "present.h"
+ #include "sound_filter.h"
+@@ -855,6 +856,25 @@ int RunWindowed(Port &port) {
+                 }
+                 continue; // (every other key the line's, as text)
+             }
++            // (ArcadeRecomp, the host's say: while the waiting screen asks about a player, Y / Enter / the gamepad's A
++            // lets them in, N / Delete / Backspace / B turns them away)
++            if (port.net && port.connecting && port.net->Hosting() && arcaderecomp::DoorAsking()) {
++                if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
++                    const SDL_Scancode k = ev.key.scancode;
++                    if (k == SDL_SCANCODE_Y || k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) {
++                        arcaderecomp::DoorAnswer(true);
++                        continue;
++                    }
++                    if (k == SDL_SCANCODE_N || k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE) {
++                        arcaderecomp::DoorAnswer(false);
++                        continue;
++                    }
++                } else if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
++                           (ev.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH || ev.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)) {
++                    arcaderecomp::DoorAnswer(ev.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH);
++                    continue;
++                }
++            }
+             if ((ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                 port.LagPressed(ev.common.timestamp); // (the input lag readout: Port::Lag)
+             }
+diff --git a/port/host_say.cpp b/port/host_say.cpp
+new file mode 100644
+index 0000000..cf1d851
+--- /dev/null
++++ b/port/host_say.cpp
+@@ -0,0 +1,181 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// ArcadeRecomp addition (not cps2recomp's): the host's say in who plays an online match. See host_say.h.
++#include "host_say.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cctype>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <vector>
++
++namespace arcaderecomp {
++namespace {
++struct Asker {
++    std::string key, name; // (where their hello came from; the name it gave)
++    int answer = 0;        // 0 not answered yet, 1 let in, -1 turned away
++    uint64_t heard = 0, answered = 0, since = 0;
++};
++std::vector<Asker> g_askers;
++int g_door = -1; // (-1: the environment not read yet; 0 ask, 1 open, 2 known, 3 only)
++std::string g_knownFile;
++bool g_canAsk = false, g_kick = false;
++std::vector<int> g_testAnswers;
++size_t g_testNext = 0;
++uint64_t g_testAfter = 1500, g_testKickAt = 0;
++constexpr uint64_t kAskerGone = 4000, kTurnedAwayFor = 60000;
++
++uint64_t ClockMs() {
++    using namespace std::chrono;
++    return static_cast<uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
++}
++void Setup() {
++    if (g_door >= 0) return;
++    const char *door = std::getenv("ARCADERECOMP_NET_DOOR");
++    g_door = !door ? 1 : !strcmp(door, "ask") ? 0 : !strcmp(door, "known") ? 2 : !strcmp(door, "only") ? 3 : 1;
++    if (const char *known = std::getenv("ARCADERECOMP_NET_KNOWN")) g_knownFile = known;
++    if (const char *answers = std::getenv("ARCADERECOMP_NET_TEST_ANSWERS")) {
++        for (const char *c = answers; *c; c++) {
++            if (*c == 'y' || *c == 'n') g_testAnswers.push_back(*c == 'y' ? 1 : -1);
++        }
++    }
++    if (const char *ms = std::getenv("ARCADERECOMP_NET_TEST_ANSWER_MS")) g_testAfter = static_cast<uint64_t>(atoll(ms));
++    if (const char *at = std::getenv("ARCADERECOMP_NET_TEST_KICK_AT")) g_testKickAt = static_cast<uint64_t>(atoll(at));
++    g_canAsk = !g_testAnswers.empty();
++    if (door) {
++        static const char *const kSaid[] = {"the host is asked about each player", "anyone with the code comes in",
++                                            "friends come straight in, the host is asked about the others", "only friends come in"};
++        fprintf(stderr, "online: the room: %s%s\n", kSaid[g_door], g_testAnswers.empty() ? "" : " (test answers)");
++    }
++}
++std::string Lower(std::string s) {
++    for (char &c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
++    return s;
++}
++// (the other player's own text: letters, digits and a few signs only, and not long)
++std::string ShownName(const std::string &name) {
++    std::string shown;
++    for (char c : name) {
++        if (shown.size() < 16 && (isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_' || c == '.' || c == '#')) shown += c;
++    }
++    return shown;
++}
++bool Known(const std::string &name) {
++    if (name.empty() || g_knownFile.empty()) return false;
++    FILE *f = fopen(g_knownFile.c_str(), "r");
++    if (!f) return false;
++    char line[128];
++    bool found = false;
++    while (!found && fgets(line, sizeof line, f)) {
++        std::string one(line);
++        while (!one.empty() && (one.back() == '\n' || one.back() == '\r' || one.back() == ' ')) one.pop_back();
++        found = !one.empty() && Lower(one) == Lower(name);
++    }
++    fclose(f);
++    return found;
++}
++}
++
++void DoorCanAsk(bool can) {
++    Setup();
++    g_canAsk = can || !g_testAnswers.empty();
++}
++
++const char *DoorAsking() {
++    static std::string name;
++    Setup();
++    if (g_door == 1 || g_door == 3) return nullptr;
++    const uint64_t now = ClockMs();
++    std::erase_if(g_askers, [&](const Asker &a) { return a.answer == 0 && now - a.heard > kAskerGone; });
++    for (const Asker &a : g_askers) {
++        if (a.answer == 0) {
++            name = a.name;
++            return name.c_str();
++        }
++    }
++    return nullptr;
++}
++
++void DoorAnswer(bool letIn) {
++    for (Asker &a : g_askers) {
++        if (a.answer == 0) {
++            a.answer = letIn ? 1 : -1;
++            a.answered = ClockMs();
++            fprintf(stderr, "online: the host %s %s\n", letIn ? "let in" : "turned away", a.name.empty() ? "a player" : a.name.c_str());
++            return;
++        }
++    }
++}
++
++void DoorKick() {
++    g_kick = true;
++    fprintf(stderr, "online: the host removes the other players\n");
++}
++
++void DoorRemember(const std::string &name) {
++    Setup();
++    const std::string shown = ShownName(name);
++    // (only a name with its tag, "Ali#7K2Q": a bare name anyone could type)
++    if (g_knownFile.empty() || shown.find('#') == std::string::npos || Known(shown)) return;
++    if (FILE *f = fopen(g_knownFile.c_str(), "a")) {
++        fprintf(f, "%s\n", shown.c_str());
++        fclose(f);
++        fprintf(stderr, "online: %s is now among the people you have played with\n", shown.c_str());
++    }
++}
++
++void DoorTestFrame(uint64_t frame) {
++    Setup();
++    if (g_testKickAt && frame == g_testKickAt) DoorKick();
++}
++
++int Admit(const std::string &name, const std::string &from) {
++    Setup();
++    if (g_door == 1) return 1;
++    const uint64_t now = ClockMs();
++    const std::string shown = ShownName(name);
++    if (g_door >= 2) {
++        static std::string said;
++        const bool known = Known(shown);
++        if (said != from + (known ? "+" : "-")) {
++            said = from + (known ? "+" : "-");
++            if (known) fprintf(stderr, "online: %s has played with you before: let in\n", shown.c_str());
++            else if (g_door == 3) fprintf(stderr, "online: %s has not played with you before: turned away\n", shown.empty() ? "a player" : shown.c_str());
++        }
++        if (known) return 1;
++        if (g_door == 3) return -2;
++    }
++    if (!g_canAsk) return 1; // (no screen to ask on: as before)
++    for (Asker &a : g_askers) {
++        if (a.key != from) continue;
++        a.heard = now;
++        if (a.answer == 0 && g_testNext < g_testAnswers.size() && now - a.since >= g_testAfter) {
++            a.answer = g_testAnswers[g_testNext++];
++            a.answered = now;
++            fprintf(stderr, "online: the host %s %s (test)\n", a.answer > 0 ? "let in" : "turned away", a.name.empty() ? "a player" : a.name.c_str());
++        }
++        if (a.answer < 0 && now - a.answered > kTurnedAwayFor) { // (they may ask again now)
++            a.answer = 0;
++            a.since = now;
++            a.name = shown;
++            fprintf(stderr, "online: %s asks to join again\n", shown.empty() ? "a player" : shown.c_str());
++        }
++        return a.answer;
++    }
++    if (g_askers.size() >= 16) return -1;
++    Asker a;
++    a.key = from;
++    a.name = shown;
++    a.heard = a.since = now;
++    g_askers.push_back(a);
++    fprintf(stderr, "online: %s asks to join\n", shown.empty() ? "a player" : shown.c_str());
++    return 0;
++}
++
++bool KickAsked() {
++    const bool asked = g_kick;
++    g_kick = false;
++    return asked;
++}
++}
+diff --git a/port/host_say.h b/port/host_say.h
+new file mode 100644
+index 0000000..90e5fa2
+--- /dev/null
++++ b/port/host_say.h
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// ArcadeRecomp addition (not cps2recomp's): the host's say in who plays an online match.
++//
++// The host can be asked before a player comes in, turn a player away, let friends straight in, and remove the other
++// players from a running match. Arcade Launcher chooses how through the environment (a game started by itself has
++// none of it and works as cps2recomp's: anyone with the code comes in):
++//   ARCADERECOMP_NET_DOOR   ask (asked about everyone), open (nobody is asked about), known (the people of the
++//                           file come straight in, the others are asked about), only (only the people of the file)
++//   ARCADERECOMP_NET_KNOWN  the file of people played with, a name a line ("Ali#7K2Q"); a match's other players are
++//                           added to it when it begins
++// Tests: ARCADERECOMP_NET_TEST_ANSWERS=n,y (the answers, in turn, each ARCADERECOMP_NET_TEST_ANSWER_MS after it was
++// asked: 1500 unless said) and ARCADERECOMP_NET_TEST_KICK_AT=FRAME (the host removes the others at that frame).
++//
++// port/netplay.cpp asks Admit and KickAsked (declared there); the game's screens use the rest.
++#pragma once
++#include <cstdint>
++#include <string>
++
++namespace arcaderecomp {
++// Whether the game can show its question now (the waiting screen is up and someone is there to answer). While it
++// cannot, a player who would be asked about is let in, as before.
++void DoorCanAsk(bool can);
++// The name of the player asking to join ("" if they gave none), or nullptr if nobody is asking
++const char *DoorAsking();
++void DoorAnswer(bool letIn);
++// The host removes the other players: the match ends for them ("The host removed you from the match.")
++void DoorKick();
++// A match began with this player: among the people played with from now on (only a name with its tag)
++void DoorRemember(const std::string &name);
++// (tests) called each frame of a match
++void DoorTestFrame(uint64_t frame);
++}
+diff --git a/port/main.cpp b/port/main.cpp
+index 7d46383..62c6887 100644
+--- a/port/main.cpp
++++ b/port/main.cpp
+@@ -27,6 +27,7 @@
+ #include "../runtime/spare.h"
+ #include "../runtime/guest.h"
+ #include "port.h"
++#include "host_say.h" // (ArcadeRecomp: the host's say in who plays)
+ #include "../recomp-common/arcade_screen.h"
+ #include "../recomp-common/borderless.h"
+ #include "../recomp-common/folders.h"
+@@ -1155,10 +1156,11 @@ void RegisterPortFeatures() {
+                                   "Keeps matches you host out of the public lobby. Anyone you give the code to can "
+                                   "still join.", 0});
+     // How many physical controllers at this machine will play in the match.
+-    if (std::any_of(TheGame().features.begin(), TheGame().features.end(), [](const Feature &f) { return !strcmp(f.name, tag::kFeature); })) {
++    if (TheGame().matchPlayers ||
++        std::any_of(TheGame().features.begin(), TheGame().features.end(), [](const Feature &f) { return !strcmp(f.name, tag::kFeature); })) {
+         TheGame().features.push_back({"online_people", "Online", "People at this machine",
+-                                      "1: your own controller. 2: two people sharing this machine in a tag match (the "
+-                                      "host sets team sizes under Tag team).",
++                                      "1: your own controller. 2: two people sharing this machine in a match of three or "
++                                      "four (the host sets its size: Tag team, or a game's own Online players).",
+                                       0, {"1", "2"}});
+     }
+     // (display_drawn: the CPU's picture, --video native, unless the GPU's is chosen, --video gpu; docs/NATIVE_VIDEO.md; read
+@@ -2264,6 +2266,8 @@ bool Port::Tick() {
+     if (net && connecting) {
+         // (the other player not here yet: said on the screen, as the readout, over the board's black picture)
+         std::string error;
++        // (ArcadeRecomp: the host can be asked about a player only on the plain waiting screen, with someone there)
++        arcaderecomp::DoorCanAsk(net->Hosting() && !net->Arcade() && !hostedFromMenu && !opt.headless);
+         const int state = net->Waiting(*this, error);
+         if (state == 0 && net->Hosting() && !net->Crossed().empty() && !net->Found()) {
+             // (the invited player had invited this one to the same game at about the same moment: their match joined,
+@@ -2332,8 +2336,16 @@ bool Port::Tick() {
+             if (!rejoin.empty()) {
+                 lines.push_back({0.5f, 0, 0, recomp::Tr(rejoin)});
+             }
+-            lines.push_back({0.5f, 0, 0, recomp::Tr(net->waiting) + kDots[(tick / 30) % 4]});
+-            if (!net->code.empty()) {
++            // (ArcadeRecomp, the host's say: someone at the door. frontend_sdl.cpp takes the answer)
++            const char *asking = net->Hosting() ? arcaderecomp::DoorAsking() : nullptr;
++            if (asking) {
++                lines.push_back({0.5f, 0, 0, std::string(*asking ? asking : "A player") + " wants to join", 255, 200, 96});
++                lines.push_back({0.5f, 0, 0, "Y or Enter: let in", 96, 230, 120});
++                lines.push_back({0.5f, 0, 0, "N or Delete: turn away"});
++            } else {
++                lines.push_back({0.5f, 0, 0, recomp::Tr(net->waiting) + kDots[(tick / 30) % 4]});
++            }
++            if (!asking && !net->code.empty()) {
+                 lines.push_back({0.5f, 0, 0, recomp::i18n::TrFormat("Match code {}", {net->code}), 96, 230, 120});
+                 if (net->Listed()) {
+                     lines.push_back({0.5f, 0, 0, "Listed in the lobby"});
+@@ -2342,7 +2354,7 @@ bool Port::Tick() {
+                     lines.push_back({0.5f, 0, 0, InvitationLine(*net)});
+                 }
+             }
+-            lines.push_back({0.5f, 0, 0, rejoin.empty() ? "Esc: give up" : "Esc: quit"});
++            lines.push_back({0.5f, 0, 0, asking ? "Esc: stop hosting" : rejoin.empty() ? "Esc: give up" : "Esc: quit"});
+             for (size_t n = 0; n < lines.size(); n++) {
+                 lines[n].y = 0.5f + (static_cast<float>(n) - (lines.size() - 1) / 2.0f) * 0.1f;
+             }
+@@ -2355,6 +2367,7 @@ bool Port::Tick() {
+     if (net) {
+         // Online: a frame a tick when the other side's controls allow (and as fast as it goes while the game's
+         // sources take it somewhere); no stopping, slowing or speeding up
++        arcaderecomp::DoorTestFrame(frame);
+         const bool ready = net->Ready(frame);
+         HearChat();
+         HearEvents();
+@@ -5326,6 +5339,16 @@ void Port::OpenOnlineMenu() {
+                                    "Fightcade: for a game that got stuck. A mode running ends. The other player is told who "
+                                    "reset it. F3 does this while playing."});
+     }
++    if (host) {
++        // (ArcadeRecomp, the host's say: the others out of the match, which ends for them)
++        onlineActions.push_back([this] {
++            arcaderecomp::DoorKick();
++            menu.Close();
++        });
++        online.commands.push_back({Menu::kOnlinePage, two ? "Remove the other player" : "Remove the other players",
++                                   "Ends the match and tells them that the host removed them. To play with someone else, "
++                                   "host again."});
++    }
+     // (this player's own buttons, at any time: the panel over this menu, which stays open, as alone; frontend_sdl.cpp)
+     for (const auto &command : TheGame().commands) {
+         if (!strcmp(command.name, "button_setup")) {
+@@ -5734,6 +5757,11 @@ void Port::Matched() {
+     }
+     startedAtTitle = false;
+     connecting = false;
++    if (net && !net->Watching()) { // (ArcadeRecomp: the others are people played with from now on)
++        for (int m = 0; m < net->Machines(); ++m) {
++            if (m != net->Local()) arcaderecomp::DoorRemember(net->MachineName(m));
++        }
++    }
+     onlinePickLog.clear();
+     onlinePicks.clear();
+     onlineOptionLog.clear();
+@@ -6712,7 +6740,9 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
+             const std::string how = next();
+             o.net.relay = how == "only" ? 1 : how == "off" ? -1 : 0;
+         } else if (a == "--net-forward") {
+-            o.net.forward = next() != "off";
++            // (ArcadeRecomp fix: next() is a const char *, and comparing it with "off" compared two addresses, so
++            // "--net-forward off" left the router forward on. The text is compared now.)
++            o.net.forward = std::string(next()) != "off";
+         } else if (a == "--net-list") {
+             o.net.listed = true;
+         } else if (a == "--net-arcade") {
+diff --git a/port/netplay.cpp b/port/netplay.cpp
+index 30798fb..8745405 100644
+--- a/port/netplay.cpp
++++ b/port/netplay.cpp
+@@ -39,6 +39,18 @@
+ 
+ using namespace cps2recomp;
+ 
++// ArcadeRecomp change (with the fixed joining port below, the only ones in this file; the rest is cps2recomp's):
++// the host has a say in who plays. Both are answered by the program this file is built into (the Neo Geo launcher:
++// ngl_net.cpp; a CPS game: port/host_say.cpp).
++namespace arcaderecomp {
++// Hosting, a player who is not in the match yet (the name their hello gave, and where it came from, as a key).
++// 0: the host has not answered yet (nothing is sent back: they keep asking); 1: let in; -1: turned away by the host;
++// -2: turned away because the match is only for people the host knows.
++int Admit(const std::string &name, const std::string &from);
++// Hosting, the match on: whether the host asked for the other players to be removed (asked once: true once)
++bool KickAsked();
++}
++
+ namespace port {
+ 
+ namespace {
+@@ -975,7 +987,11 @@ void Netplay::Hello() {
+ }
+ 
+ bool Netplay::Begin(Port &port, std::string &error) {
+-    if (!socket.Open(settings.hosting ? settings.port : 0, error)) {
++    // ArcadeRecomp change (the only one in this file; the rest is cps2recomp's, commit 9b61346): a joining side's own
++    // UDP port can be fixed with ARCADERECOMP_NET_LOCAL_PORT. The launcher's connection codes tell the host where
++    // this side will send from before the game is started, so the port must be the one the code was made for.
++    const char *fixedPort = settings.hosting ? nullptr : std::getenv("ARCADERECOMP_NET_LOCAL_PORT");
++    if (!socket.Open(settings.hosting ? settings.port : fixedPort ? atoi(fixedPort) : 0, error)) {
+         return false;
+     }
+     local = settings.hosting ? 0 : 1; // (joining: which, the host says as the match begins)
+@@ -1629,6 +1645,20 @@ int Netplay::Waiting(Port &port, std::string &error) {
+                 } else if (!link && bringing > Wanted()) {
+                     why = "That match has room for one more player, and this machine has two (People at this machine, on the Online page).";
+                 }
++                if (why.empty() && !link) { // (ArcadeRecomp: the host is asked first)
++                    const int answer = arcaderecomp::Admit(name, std::string(reinterpret_cast<const char *>(from.storage.data()), static_cast<size_t>(from.length)));
++                    if (answer == 0) {
++                        continue;
++                    }
++                    if (answer < 0) {
++                        why = answer == -2 ? "This match is only for people the host has played with before." : "The host did not let you in.";
++                        if (theirTicket && tickets[theirTicket] != kWent) { // (their place at the service is free again)
++                            gone.push_back(theirTicket);
++                            tickets[theirTicket] = kWent;
++                            askedAt = 0; // (the service told at the next turn)
++                        }
++                    }
++                }
+                 if (!why.empty()) {
+                     Writer refuse(kRefuse);
+                     refuse.Text(why);
+@@ -2516,6 +2546,12 @@ void Netplay::Pump() {
+ }
+ 
+ bool Netplay::Ready(uint64_t frame) {
++    if (settings.hosting && ended.empty() && !links.empty() && arcaderecomp::KickAsked()) { // (ArcadeRecomp)
++        End("The host removed you from the match.", true, nullptr);
++        // (the host's own side reads its own words, and it is no failure there)
++        ended = links.size() > 1 ? "You removed the other players. The match is over." : "You removed the other player. The match is over.";
++        failed = false;
++    }
+     SendHeld();
+     Pump();
+     WatchService();

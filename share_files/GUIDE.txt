@@ -1,0 +1,327 @@
+ARCADE LAUNCHER: NEO GEO AND CPS GAMES WITH ONLINE PLAY - GUIDE
+(test build 4 of 15 December 2026, Windows 10 / 11, 64-bit)
+
+One launcher for Neo Geo games and Capcom CPS games. Two people, each on
+their own PC, play the same game against each other. Hosting and joining
+are done inside the launcher.
+
+It is the Neo Geo Launcher (by vornoff) with the online play code of
+cps2recomp (by tmcleroy) added to it.
+
+
+1. NO VPN AND NO EXTRA PROGRAM
+------------------------------
+You do not need a VPN, Hamachi, Radmin or any other program. Game data
+goes straight from your PC to your friend's PC.
+
+There are two ways to find each other. The launcher picks by itself:
+
+  SHORT CODE (when a match service is set up: the file
+  online_service.txt is beside arcade-launcher.exe)
+    The host's game shows a code like K7Q-M2X. The friend types it.
+    This is the same way a cps2recomp game connects.
+
+  DIRECT CODES (no service)
+    Both players send each other a long code in a chat. See part 5b.
+
+Not every internet line can be reached directly (some mobile and some
+shared-address lines). See part 6.
+
+
+2. WHAT IS IN THIS FOLDER - AND WHAT IS NOT
+-------------------------------------------
+In it:   the launcher, and the tools it uses to prepare a Neo Geo game
+         on your PC.
+NOT in it: games, the Neo Geo BIOS, and CPS game programs. Every player
+         uses their OWN files. Please do not pass game files around.
+
+Nothing is installed. Everything the program saves goes into the "user"
+folder inside this folder. To remove it, delete the folder.
+
+IF YOU PASS THIS ON: give people the ZIP file you received, not your own
+folder after you have played. Your "user" folder holds your settings and
+the prepared game code of your own games.
+
+
+3. WHAT EACH PLAYER NEEDS
+-------------------------
+- This folder, unpacked anywhere (for example on the Desktop).
+  BOTH players must use the same version of it.
+
+Neo Geo games:
+- The game as a MAME / FBNeo set, for example kof97.zip
+- The BIOS file neogeo.zip in the SAME folder as the game.
+- BOTH players need the SAME game set. If the files differ, the match is
+  refused with a message.
+- The first time you play a game, the launcher prepares it for your PC
+  (about a minute, it says TRANSLATING). Play each game ONCE ALONE before
+  you play it online.
+
+CPS games: see part 7 (they need more work, read it first).
+
+Windows may say "Windows protected your PC" on the first start, because
+the program is not signed: choose "More info", then "Run anyway".
+If Windows asks about the firewall when a match starts, choose "Allow".
+
+
+4. THE LAUNCHER
+---------------
+Start arcade-launcher.exe.
+
+WHERE TO PUT YOUR GAMES
+  Easiest: paste your game .zip files (and neogeo.zip) into the "games"
+  folder inside this folder. The launcher looks there every time, also
+  while it is open: the games show up by themselves.
+  Games somewhere else: press "+ Add games" (top right) and choose the
+  folder, or drop the folder on the launcher's window. Add as many
+  folders as you like, on any drive.
+  The button "Games folder" opens the "games" folder for you.
+
+THE HOME SCREEN (Library)
+  All your games on one screen, Neo Geo and CPS, each with its picture.
+  Click a game: its details show at the right, with the buttons
+  Play, Host online, Join a match and Game options.
+  Double-click a game, or click the round play button on its picture,
+  to start it at once.
+  Top row: All games / Neo Geo / Capcom CPS / Favourites / Recently
+  played show only those games.
+  Tabs at the top: Library, Online, Settings, More.
+  "Light mode" / "Dark mode" (top right) changes the colours.
+
+GAME PICTURES
+  The launcher fetches each game's official arcade cover from the
+  internet the first time it lists the game (it asks a public picture
+  collection for the game's name only; nothing about you is sent).
+  No internet: the picture is the last screen you played.
+  Your own picture: save it as <game>.png (for example kof97.png) in
+  user\config\neogeo-launcher\covers
+  Settings > Game pictures: OFFICIAL COVERS or LAST SCREEN PLAYED.
+
+SETTINGS (the Settings tab)
+  Colours (dark / light), Text size (small / medium / large), Game
+  pictures, Start full screen, Sound volume, Online options, Keys and
+  gamepads, your game folders, and how the game picture looks.
+
+Mouse, keyboard or gamepad all work:
+  Arrows         move            Enter  (pad: A)   OK / play
+  F2 or Y        game options    Esc    (pad: B)   back / menu
+  Tab            next filter     Right mouse button: back
+
+Keys in a game (player 1 / player 2 / gamepad):
+  Move           Arrow keys   /  I K J L   /  D-pad
+  A  B  C  D     A  S  D  F   /  7 8 9 0   /  X A Y B
+  Start          Enter        /  2         /  Start
+  Select         Backspace    /  3         /  Back
+  Coin (arcade)  5            /  6         /  Select
+  Menu           Esc or F1       Fullscreen  F11
+You can change keys: Game options > CONTROLS.
+
+HOW THE PICTURE LOOKS (Neo Geo games): Settings > PICTURE
+  SHAPE   16:9 WIDE (the default) fills a wide screen with the whole
+          picture: the middle keeps nearly its shape, the edges are
+          stretched a little more. No bars at the sides.
+          16:9 ZOOM fills the screen and cuts a bit off the top and
+          bottom. 4:3 LIKE THE ARCADE keeps the real shape, with bars
+          (black, or a soft glow) at the sides.
+  LOOK    SHARP PIXELS, SMOOTH, or CRT SCREEN (like an arcade monitor)
+  SIZE    AS BIG AS FITS, or WHOLE STEPS ONLY (cleanest sharp pixels)
+More looks (many screen shaders): in a game press Esc > SHADER SETTINGS.
+
+A REAL WIDER VIEW (more of the stage, nothing stretched)
+  CPS fighting games and The Punisher have it built in: in the game
+  press Esc > Display > Widescreen.
+  Neo Geo games do not have it: these games only draw a 4:3 picture.
+  16:9 WIDE is the closest there is today.
+
+
+5. PLAY ONLINE (FROM THE LAUNCHER)
+----------------------------------
+One player HOSTS, the other JOINS.
+
+THE HOST
+  1. Click the game, then "Host online".
+     (Or the Online tab > HOST A MATCH, then pick the game.)
+  2. The game opens and shows a card with:  MATCH CODE  K7Q-M2X
+     The code is already copied: paste it to your friend in a chat, or
+     read it out.
+  3. Wait. When someone joins with the code, the game asks you:
+       "<their name> wants to join"   Let in (Y)   Turn away (N)
+     Y or Enter lets them in and the match starts. N or Delete turns
+     them away: they are told, and you keep waiting with the same code
+     for your friend. Esc: stop hosting.
+  4. During the match you, the host, can remove the other player:
+     Esc > REMOVE THE OTHER PLAYER. The match ends; they are told that
+     the host removed them.
+
+YOUR ROOM IS PRIVATE
+  Nobody can find or see your match. Only a person who has your code
+  can reach it, and a code works for 30 minutes. On top of that you
+  choose who may come in:  Online tab > ONLINE OPTIONS > YOUR ROOM
+    WHO MAY JOIN MY MATCH
+      ASK ME EACH TIME        you see the name and answer (the default)
+      ANYONE WITH THE CODE    no question
+      FRIENDS IN, OTHERS ASK  friends come straight in, you are asked
+                              about everyone else
+      ONLY FRIENDS            everyone else is turned away by itself
+    MY NAME ONLINE            type your name once. The launcher adds a
+                              short tag: ALI#7K2Q. The tag is why nobody
+                              can pass as you by typing "Ali".
+    PEOPLE I HAVE PLAYED WITH your friends list. A player is added by
+                              itself when a match with them begins (if
+                              they have set a name). You can take a
+                              name off, or add a friend before the first
+                              match: ask them for their name with the
+                              tag and type it under ADD A FRIEND BY NAME.
+    PLAYERS IN MY MATCH       2, 3 or 4. For a game made for three or
+                              four players (Cadillacs and Dinosaurs).
+                              Every friend types the SAME code, and the
+                              match starts when all have joined. Other
+                              games stay at 2. Needs the match service
+                              (a short code), not the long direct codes.
+  All of this works the same in Neo Geo games and in CPS games. In a CPS
+  game the question is plain text on the waiting screen ("ALI#7K2Q wants
+  to join", Y or Enter: let in, N or Delete: turn away; on a gamepad A
+  and B), and removing is in the game's Esc menu during the match:
+  REMOVE THE OTHER PLAYER(S). With three or four players, removing ends
+  the match for everyone; you then host again.
+
+SETTINGS WHILE YOU PLAY (Neo Geo games)
+  Press Esc or F1 in the game: the game pauses and a menu opens.
+    CONTROLS       change every key and gamepad button: for THIS GAME
+                   only, or GLOBAL for all games. Pick a button, then
+                   press the key you want for it.
+    DISPLAY        shaders, the picture's shape (4:3, 16:9 wide ...),
+                   frame rate, text size
+    SAVE / LOAD STATE, sound volume, GAME SETTINGS (region, DIPs),
+    RESTART, QUIT.
+  CPS games have their own menu of the same kind (Esc in the game).
+
+THE FRIEND
+  1. The Online tab > JOIN A MATCH (or "Join a match" beside a game).
+  2. Type the code on the keyboard (or copy it in the chat, then press
+     Enter on CODE to paste it).
+  3. JOIN. The launcher finds the game from the code and joins.
+
+The host is player 1, the friend is player 2.
+IMPORTANT: online, EACH player uses the PLAYER 1 keys (or first gamepad)
+of their own PC, also the player who is player 2 in the game.
+
+A code lasts 30 minutes and is for one friend.
+
+5b. WITHOUT A MATCH SERVICE: DIRECT CODES
+  HOST:   ONLINE: HOST A MATCH > MAKE MY CODE AND COPY IT (starts with
+          ARH-) > send it > PASTE THE REPLY CODE (starts with ARJ-) >
+          START THE MATCH.
+  FRIEND: ONLINE: JOIN A MATCH > (NO SERVICE: DIRECT CODES) > PASTE THE
+          CODE > send the reply code back > START THE MATCH.
+  The friend's game looks for the host for five minutes.
+  A direct code holds your PC's internet address: give it only to the
+  person you want to play with.
+
+Good to know:
+- Same house (same Wi-Fi / cable network): the same steps work.
+- During a match there are no save states, no fast forward and no memory
+  card, and the game does not pause when a menu is opened.
+- If the match cannot be made, or ends, the launcher says why.
+- "Host a match.bat" and "Join a match.bat" are the old way (typing the
+  host's address) and still work for Neo Geo games.
+
+IF A MATCH STUTTERS OR STOPS
+- MAIN MENU > ONLINE: OPTIONS > INPUT DELAY (NEO GEO). It starts at
+  2 FRAMES. If the match stutters, BOTH players set 3 or 4. Your moves
+  come a tiny bit later, but the game runs smoothly.
+- Use a network cable instead of Wi-Fi if you can; stop downloads and
+  video on both sides.
+- A match ends when nothing is heard from the other player for 5
+  seconds (their Wi-Fi or internet dropped, or their PC slept).
+- After a match, what the game said about the connection (ping, how
+  often it had to correct itself, why it ended) is in
+  user\cache\neogeo-launcher\online_log.txt
+  If a problem repeats, BOTH players send that file to the person who
+  gave you this folder.
+
+
+6. IF YOU CANNOT CONNECT
+------------------------
+Try these in this order:
+  a) Both: make NEW codes and try again. Start within a minute or two.
+  b) Swap: the other player hosts.
+  c) Both: check that ONLINE: OPTIONS > ASK THE ROUTER TO OPEN THE PORT
+     is YES (it is by default). The game then asks your home router to let the match
+     in (UPnP) and to close the port again after the match. This only
+     works if UPnP is switched on in the router.
+  d) The host opens the port by hand in their router: forward UDP port
+     7845 to the host's PC. This always works if the host's provider
+     gives a real public address.
+  e) If one of you is on a mobile hotspot or a provider with a strict
+     shared address, direct play may be impossible on that line. Then
+     only another internet line, or a virtual LAN program, helps.
+
+Other messages:
+- "PLAY THIS GAME ALONE ONCE FIRST": the game is not prepared yet.
+- "YOUR FRIEND HOSTS ...: THAT GAME IS NOT IN YOUR LIST": add the folder
+  with that game in SETTINGS (same set name as your friend's, for
+  example kof97.zip).
+- "The other player started ... , this side ...": different games.
+- A message that the game or settings differ: the game files, the BIOS
+  or the program version are not the same on both PCs. Both: unpack the
+  same ZIP of this program, use the same game set and the same
+  neogeo.zip, and leave the game's own settings (region, arcade / home,
+  free play) as they were.
+- The game stutters online: the connection is slow or uneven. Close
+  downloads and video streams; use a cable instead of Wi-Fi if you can.
+- The match stops with a message that the two games "came apart": tell
+  the person who gave you this folder.
+
+
+7. CPS GAMES (CAPCOM)
+---------------------
+A CPS game is not prepared by the launcher. Each CPS game is its own
+program, built with the cps2recomp project from YOUR OWN game set, on a
+PC with the build tools. This folder holds NO CPS game programs, and you
+must not pass them on (they contain the game's code).
+
+If you have built one (see the file cps\README-CPS.txt):
+  cps\<set>.exe          the game program, with its DLL files beside it
+  cps\roms\<set>.zip     your game set
+The game then shows in the launcher's list with "CPS" beside it. Playing
+alone, HOST A MATCH and JOIN A MATCH work the same as for Neo Geo games.
+Both players need a game program built from the same source version.
+
+
+8. HOW FAR THIS IS TESTED
+-------------------------
+Tested on 15 December 2026, on ONE PC:
+- Two copies of the launcher, one hosting and one joining with the codes
+  (passed through the clipboard), with The King of Fighters '97 (Neo Geo)
+  and Cadillacs and Dinosaurs (CPS): the match started and both sides
+  stayed the same.
+- Neo Geo matches over a connection made bad on purpose (packets late
+  and lost): both sides stayed exactly the same for every frame.
+- The check of the internet line on one home line.
+- The short code way: with a test copy of the match service running on
+  that same PC only (not yet with a service on the internet).
+
+NOT tested yet: two real PCs in two different homes over the internet
+(this is the important one: please tell us how it goes), strict lines,
+the router option (UPnP), other games, slow PCs, gamepads online, arcade
+(MVS) mode online. CD games do not work online.
+
+Play with people you know: at the start of a match the host's game
+state is sent to the joiner and loaded there.
+
+
+9. LICENCE AND SOURCE
+---------------------
+This program as a whole is under the GNU General Public License,
+version 3 (licenses\GPL-3.0.txt), because it contains the online play
+code of cps2recomp. The Neo Geo Launcher itself is MIT licensed. The
+complete source of this build is in the "source" folder. The licences
+of all included parts are in the "licenses" folder. There is no warranty.
+
+  Neo Geo Launcher:  https://github.com/vornoff/neogeo-launcher
+  cps2recomp:        https://github.com/tmcleroy/cps2recomp
+
+This build is not made or supported by those two projects. Please do
+not send them problem reports about it. The online service of
+cps2recomp is not used by this build.

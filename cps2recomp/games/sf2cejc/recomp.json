@@ -1,0 +1,16 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Street Fighter II: Champion Edition (Japan 920803)",
+  "system": "Arcade",
+  "type": "recomp",
+  "original": {"region": "Japan", "revision": "920803"},
+  "project": "Street Fighter II: Champion Edition (Japan 920803) Recomp",
+  "status": "beta",
+  "targets": ["Windows", "Linux", "macOS", "Steam Deck"],
+  "toolchain": "cps2recomp",
+  "approach": "Static recompilation of the classic CPS-1 board's 68000 and Z80 programs to C++, on its own CPS-1 machine with no emulator",
+  "maintainers": [
+    {"name": "tmcleroy", "link": "https://github.com/tmcleroy"}
+  ],
+  "tags": ["CPS-1", "fighting", "training mode"]
+}

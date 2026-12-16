@@ -1,0 +1,246 @@
+# Third-party notices
+
+cps2recomp is licensed under the GNU General Public License v3.0 (see `LICENSE`). Most of it was
+written for this project. What follows is everything that was not; the licenses of all of it are
+compatible with the GPL-3.0.
+
+## In this repository
+
+### MAME (the CPS-2 program cipher)
+
+`machine/cps2crypt.cpp` is MAME's `src/mame/capcom/cps2crypt.cpp`: the tables and the two Feistel
+networks are as they are there, and only the entry point at the end of the file was written here.
+The cipher was worked out by Andreas Naive and Nicola Salmoria. **BSD-3-Clause**:
+
+```
+Copyright (c) Paul Leaman, Andreas Naive, Nicola Salmoria, Charles MacDonald
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted
+provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions
+   and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of
+   conditions and the following disclaimer in the documentation and/or other materials provided
+   with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to
+   endorse or promote products derived from this software without specific prior written
+   permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+It is compiled into a game's program and its launcher, so both carry this notice.
+
+More was written here but follows MAME closely enough to be credited as coming from it (all
+BSD-3-Clause there; the notice above covers the same terms, with these authors):
+
+| Here | After | What |
+| --- | --- | --- |
+| `sound/qsound.cpp`, `qsound.h` | `src/devices/sound/qsoundhle.cpp`, by superctr and Valley Bell | What the QSound chip's program does with its registers: the voices, the echo, the two start-up states. Written again with this project's names; the pan curve is this project's own. |
+| `machine/romset.cpp`: `Unshuffle`, `DecodeKey` | `src/mame/capcom/cps2.cpp` | How the graphics ROMs' address lines are untangled, and the layout of a key file (about thirty lines). |
+
+The rest of the machine (`machine/`, `video/`, `sound/z80.cpp`) is this project's code. It uses
+facts about the hardware that MAME's CPS-1/CPS-2 drivers record (register layouts, priority rules,
+timings); the files that do say so. No emulator is compiled or linked into a game, and none is in
+this repository.
+
+The arcade timing (`machine/machine.cpp`, `LineDma`; `machine/m68k.h`, `busWait`; `docs/TIMING.md`) follows what
+[jtcps2](https://github.com/jotego/jtcores) (jotego's CPS-2 core, GPL-3.0-or-later) does: the board's acknowledge
+after Loic Petit's study of the DL-1827, and the CPS-A's DMA as jotego measured it. No code of it is here; the rules
+were written again from reading it and from simulating it, and checked against the simulation.
+
+The CPS-1's timing (`machine/machine.cpp`, `LineDmaCps1` and the raster counters; `machine/m68k.cpp`, `SoundBusWait`;
+`docs/TIMING.md`) was written here from what these people found out and published. None of their files or code is in this
+repository or in a release:
+
+- **Loïc "WydD" Petit**, [cps2-reverse](https://gitlab.com/loic.petit/cps2-reverse) (CC BY 4.0): what the CPS-A (DL-0311) fetches and
+  on which lines, from his trace of the chip's die and his notes on it.
+- **Coin-Op Collection** (atrac17), [Development-Modules](https://github.com/Coin-OpCollection/Development-Modules)
+  ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)): how the CPS-B-21's (DL-0921) raster counters behave, seen by simulating
+  their netlist of the chip outside this repository. And
+  [their measurements of real CPS-1 boards](https://www.patreon.com/atrac17/posts/coin-op-update-176878556), which the timing is checked
+  against (`tools/check_cps1_bus.cpp`, `docs/ARCADE_ACCURACY.md`).
+
+They have not endorsed this project, and mistakes in it are its own.
+
+### wiiparty-recomp (GPL-3.0-or-later) and recomp-common (GPL-3.0)
+
+`recomp-common/` is a copy of [recomp-common](https://github.com/tmcleroy/recomp-common) (the
+in-game menu, the settings rules and the launcher; this author's, GPL-3.0), made by
+`tools/sync-common.sh` and never changed here. Its launcher descends from the launcher of
+[wiiparty-recomp](https://github.com/arelkair/wiiparty-recomp) by arelkair (GPL-3.0-or-later):
+`launcher/src/ui.cpp`, `ui.h` and `embedded.h` are that project's files nearly unchanged and are
+marked GPL-3.0-or-later; `main.cpp`, parts of `app.cpp`, `game_process.cpp` and `embed_fonts.cmake`
+follow it. recomp-common's own `THIRD_PARTY_NOTICES.md` has the table, file by file.
+
+The 5x7 dot-matrix font of the menu (`recomp-common/text.h`) is the generic character set of LCD
+and LED displays, typed in for recomp-common.
+
+### LZMA SDK (public domain)
+
+The ROM sets' `.7z` archives are read (`recomp-common/archive.cpp`) with the 7z decoder of Igor Pavlov's
+[LZMA SDK](https://www.7-zip.org/sdk.html) 26.06, kept unchanged in `recomp-common/lzma/` (the files of its `C/` folder
+the decoder needs: LZMA, LZMA2, PPMd, the BCJ, BCJ2 and Delta filters, the 7z container) and compiled into every game's
+program and the launcher. The LZMA SDK is in the public domain: its files carry no licence line, which is why the audit
+(`tools/audit.sh`) leaves that folder out of the checks that look for one.
+
+### Sound file decoders (public domain, or MIT / MIT-0)
+
+The custom soundtrack (`port/soundtrack.cpp`) reads the player's music files with four single-file decoders,
+kept unchanged in `third_party/` and compiled by `port/decoders.cpp`. Each is offered under either of two
+licences, the first being the public domain; the licence statements are at the end of each file, and the release
+archives carry them in `licenses/sound-decoders.txt`.
+
+| File | Project | Licence |
+| --- | --- | --- |
+| `third_party/stb_vorbis.c` | [stb](https://github.com/nothings/stb) `stb_vorbis` 1.22 (commit 2c980bb), by Sean Barrett | Public domain, or MIT |
+| `third_party/dr_flac.h` | [dr_libs](https://github.com/mackron/dr_libs) `dr_flac` 0.13.4 (commit dfe8377), by David Reid | Public domain, or MIT No Attribution |
+| `third_party/dr_mp3.h` | dr_libs `dr_mp3` 0.7.4 (the same commit), by David Reid, after minimp3 by lieff | Public domain, or MIT No Attribution |
+| `third_party/dr_wav.h` | dr_libs `dr_wav` 0.14.6 (the same commit), by David Reid | Public domain, or MIT No Attribution |
+
+### Video encoders (CC0)
+
+The video recording (`port/video_record.cpp`, the Video page's Record video) makes H.264 with minih264 and writes the
+MP4 file with minimp4, both single files by Lieff in `third_party/`, compiled by `port/encoders.c` and
+`port/encoders_mp4.c`. Both are dedicated to the public domain (CC0 1.0); the statements are at the top of each
+file, and the release archives carry them in `licenses/video-encoders.txt`. The sound is AAC from FAAC, downloaded
+at build time (below).
+
+| File | Project | Licence |
+| --- | --- | --- |
+| `third_party/minih264e.h` | [minih264](https://github.com/lieff/minih264) (commit 207dee3), with three changes marked in it: on macOS its byte order from `<machine/endian.h>` (`<libkern/OSByteOrder.h>` does not say it, and the bitstream came out byte-swapped), ARM64's `vqtbl2_u8` for the `vtbl2q_u8` that does not exist, and a colour description in its sequence header (`H264E_VUI_BT709`: BT.709, limited range) | CC0 1.0 |
+| `third_party/minimp4.h` | [minimp4](https://github.com/lieff/minimp4) (commit 65fab0a), unchanged | CC0 1.0 |
+
+### Country flags (MIT)
+
+`recomp-common/launcher/flags.png` (compiled into the launcher) holds every ISO country's flag from
+[flag-icons](https://github.com/lipis/flag-icons) 7.2.3, Copyright (c) 2013 Panayiotis Lipiridis, MIT License;
+`recomp-common/launcher/src/countries.h` has their names from it. A release carries the license as
+`licenses/flag-icons-MIT.txt`.
+
+### Super Puzzle Fighter II X' (zlib)
+
+Two parts of `games/puzzle_fighter/` do in C++ what code of
+[Super Puzzle Fighter II X'](https://github.com/KScl/puzzle-fighter-x-prime) does (KScl's patch for Super Puzzle
+Fighter II Turbo). They were written by hand from the patch's source, with this project's names. They are altered
+versions, not the patch's original code:
+
+| Here | After | What |
+| --- | --- | --- |
+| `src/attack.cpp`: `XPrimeFraction`, `XPrimeAttack` | The patch's attack routine (00FDA4 in the X' program) and its `mul_frac` | The X' attack: the order of its steps, and the fraction that each step takes |
+| `src/steer.cpp`: the X' branch of `LandPair` | The patch's diamond code (0119A6) | A diamond always makes the attack 80%, and a wall under the diamond counts as the diamond |
+
+Both run only with the player's own X' set and read the patch's tables from that set. No table, IPS file or other
+data of the patch is in this repository. **zlib**:
+
+```
+Copyright (c) 2021 Katie Sinclaire.
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+```
+
+## Downloaded at build time
+
+None of these is stored in this repository.
+
+| Component | License | Used for |
+| --- | --- | --- |
+| [SDL 3](https://libsdl.org) | zlib. Copyright (C) 1997-2026 Sam Lantinga | Window, input, audio, GPU (game and launcher); the system's where there is one. In the Android app also its Java half (`android-project/`), compiled into the app unchanged |
+| [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b | MIT. Copyright (c) 2014-2026 Omar Cornut | The launcher's interface, compiled into the launcher |
+| [Inter](https://rsms.me/inter/) 4.1 | SIL Open Font License 1.1. Copyright (c) 2016 The Inter Project Authors | The launcher's font, compiled into the launcher |
+| [FAAC](https://github.com/knik0/faac) 2.2 | LGPL-2.1-or-later. Copyright (C) 2001 Menno Bakker, (C) 2002-2017 Krzysztof Nikiel, (C) 2026 Nils Schimmelmann, and its other authors (its `AUTHORS`) | The video recording's sound (AAC), compiled into every game's program from its release's sources (its `libfaac/`, but for the SSE2 quantizer) with `port/faac_config.h` |
+| [Switchres](https://github.com/antonioginer/switchres) 2.2.2 | GPL-2.0-or-later (used here under GPL-3.0). Copyright 2010-2021 Chris Kennedy, Antonio Giner, Alexandre Wodarczyk, Gil Delescluse | The Windows games' Arcade monitor modes made at the board's exact rate (`recomp-common/arcade_screen.h`, downloaded by `recomp-common/switchres.cmake`): its common and Windows sources, as published, compiled into the program |
+| [libarchive](https://github.com/libarchive/libarchive) 3.8.9 | BSD-2-Clause. Copyright (c) 2003-2025 Tim Kientzle and the libarchive contributors | Reading a ROM set kept as a `.rar` (`recomp-common/archive.cpp`, downloaded by `recomp-common/archive.cmake`): its own RAR and RAR 5 readers (not RarLab's unRAR), built as its static library alone and linked into every game's program and the launcher |
+| [zlib](https://zlib.net) | zlib. Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler | Reading a ROM set's archive, screenshots (PNG); the system's |
+| [librashader](https://github.com/SnowflakePowered/librashader) 0.12.1 | MPL-2.0 or GPL-3.0 (used here under GPL-3.0). Copyright (c) chyyran and its contributors. Its C header, `third_party/librashader.h`, is in this repository: MIT | The Display page's shaders (`port/shading.h`): `librashader.dylib` in the macOS app, `librashader.so` and `librashader.dll` beside the Linux and Windows games and in the Android app (with the NDK's LLVM libc++ linked in), built from source (`tools/librashader.sh`) with the Rust crates its `Cargo.lock` names |
+| [slang-shaders](https://github.com/libretro/slang-shaders) (commit `2b0530b`) | Each file its own, stated at its top: crt-geom-mini (after cgwg's crt-geom), CRT Royale (TroggleMonkey), CRT Guest (guest(r), Dr. Venom) and zfast-crt, CRT Light (Greg Hogan) GPL-2.0-or-later; CRT Lottes (Timothy Lottes), scanline-fract (hunterk) and sharp-bilinear-scanlines (rsn8887) public domain; xBRZ (Hyllian, Zenju) and ScaleFX (Sp00kyFox) and the blur and gamma includes MIT; the stock pass (libretro), ossc (DariusG) and integer-scaling-scanlines with no notice, and crt-geom-mini's linearize pass none either | The presets the Display page's Shader names, with the files they use, in the app's `Resources/shaders` and the Linux and Windows games' `shaders` (`tools/shaders.py`) |
+
+Each download is checked against its published SHA-256. The release archives (`tools/release/`) carry the
+license texts of SDL 3, Dear ImGui, Inter (the font is inside the launcher), flag-icons (the country flags), FAAC and libarchive, MAME's notice above, and the
+GPL-3.0 with the offer of source that goes with it (`SOURCE.txt`: the tag's source on GitHub). In release builds
+SDL 3 (3.4.16) is linked into every program; `zlib1.dll` is in the Windows archive, and there the MinGW-w64
+runtime (libstdc++, libgcc, winpthreads) is linked in: GPL-3.0 with the GCC Runtime Library Exception, and the
+MinGW-w64 runtime licence, whose texts the Windows archive carries too. The Android app carries the same texts in its
+assets, and the NDK's LLVM libc++ is linked into its libraries (Apache-2.0 with LLVM exceptions).
+
+## Tools used to build (not included in builds)
+
+Python, CMake, Ninja, a C++ compiler; glslangValidator and SPIRV-Cross to regenerate
+`port/shaders.inc` from the shaders in `port/shaders/` (which are this project's). For the Android app, the Android
+SDK and NDK, and Gradle with the Android Gradle plugin: `android/gradlew` and `android/gradle/wrapper/` are Gradle's
+wrapper (Apache-2.0, Copyright the Gradle authors), which downloads Gradle itself.
+
+## What is not included
+
+Nothing from any game or board is in this repository: no ROM or part of one, no graphics, sound or
+text, no key, and nothing made from a game's ROMs. The games' folders (`games/<id>/`) hold this project's own
+code and notes about each game (addresses and record layouts found by the author, the ROM set's file names and
+checksums), input movies (text: which buttons were held on which frame), and the README's pictures of the games
+in `docs/screenshots/`, made by the programs from the author's own ROM sets. Code translated from a game by the recompiler is
+made on the machine of someone who has the game's ROM set, and is never part of this repository.
+
+`sound/driver.cpp` is the one file here written from a program of Capcom's: it does in C++ what
+version 2.01b of the sound program on these boards does (the Z80 program that plays a game's music
+and sound effects on the QSound chip). It was written by hand from reading that program, routine by
+routine, in the way a game's repository rewrites routines of its game (`docs/READABLE.md`), and is
+checked against the program write for write on the player's own ROMs. It reads every table,
+sequence and sample from the player's ROM set; the only bytes of the program it carries are the 29
+characters of the version text it knows the program by.
+
+Code added later from another project must have a license compatible with the GPL-3.0 and be listed
+here, with its notice kept in the file. `tools/audit.sh` fails if a file marked as another
+project's is not one of those listed above.
+
+
+### ymfm (BSD-3-Clause)
+
+Yamaha FM synthesis by Aaron Giles, ymfm revision 81aec25. OPM sources are kept as published: `third_party/ymfm.h`, `third_party/ymfm_fm.h`, `third_party/ymfm_fm.ipp`, `third_party/ymfm_opm.h` and `third_party/ymfm_opm.cpp`.
+
+```
+Copyright (c) 2021, Aaron Giles
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted
+provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions
+   and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of
+   conditions and the following disclaimer in the documentation and/or other materials provided
+   with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to
+   endorse or promote products derived from this software without specific prior written
+   permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
