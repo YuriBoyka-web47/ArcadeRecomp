@@ -2682,11 +2682,12 @@ void online_pick_host_page()
 
 std::string play_time_text(long long s);
 
+void edit_profile();
 void profile_page()
 {
     ui.push("PROFILE", []() {
         std::vector<Row> rows;
-        rows.push_back(neoui::page_row("Edit name", []() { online_name_page(); }));
+        rows.push_back(neoui::page_row("Edit profile", []() { edit_profile(); }));
         rows.push_back(neoui::page_row("Friends", []() { online_people_page(); }));
         rows.push_back(neoui::page_row("Online options", []() { online_options_page(); }));
         rows.push_back(neoui::action("Back", []() { ui.pop(); }));
@@ -3384,6 +3385,98 @@ void choose_missing(const Game &g)
     add_paths(good);
 }
 
+struct LocalArt {
+    SDL_Texture *tex=nullptr;
+    float ratio=1;
+    bool checked=false;
+    void clear(){
+        if(tex) SDL_DestroyTexture(tex);
+        tex=nullptr;
+    }
+    bool load(const std::filesystem::path &file){
+        checked=true;
+        std::error_code ec;
+        if(std::filesystem::file_size(file,ec)>16*1024*1024 || ec)return false;
+        auto *sf=arcade::picture_load(file.u8string().c_str());
+        if(!sf)return false;
+        auto *next=SDL_CreateTextureFromSurface(g_ren,sf);
+        float r=float(sf->w)/sf->h;
+        SDL_FreeSurface(sf);
+        if(!next)return false;
+        clear(); tex=next; ratio=r;
+        SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
+        return true;
+    }
+    void paint(ImDrawList *dl,ImVec2 a,ImVec2 b,float radius) const {
+        if(!tex)return;
+        float frame=(b.x-a.x)/(b.y-a.y);
+        float u=std::min(1.f,frame/ratio)*.5f,v=std::min(1.f,ratio/frame)*.5f;
+        dl->AddImageRounded((ImTextureID)(intptr_t)tex,a,b,ImVec2(.5f-u,.5f-v),ImVec2(.5f+u,.5f+v),IM_COL32_WHITE,radius);
+    }
+};
+LocalArt art[2],draftArt;
+int artSlot=0;
+bool artReset=false;
+std::filesystem::path art_file(int slot,bool draft=false){
+    return std::filesystem::u8path(ngl::config_dir())/(draft?"profile-preview.tmp":slot?"profile-banner.img":"profile-avatar.img");
+}
+void discard_art(){
+    draftArt.clear();
+    std::error_code ec;
+    std::filesystem::remove(art_file(0,true),ec);
+}
+void save_art(){
+    std::error_code ec;
+    auto dest=art_file(artSlot);
+    if(artReset)std::filesystem::remove(dest,ec);
+    else std::filesystem::rename(art_file(0,true),dest,ec);
+    if(ec){ui.say("COULD NOT SAVE PICTURE. CHECK FOLDER PERMISSIONS");return;}
+    art[artSlot].clear();
+    art[artSlot].checked=false;
+    discard_art();
+    ui.pop();
+    ui.pop();
+}
+void choose_art(int slot,bool reset){
+    discard_art();
+    artSlot=slot; artReset=reset;
+    if(!reset){
+        std::vector<std::string> files;
+        if(!arcade::pick_files_native(window_handle(),slot?"Choose banner":"Choose avatar",3,files)||files.empty())return;
+        auto src=std::filesystem::u8path(files.front()),tmp=art_file(slot,true);
+        auto ext=lower(src.extension().u8string());
+        std::error_code ec;
+        if((ext!=".png" && ext!=".jpg" && ext!=".jpeg") || std::filesystem::file_size(src,ec)>16*1024*1024 || ec){
+            ui.say("CHOOSE A PNG OR JPEG UP TO 16 MB");return;
+        }
+        std::filesystem::create_directories(tmp.parent_path(),ec);
+        if(ec || !std::filesystem::copy_file(src,tmp,ec) || ec || !draftArt.load(tmp)){
+            discard_art();ui.say("COULD NOT OPEN IMAGE. TRY A SMALLER PNG OR JPEG");return;
+        }
+    }
+    ui.push("PROFILE PREVIEW",[](){
+        return std::vector<Row>{neoui::action("Cancel",[](){discard_art();ui.pop();}),
+                                neoui::action(artReset?"Reset":"Save",[](){save_art();})};
+    });
+}
+void edit_profile(){
+    ui.push("EDIT PROFILE",[](){
+        std::vector<Row> rows;
+        rows.push_back(neoui::page_row("Edit name",[](){online_name_page();}));
+        rows.push_back(neoui::action("Copy player ID",[](){
+            auto name=online_name();
+            if(name.empty()){ui.say("SET A NAME FIRST");return;}
+            ui.say(plat_clipboard_set(name.c_str())==0?"PLAYER ID COPIED":"COULD NOT COPY PLAYER ID");
+        }));
+        rows.push_back(neoui::header("LOCAL ARTWORK"));
+        for(int i=0;i<2;i++){
+            rows.push_back(neoui::action(i?"Choose banner":"Choose avatar",[i](){choose_art(i,false);},"PNG or JPEG, up to 16 MB. Stored on this PC only."));
+            rows.push_back(neoui::action(i?"Reset banner":"Reset avatar",[i](){choose_art(i,true);}));
+        }
+        return rows;
+    });
+}
+
 int current_tab()
 {
     if (ui.pages.size() <= 1) return 0;
@@ -3514,13 +3607,17 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     bar(36,22,6,27,ruby);bar(29,38,9,5,ruby);
     bar(45,22,20,6,ink);bar(45,22,6,27,ink);bar(41,43,19,6,ink);bar(51,33,11,5,ink);bar(56,33,6,16,ink);
     label(74,19,14,ink,"ARCADE",true);label(74,34,14,ink,"GAMES",true);
+    const bool preview=online_page_is("PROFILE PREVIEW");
+    if(!preview && draftArt.tex)discard_art();
+    for(int i=0;i<2;++i)if(!art[i].checked)art[i].load(art_file(i));
     auto nav=[&](float y,const char *name,int icon,bool on=false){
         bool hot=!ui.capturing() && hit(8,y,L-16,38);
         if(on||hot)box(8,y,L-16,38,on?active:line,3);
         if(on)box(8,y,3,38,ruby);
         ImU32 c=on?ink:muted;
         float cy=y+19;
-        shell_icon(dl,p(31,cy),s,icon,c);
+        if(icon==7 && art[0].tex)art[0].paint(dl,p(18,cy-13),p(44,cy+13),5*s);
+        else shell_icon(dl,p(31,cy),s,icon,c);
         label(51,cy-text_h(on?fb:fr,15*s)/(2*s),15,ink,name,on);
         return hot&&io.MouseClicked[0];
     };
@@ -3547,12 +3644,12 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     if(nav(h-136,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
     if(nav(h-96,"More",5,sidebar_tab==3))after=[](){open_tab(3);};
     if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-77),3*s,ruby);
-    if(!home && !ui.capturing() && !ui.pages.empty() && ui.pages.back().title=="PROFILE"){
+    if(!home && !ui.capturing() && !ui.pages.empty() && (preview || ui.pages.back().title=="PROFILE")){
         auto &profile=ui.pages.back();
         const auto actions=profile.build();
         profile.visible=(int)actions.size();
         profile.sel=std::clamp(profile.sel,0,profile.visible-1);
-        label(X,22,26,ink,"Profile",true);
+        label(X,22,26,ink,preview?(artReset?"Reset to default?":artSlot?"Banner preview":"Avatar preview"):"Profile",true);
         box(X,63,W,103,shade,5);
         dl->AddCircleFilled(p(X+W*.72f,112),38*s,ruby,48);
         // Layered mountain silhouettes, scaled to the available banner width.
@@ -3565,13 +3662,19 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 dl->AddQuadFilled(p(a,ya),p(b,yb),p(b,166),p(a,166),layer?rail:active);
             }
         }
+        auto &banner=preview && artSlot==1?draftArt:art[1];
+        auto &avatar=preview && artSlot==0?draftArt:art[0];
+        banner.paint(dl,p(X,63),p(R,166),5*s);
+        box(X+14,131,64,64,bg,7);
         box(X+16,133,60,60,active,5);
-        label(X+27,147,25,ink,"AG",true);
+        if(avatar.tex)avatar.paint(dl,p(X+16,133),p(X+76,193),5*s);
+        else label(X+46-text_w(fb,25*s,"AG")/(2*s),147,25,ink,"AG",true);
         label(X+87,173,19,ink,fit_end(fb,19*s,player.empty()?"Local player":player,(W-425)*s),true);
         for(int i=0;i<profile.visible;++i){
             float ax=i==3?R-68:R-325+i*103;
             float ay=i==3?17:173, aw=i==3?68:i==2?119:96;
-            if(btn(ax,ay,aw,31,actions[i].label,i==0)){
+            if(preview)ax=R-199+i*103;
+            if(btn(ax,ay,aw,31,actions[i].label,i==(preview?1:0))){
                 profile.sel=i;
                 after=actions[i].activate;
             }
@@ -3609,6 +3712,10 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         for(int i=0;i<3 && i<(int)played.size();++i){
             const auto &g=played[i];
             float ry=348+i*72;
+            if(!preview && hit(X,ry,W,72)){
+                box(X,ry,W,72,rail,4);
+                if(io.MouseClicked[0])after=[key=g.key()](){game_options_page(key);};
+            }
             box(X,ry,W,1,line);
             draw_pic(dl,g,p(X,ry+6),p(X+48,ry+66),3*s,0,true,true);
             label(X+62,ry+14,17,ink,fit_end(fb,17*s,g.title,(W-240)*s),true);
@@ -4277,6 +4384,8 @@ int gui_main(const char *argv0)
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();
+    discard_art();
+    for(auto &pic:art)pic.clear();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
