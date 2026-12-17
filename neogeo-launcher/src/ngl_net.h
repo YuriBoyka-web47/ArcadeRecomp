@@ -42,6 +42,7 @@ typedef struct {
     int port;              /* hosting: the UDP port (0: the default) */
     int delay;
     const char *name;
+    bool listed;           /* --net-list: public service host only */
     int fake_lag, fake_jitter, fake_loss;
     const char *hash_log, *pads_log;
     /* The launcher's connection codes (online_code.h): the other player's addresses, "1.2.3.4:7845,192.168.1.5:7845",
