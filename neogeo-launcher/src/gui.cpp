@@ -2283,7 +2283,7 @@ void online_page()
         std::vector<Row> rows;
         const bool service = !online_service().empty();
         Game g = game_copy(g_host_key);
-        rows.push_back(neoui::header("HOST: YOU START THE MATCH"));
+        rows.push_back(neoui::header("HOST A PRIVATE MATCH"));
         Row gm = neoui::page_row("GAME", []() { online_pick_host_page(); }, "left and right: the next game. OK: the whole list");
         gm.value = [title = g.title]() { return title.empty() ? std::string(g_scan.valid() ? "LOOKING FOR YOUR GAMES..." : "ADD A GAME FIRST") : neoui::fit(title, 34); };
         gm.change = [](int d) {
@@ -2309,7 +2309,7 @@ void online_page()
             rows.push_back(neoui::choice("WHO MAY JOIN", { "ASK ME EACH TIME", "ANYONE WITH THE CODE", "FRIENDS IN, OTHERS ASK", "ONLY FRIENDS" },
                                          []() { return g_cfg.net_door; }, [](int v) { g_cfg.net_door = v; ngl::save_settings(g_cfg); },
                                          "only someone you gave the code to can reach your match. friends = people you have played with"));
-        rows.push_back(neoui::header("JOIN: YOUR FRIEND GAVE YOU A CODE"));
+        rows.push_back(neoui::header("JOIN WITH A CODE"));
         if (service) {
             Row code = neoui::action("THE CODE", []() { online_paste(); },
                                      "type it on the keyboard (Backspace takes a letter away), or copy it in your chat and press here to paste it");
@@ -2448,7 +2448,7 @@ void online_name_page()
 }
 void online_people_page()
 {
-    ui.push("PEOPLE I HAVE PLAYED WITH", []() {
+    ui.push("FRIENDS", []() {
         std::vector<Row> rows;
         rows.push_back(neoui::page_row("ADD A FRIEND BY NAME", []() {
             g_typed.clear();
@@ -2525,12 +2525,45 @@ void online_pick_host_page()
     for (size_t i = 0; i < list.size(); i++) if (list[i].second == g_host_key) ui.pages.back().sel = (int)i;
 }
 
+std::string play_time_text(long long s);
+
+void profile_page()
+{
+    ui.push("PROFILE", []() {
+        std::vector<Row> rows;
+        Row name = neoui::page_row("ONLINE NAME", []() { online_name_page(); }, "Change the name other players see");
+        name.value = []() { return online_name().empty() ? std::string("SET NAME") : online_name(); };
+        rows.push_back(name);
+        Row friends = neoui::page_row("FRIENDS", []() { online_people_page(); }, "Saved players and previous opponents");
+        friends.value = []() { return std::to_string(online_people().size()); };
+        rows.push_back(friends);
+        rows.push_back(neoui::page_row("ONLINE OPTIONS", []() { online_options_page(); }, "Manage access to your matches"));
+        int total = 0, favorites = 0;
+        long long seconds = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_mx);
+            for (const auto &g : g_games) if (counted(g)) {
+                ++total;
+                if (g.favourite) ++favorites;
+                seconds += g.play_seconds;
+            }
+        }
+        rows.push_back(neoui::header("LOCAL LIBRARY"));
+        rows.push_back(neoui::info("GAMES", std::to_string(total)));
+        rows.push_back(neoui::info("FAVORITES", std::to_string(favorites)));
+        rows.push_back(neoui::info("PLAY TIME", play_time_text(seconds)));
+        return rows;
+    });
+}
+
 void main_menu_page()
 {
     ui.push("MAIN MENU", []() {
         std::vector<Row> rows;
         rows.push_back(neoui::action("BACK TO THE GAMES", []() { ui.pop(); }));
         rows.push_back(neoui::page_row("ONLINE: HOST OR JOIN A MATCH", []() { pop_to(1); online_page(); }, "play with a friend over the internet"));
+        rows.push_back(neoui::page_row("PROFILE", []() { profile_page(); }));
+        rows.push_back(neoui::page_row("FRIENDS", []() { online_people_page(); }));
         rows.push_back(neoui::action("TRANSLATE ALL GAMES", []() {
             std::vector<std::string> paths;
             { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (!g.dup && (g.status == Status::Untranslated || g.status == Status::Unknown || g.status == Status::Failed || g.status == Status::Outdated)) paths.push_back(g.key()); }
@@ -3218,6 +3251,8 @@ int current_tab()
     if (ui.pages.size() <= 1) return 0;
     for (size_t i = 1; i < ui.pages.size(); i++) {   /* wherever it was opened from */
         const std::string &t = ui.pages[i].title;
+        if (t == "FRIENDS") return 4;
+        if (t == "PROFILE") return 5;
         if (t == "SETTINGS") return 2;
         if (t.find("ONLINE") != std::string::npos || t.find("MATCH") != std::string::npos || t.find("DIRECT CODE") != std::string::npos) return 1;
     }
@@ -3230,72 +3265,16 @@ void open_tab(int t)
     if (t == 1) online_page();
     else if (t == 2) settings_page();
     else if (t == 3) main_menu_page();
-}
-
-/* the launcher's sign: a joystick and two buttons, drawn (the same picture as the program's icon) */
-void draw_logo(ImDrawList *dl, ImVec2 a, float size)
-{
-    using namespace arcade;
-    const float u = size / 36.0f;
-    dl->AddRectFilled(a, ImVec2(a.x + size, a.y + size), CONTROL, 9 * u);
-    dl->AddRect(a, ImVec2(a.x + size, a.y + size), ACCENT, 9 * u, 0, 1.5f * u);
-    dl->AddRectFilled(ImVec2(a.x + 6 * u, a.y + 25 * u), ImVec2(a.x + 30 * u, a.y + 30 * u), ACCENT, 2.5f * u);   /* base */
-    dl->AddLine(ImVec2(a.x + 13 * u, a.y + 25 * u), ImVec2(a.x + 13 * u, a.y + 13 * u), TEXT, 3 * u);              /* stick */
-    dl->AddCircleFilled(ImVec2(a.x + 13 * u, a.y + 10.5f * u), 5 * u, DANGER, 20);                                  /* ball */
-    dl->AddCircleFilled(ImVec2(a.x + 22 * u, a.y + 21 * u), 2.6f * u, WARN, 14);                                    /* buttons */
-    dl->AddCircleFilled(ImVec2(a.x + 27.5f * u, a.y + 18 * u), 2.6f * u, SUCCESS, 14);
-}
-
-float draw_topbar(ImDrawList *dl, ImVec2 pos, float W, float s, std::function<void()> &after)
-{
-    using namespace arcade;
-    ImFont *fr = regular(), *fb = semibold();
-    const float h = 60 * s;
-    dl->AddRectFilled(pos, ImVec2(pos.x + W, pos.y + h), BAR);
-    dl->AddLine(ImVec2(pos.x, pos.y + h), ImVec2(pos.x + W, pos.y + h), LINE, 1.0f);
-    float right = pos.x + W - 24 * s;
-    {   /* dark or light */
-        const char *label = light_theme() ? "Dark mode" : "Light mode";
-        const float bw = text_w(fb, 14 * s, label) + 34 * s;
-        if (button(dl, ImVec2(right - bw, pos.y + 13 * s), ImVec2(right, pos.y + h - 13 * s), label, SECONDARY, s))
-            after = []() { g_cfg.theme = !g_cfg.theme; arcade::set_theme(g_cfg.theme != 0); save_settings(); };
-        right -= bw + 16 * s;
-    }
-    float x = pos.x + 24 * s;
-    draw_logo(dl, ImVec2(x, pos.y + 12 * s), 36 * s);
-    size_t total = 0;
-    { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) total += counted(g); }
-    const std::string name = "Arcade Games", sub = std::to_string(total) + (total == 1 ? " game" : " games") + "  \xC2\xB7  " ARCADE_RELEASE;
-    text(dl, fb, 16 * s, x + 48 * s, pos.y + 11 * s, TEXT, name);
-    text(dl, fr, 11.5f * s, x + 48 * s, pos.y + 33 * s, THIRD, sub);
-    x += 48 * s + std::max(text_w(fb, 16 * s, name), text_w(fr, 11.5f * s, sub)) + 40 * s;
-    static const char *tabs[] = { "Library", "Online", "Settings", "More" };
-    const int cur = current_tab();
-    for (int i = 0; i < 4; i++) {
-        ImFont *f = i == cur ? fb : fr;
-        float w = text_w(f, 15 * s, tabs[i]);
-        ImVec2 a(x - 12 * s, pos.y), b(x + w + 12 * s, pos.y + h);
-        bool hot = over(a, b);
-        text(dl, f, 15 * s, x, pos.y + (h - text_h(f, 15 * s)) / 2, i == cur || hot ? TEXT : SECOND, tabs[i]);
-        if (i == cur) grad_rect(dl, ImVec2(x - 2 * s, pos.y + h - 3.5f * s), ImVec2(x + w + 2 * s, pos.y + h), HOT1, HOT2, 2 * s);
-        if (hot && ImGui::GetIO().MouseClicked[0]) after = [i]() { open_tab(i); };
-        x += w + 30 * s;
-    }
-    if (!update_version.empty()) {
-        std::string t = "Update " + update_version + " is there (More > Updates)";
-        float w = text_w(fr, 12.5f * s, t);
-        if (x + w + 8 * s < right) text(dl, fr, 12.5f * s, right - w, pos.y + (h - text_h(fr, 12.5f * s)) / 2, ACCENT, t);
-    }
-    return h;
+    else if (t == 4) online_people_page();
+    else if (t == 5) profile_page();
 }
 
 // Arcade Games library. Keep keyboard/controller and pointer actions on the same ordered view.
-void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_in_ms, std::function<void()> &after)
+void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_in_ms, std::function<void()> &after)
 {
     using namespace arcade;
     auto &io=ImGui::GetIO();
     auto *fr=regular(), *fb=semibold();
-    auto &pg=ui.pages.front();
     s=std::min({s,size.x/920.f,size.y/590.f});
     const float w=size.x/s,h=size.y/s,L=182,X=L+20,R=w-20,W=R-X;
     ImU32 bg=IM_COL32(14,23,19,255),rail=IM_COL32(21,34,28,255),line=IM_COL32(55,74,65,255),
@@ -3307,6 +3286,13 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
         ink=IM_COL32(18,34,26,255);muted=IM_COL32(55,78,65,255);
         line=IM_COL32(153,175,163,255);
     }
+    // Share the library palette with the launcher menus, not the game engines.
+    BG=BG_TOP=bg; BAR=SURFACE=rail; SURFACE_HI=CONTROL_HOVER=CONTROL_ACTIVE=active;
+    TEXT=ink; SECOND=THIRD=muted; LINE=ROW_LINE=line; CONTROL=FIELD=shade;
+    ACCENT=HOT1=HOT2=light_theme()?IM_COL32(174,19,40,255):ruby;
+    ACCENT_HOVER=light_theme()?IM_COL32(144,12,33,255):IM_COL32(255,96,104,255);
+    ON_ACCENT=light_theme()?IM_COL32_WHITE:IM_COL32(0,0,0,255);
+    ACCENT_SOFT=IM_COL32(243,51,64,32);
     auto p=[&](float x,float y){return ImVec2(pos.x+x*s,pos.y+y*s);};
     auto box=[&](float x,float y,float width,float height,ImU32 c,float r=0){
         dl->AddRectFilled(p(x,y),p(x+width,y+height),c,r*s);
@@ -3333,7 +3319,7 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
     bar(45,22,20,6,ink);bar(45,22,6,27,ink);bar(41,43,19,6,ink);bar(51,33,11,5,ink);bar(56,33,6,16,ink);
     label(74,19,14,ink,"ARCADE",true);label(74,34,14,ink,"GAMES",true);
     auto nav=[&](float y,const char *name,int icon,bool on=false){
-        bool hot=hit(8,y,L-16,38);
+        bool hot=!ui.capturing() && hit(8,y,L-16,38);
         if(on||hot)box(8,y,L-16,38,on?active:line,3);
         if(on)box(8,y,3,38,ruby);
         ImU32 c=on?ink:muted;
@@ -3343,18 +3329,45 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
         else if(icon==2){dl->AddCircle(p(31,cy),7*s,c,24,s);box(30,cy-5,1,6,c);box(30,cy,5,1,c);}
         else if(icon==3){dl->AddCircle(p(26,cy),3*s,c);dl->AddCircle(p(36,cy),3*s,c);box(29,cy,4,1,c);}
         else if(icon==4){for(int i=0;i<3;i++){box(23,cy-6+i*5,16,1,c);box(26+6*(i%2),cy-7+i*5,3,3,c);}}
+        else if(icon==6 || icon==7){
+            for(int j=0;j<(icon==6?2:1);++j){
+                float cx=icon==6?26+10*j:31;
+                dl->AddCircle(p(cx,cy-4),3*s,c,16,s);
+                dl->AddRect(p(cx-4,cy+1),p(cx+4,cy+7),c,2*s);
+            }
+        }
         else for(int i=0;i<3;i++)dl->AddCircleFilled(p(25+6*i,cy),1.6f*s,c);
         label(53,y+11,14,ink,name,on);
         return hot&&io.MouseClicked[0];
     };
-    if(nav(90,"Library",0,g_filter!=F_FAVOURITES&&g_filter!=F_RECENT)){lib_query.clear();filter(F_ALL);}
-    if(nav(130,"Favorites",1,g_filter==F_FAVOURITES))filter(F_FAVOURITES);
-    if(nav(170,"Recently played",2,g_filter==F_RECENT))filter(F_RECENT);
+    const int tab=current_tab();
+    auto collection=[&](int f){
+        after=[filter,f](){
+            open_tab(0);
+            lib_focus=false;
+            lib_query.clear();
+            filter(f);
+        };
+    };
+    if(nav(90,"Library",0,tab==0&&g_filter!=F_FAVOURITES&&g_filter!=F_RECENT))collection(F_ALL);
+    if(nav(130,"Favorites",1,tab==0&&g_filter==F_FAVOURITES))collection(F_FAVOURITES);
+    if(nav(170,"Recently played",2,tab==0&&g_filter==F_RECENT))collection(F_RECENT);
     box(19,226,L-38,1,line); label(23,249,11,muted,"ONLINE",true);
-    if(nav(273,"Host or join",3))after=[](){open_tab(1);};
+    if(nav(273,"Private match",3,tab==1))after=[](){open_tab(1);};
+    if(nav(313,"Friends",6,tab==4))after=[](){open_tab(4);};
+    if(nav(353,"Profile",7,tab==5))after=[](){open_tab(5);};
     box(19,h-109,L-38,1,line);
-    if(nav(h-96,"Settings",4))after=[](){open_tab(2);};
-    if(nav(h-56,"More",5))after=[](){open_tab(3);};
+    if(nav(h-96,"Settings",4,tab==2))after=[](){open_tab(2);};
+    if(nav(h-56,"More",5,tab==3))after=[](){open_tab(3);};
+    if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-37),3*s,ruby);
+    if(!home){
+        neoui::Style st;
+        st.status=status_line();
+        st.help="Enter: select    Esc: back    Left / Right: change";
+        ui.draw_modern(dl,p(L,0),ImVec2(size.x-L*s,size.y),st,s,redraw_in_ms);
+        return;
+    }
+    auto &pg=ui.pages.front();
     label(X,23,24,ink,g_filter==F_RECENT?"Recently played":g_filter==F_FAVOURITES?"Favorites":"Library",true);
     float q=R-std::min(490.f,W-202),qw=R-q-234;
     bool inside=hit(q,19,qw,34);
@@ -3425,8 +3438,12 @@ void draw_home(ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_
         star(dl,p(bx+18,by+17),8*s,g.favourite?ruby:muted);
         if(btn(bx+44,by,74,34,"Options"))after=[key](){game_options_page(key);};
     }else{
-        label(X+24,top+30,24,ink,lib_query.empty()?"No games in this view":"No matching games",true);
-        label(X+24,top+71,14,muted,lib_query.empty()?"Add game files or select a different filter.":"Try a shorter title or clear your search.");
+        const bool fav=g_filter==F_FAVOURITES, recent=g_filter==F_RECENT;
+        label(X+24,top+30,24,ink,!lib_query.empty()?"No matching games":
+              fav?"No favorites yet":recent?"Nothing played yet":"No games in this view",true);
+        label(X+24,top+71,14,muted,!lib_query.empty()?"Try a shorter title or clear your search.":
+              fav?"Select a game and click the star to save it here.":
+              recent?"Launch a game from your library to see it here.":"Add game files or select a different filter.");
         if(btn(X+24,top+104,129,34,"Show all games"))after=[](){lib_query.clear();g_filter=F_ALL;library_reset();};
     }
     float ty=top+hero+9, tabx=X;
@@ -3513,10 +3530,9 @@ void draw_ui(Uint32 *redraw_in_ms)
     g_pic_more = false;
     std::function<void()> after;   /* what a click does: run when the drawing is done */
     const bool home = ui.pages.size()==1 && ui.pages.front().title=="GAMES" && !ui.capturing();
-    const float bar = home ? 0.f : draw_topbar(dl, vp->Pos, vp->Size.x, s, after);
-    const ImVec2 pos(vp->Pos.x, vp->Pos.y + bar), size(vp->Size.x, vp->Size.y - bar);
+    const ImVec2 pos=vp->Pos, size=vp->Size;
+    draw_shell(home,dl,pos,size,s,redraw_in_ms,after);
     if (home) {
-        draw_home(dl, pos, size, s, redraw_in_ms, after);
         std::string note;
         if (ui.note(&note)) {   /* a message: in a box of its own over the foot of the list */
             note = arcade::message(note);
@@ -3530,11 +3546,6 @@ void draw_ui(Uint32 *redraw_in_ms)
             dl->AddRect(a, b, arcade::ACCENT, 12 * s, 0, 1.5f * s);
             dl->AddText(f, fs, ImVec2(a.x + 22 * s, a.y + 13 * s), arcade::TEXT, note.c_str(), note.c_str() + note.size(), most);
         }
-    } else {
-        neoui::Style st;
-        st.status = status_line();
-        st.help = "Enter: OK    Esc: back    Left and Right: change    Mouse: click, right button goes back";
-        ui.draw_modern(dl, pos, size, st, s, redraw_in_ms);
     }
     if (after && !update_installing) after();
 }
