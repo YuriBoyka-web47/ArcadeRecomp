@@ -3340,7 +3340,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         label(53,y+11,14,ink,name,on);
         return hot&&io.MouseClicked[0];
     };
-    const int tab=current_tab();
+    const int sidebar_tab=current_tab();
     auto collection=[&](int f){
         after=[filter,f](){
             open_tab(0);
@@ -3349,16 +3349,16 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             filter(f);
         };
     };
-    if(nav(90,"Library",0,tab==0&&g_filter!=F_FAVOURITES&&g_filter!=F_RECENT))collection(F_ALL);
-    if(nav(130,"Favorites",1,tab==0&&g_filter==F_FAVOURITES))collection(F_FAVOURITES);
-    if(nav(170,"Recently played",2,tab==0&&g_filter==F_RECENT))collection(F_RECENT);
+    if(nav(90,"Library",0,sidebar_tab==0&&g_filter!=F_FAVOURITES&&g_filter!=F_RECENT))collection(F_ALL);
+    if(nav(130,"Favorites",1,sidebar_tab==0&&g_filter==F_FAVOURITES))collection(F_FAVOURITES);
+    if(nav(170,"Recently played",2,sidebar_tab==0&&g_filter==F_RECENT))collection(F_RECENT);
     box(19,226,L-38,1,line); label(23,249,11,muted,"ONLINE",true);
-    if(nav(273,"Private match",3,tab==1))after=[](){open_tab(1);};
-    if(nav(313,"Friends",6,tab==4))after=[](){open_tab(4);};
-    if(nav(353,"Profile",7,tab==5))after=[](){open_tab(5);};
+    if(nav(273,"Private match",3,sidebar_tab==1))after=[](){open_tab(1);};
+    if(nav(313,"Friends",6,sidebar_tab==4))after=[](){open_tab(4);};
+    if(nav(353,"Profile",7,sidebar_tab==5))after=[](){open_tab(5);};
     box(19,h-109,L-38,1,line);
-    if(nav(h-96,"Settings",4,tab==2))after=[](){open_tab(2);};
-    if(nav(h-56,"More",5,tab==3))after=[](){open_tab(3);};
+    if(nav(h-96,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
+    if(nav(h-56,"More",5,sidebar_tab==3))after=[](){open_tab(3);};
     if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-37),3*s,ruby);
     if(!home){
         neoui::Style st;
