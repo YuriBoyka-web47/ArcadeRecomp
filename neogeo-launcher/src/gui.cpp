@@ -30,6 +30,8 @@
 #include "online_code.h"
 #include "net/recomp-common/launcher/src/run_program.h"   /* the match service asked (ngl_net.cpp) */
 #include <future>
+#include "net/port/netplay.h"
+#include "../../cps2recomp/recomp-common/launcher/src/json.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -1259,7 +1261,7 @@ void online_name_page();
 void online_people_page();
 std::string online_name();
 std::vector<std::string> online_people();
-void online_door_args(std::vector<std::string> &extra);
+void online_door_args(std::vector<std::string> &extra, bool listed=false);
 void online_cps_room(std::vector<std::string> &extra, bool rules);
 void launch(const Game &g, bool interpreter, const std::vector<std::string> &extra)
 {
@@ -2155,12 +2157,16 @@ std::string code_in(const std::string &text)
 }
 
 /* started for a match with the service: Neo Geo by this program, a CPS game by its own */
-void online_start_with_service(const std::string &path, const std::string &join_code)
+void online_start_with_service(const std::string &path, const std::string &join_code, bool listed=false)
 {
+    if (listed) {
+        if (!join_code.empty() || online_service().empty()) { ui.say("PUBLIC HOSTING NEEDS THE MATCH SERVICE"); return; }
+        if (online_name().empty()) { online_name_page(); ui.say("SET YOUR NAME THEN HOST AGAIN"); return; }
+    }
     Game g = game_copy(path);
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
     if (!g.need.empty()) { ui.say(upper(g.title) + " STILL NEEDS " + upper(g.need), 9000); return; }
-    if (!get_ready(g, [path, join_code]() { online_start_with_service(path, join_code); },
+    if (!get_ready(g, [path, join_code, listed]() { online_start_with_service(path, join_code, listed); },
                    join_code.empty() ? "Getting the game ready first (a few minutes, only this once). Then it hosts by itself and shows the code."
                                      : "Getting the game ready first (a few minutes, only this once). Then it joins by itself.")) return;
     if (join_code.empty() && g_cfg.net_players > 2 && (g.sys != Sys::CPS || cps_online_most(g) < g_cfg.net_players))
@@ -2168,17 +2174,18 @@ void online_start_with_service(const std::string &path, const std::string &join_
     std::vector<std::string> extra;
     if (join_code.empty()) extra = { "--host", std::to_string(kHostPort) };
     else extra = { "--join", join_code };
+    if (listed) extra.push_back("--net-list");
     extra.insert(extra.end(), { "--net-service", online_service(), "--net-forward", g_net_forward ? "on" : "off" });
     online::service_stop();
     plat_unsetenv("ARCADERECOMP_NET_LOCAL_PORT");
     if (g.sys != Sys::CPS) {
         remove(online_result_file().c_str());
         extra.insert(extra.end(), { "--net-result", online_result_file(), "--net-delay", std::to_string(g_net_delay) });
-        online_door_args(extra);
+        online_door_args(extra, listed);
     } else {
-        online_cps_room(extra, true);
+        online_cps_room(extra, !listed);
         if (join_code.empty())   /* hosting: how many the match is for (a game without the choice stays at two) */
-            extra.insert(extra.end(), { "--features", "online_players=" + std::to_string(std::clamp(g_cfg.net_players, 2, cps_online_most(g)) - 2) });
+            extra.insert(extra.end(), { "--features", "online_players=" + std::to_string(std::clamp(g_cfg.net_players, 2, cps_online_most(g)) - 2) + (listed ? ",-online_unlisted" : "") });
     }
     launcher_log("online: %s %s with the match service", join_code.empty() ? "host" : "join", code_game(g).c_str());
     play(path, false, extra);
@@ -2193,13 +2200,17 @@ void online_host(const std::string &path)
 }
 
 /* which game a code is for: asked of the service on another thread (online_poll takes the answer) */
-void online_lookup()
+std::string lookup_code, lookup_game;
+bool lobby_poll();
+void online_lookup(const std::string &code=g_join_code, const std::string &game_id={})
 {
     if (g_looking) return;
-    if (g_join_code.size() != 6) { ui.say("THE CODE HAS SIX LETTERS AND DIGITS, LIKE K7Q-M2X"); return; }
+    lookup_code=code;
+    lookup_game=game_id;
+    if (lookup_code.size() != 6) { ui.say("THE CODE HAS SIX LETTERS AND DIGITS, LIKE K7Q-M2X"); return; }
     g_looking = true;
-    ui.say("ASKING ABOUT MATCH " + code_said(g_join_code) + "...", 9000);
-    g_lookup = std::async(std::launch::async, [url = online_service() + "/v1/code/" + g_join_code]() {
+    ui.say("ASKING ABOUT MATCH " + code_said(lookup_code) + "...", 9000);
+    g_lookup = std::async(std::launch::async, [url = online_service() + "/v1/code/" + lookup_code]() {
         std::string body;
         if (launcher::run_program(std::filesystem::path(), { "-sS", "--max-time", "8", "-w", "\n%{http_code}", url }, &body) != 0) return std::string();
         return body;
@@ -2207,17 +2218,24 @@ void online_lookup()
 }
 bool online_poll()
 {
-    if (online_direct_poll()) return true;
+    if (g_looking && !lookup_game.empty() && !online_page_is("JOIN PUBLIC MATCH")) lookup_code.clear();
+    if (online_direct_poll() || lobby_poll()) return true;
     if (!g_looking || !g_lookup.valid() || g_lookup.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
     g_looking = false;
     std::string body = g_lookup.get();
+    if (lookup_code.empty() || g_game) return true;
     size_t line = body.rfind('\n');
     int status = line == std::string::npos ? 0 : atoi(body.c_str() + line + 1);
     if (status == 0) { ui.say("NO ANSWER FROM THE MATCH SERVICE. CHECK YOUR INTERNET AND TRY AGAIN", 9000); return true; }
-    if (status != 200) { ui.say("NO MATCH WITH THE CODE " + code_said(g_join_code) + ". ASK THE HOST FOR THE CODE THEIR GAME SHOWS NOW", 10000); return true; }
-    std::string id;
-    size_t at = body.find("\"game\":\"");
-    if (at != std::string::npos) id = body.substr(at + 8, body.find('"', at + 8) - at - 8);
+    if (status != 200 && !lookup_game.empty()) { ui.say("THIS MATCH IS NO LONGER OPEN"); return true; }
+    if (status != 200) { ui.say("NO MATCH WITH THE CODE " + code_said(lookup_code) + ". ASK THE HOST FOR THE CODE THEIR GAME SHOWS NOW", 10000); return true; }
+    body.resize(line);
+    launcher::Json match;
+    if (!launcher::JsonReader(body).read(match) || match["game"].text.empty() ||
+        (!lookup_game.empty() && match["game"].text != lookup_game)) {
+        ui.say("MATCH DETAILS CHANGED OR INVALID. TRY AGAIN"); return true;
+    }
+    const std::string id=match["game"].text;
     std::string path;
     {
         std::lock_guard<std::mutex> lk(g_mx);
@@ -2232,7 +2250,8 @@ bool online_poll()
         ui.say(online_not_here(!neo, neo ? low.substr(7) : low), 14000);
         return true;
     }
-    online_start_with_service(path, g_join_code);
+    if (!lookup_game.empty()) ui.pop();
+    online_start_with_service(path, lookup_code);
     return true;
 }
 
@@ -2252,7 +2271,7 @@ void online_options_page()
                                  "what the other player sees when you join. a short tag is added (ALI#7K2Q) so nobody can pass as you with your name alone");
         nm.value = []() { return online_name().empty() ? std::string("NOT SET") : upper(online_name()); };
         rows.push_back(nm);
-        rows.push_back(neoui::choice("WHO MAY JOIN MY MATCH", { "ASK ME EACH TIME", "ANYONE WITH THE CODE", "FRIENDS IN, OTHERS ASK", "ONLY FRIENDS" },
+        rows.push_back(neoui::choice("WHO MAY JOIN MY PRIVATE MATCH", { "ASK ME EACH TIME", "ANYONE WITH THE CODE", "FRIENDS IN, OTHERS ASK", "ONLY FRIENDS" },
                                      []() { return g_cfg.net_door; }, [](int v) { g_cfg.net_door = v; ngl::save_settings(g_cfg); },
                                      "a match is private: only someone you gave the code to can reach it. friends = people you have played with (the list below). during a match the game's Esc menu can remove the other player"));
         Row pp = neoui::page_row("PEOPLE I HAVE PLAYED WITH", []() { online_people_page(); }, "added by themselves after each match. take someone off, or add a friend by the name they tell you");
@@ -2281,6 +2300,118 @@ std::vector<std::pair<std::string, std::string>> online_games()   /* title, key 
     std::sort(list.begin(), list.end());
     return list;
 }
+struct PublicMatch {
+    std::string game, title, name, code, ping;
+};
+struct LobbyResult {
+    bool ok = false;
+    std::vector<PublicMatch> matches;
+};
+LobbyResult read_lobby(const std::string &body)
+{
+    launcher::Json root;
+    if (body.size() > 1024*1024 || !launcher::JsonReader(body).read(root) ||
+        root["matches"].type != launcher::Json::Type::Array) return {};
+    LobbyResult result{true, {}};
+    std::set<std::string> seen;
+    for (const auto &m : root["matches"].items) {
+        const auto &code = m["code"].text;
+        const auto &game = m["game"].text;
+        if (m["watching"].boolean || game.empty() || code.size()!=6 ||
+            code.find_first_not_of(kCodeLetters)!=std::string::npos || !seen.insert(code).second) continue;
+        auto clean = [](std::string s) {
+            for (char &c : s) if ((unsigned char)c < 32) c=' ';
+            return s;
+        };
+        auto title = clean(m["title"].text.empty() ? game : m["title"].text);
+        auto ping = m["ping"].type == launcher::Json::Type::Number ? "~"+m["ping"].text+" ms" : "";
+        result.matches.push_back({game,title,clean(m["name"].text),code,ping});
+    }
+    return result;
+}
+std::future<LobbyResult> lobby_request;
+LobbyResult lobby;
+bool lobby_loaded = false;
+Uint32 lobby_next = 0;
+bool lobby_poll()
+{
+    const bool active = !g_game && online_page_is("PUBLIC LOBBY");
+    if (lobby_request.valid()) {
+        if (lobby_request.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;
+        lobby = lobby_request.get();
+        lobby_loaded = active;
+        lobby_next = active ? SDL_GetTicks()+5000 : 0;
+        return active;
+    }
+    if (!active) { lobby_loaded=false; lobby_next=0; return false; }
+    if (lobby_next && !SDL_TICKS_PASSED(SDL_GetTicks(),lobby_next)) return false;
+    auto service=online_service();
+    if (service.empty()) return false;
+    lobby_request=std::async(std::launch::async,[service]() -> LobbyResult {
+        std::string body;
+        auto url=service+"/v1/lobby?protocol="+std::to_string(port::Netplay::kProtocol);
+        if (launcher::run_program(std::filesystem::path(),{"-sS","--max-time","8","-w","\n%{http_code}",url},&body)!=0 ||
+            body.size()<4 || body.compare(body.size()-4,4,"\n200")!=0) return {};
+        body.resize(body.size()-4);
+        return read_lobby(body);
+    });
+    return true;
+}
+const char public_notice[] = "Your name and game will be listed. Anyone can join without approval. Direct connections may reveal your IP address.";
+void host_choice(const std::string &key)
+{
+    ui.push("HOST MATCH",[key](){
+        std::vector<Row> rows;
+        rows.push_back(neoui::action("PRIVATE MATCH",[key](){online_host(key);},"Unlisted. Share the code with friends."));
+        rows.push_back(neoui::action("PUBLIC MATCH",[key](){online_start_with_service(key,"",true);},public_notice));
+        return rows;
+    });
+}
+void public_page()
+{
+    ui.push("PUBLIC LOBBY",[](){
+        std::vector<Row> rows;
+        if (online_service().empty()) {
+            rows.push_back(neoui::action("MATCH SERVICE NOT CONFIGURED",[](){ui.pop();},"Check online_service.txt beside the launcher. Direct codes are private."));
+            return rows;
+        }
+        rows.push_back(neoui::page_row("HOST PUBLIC MATCH",[](){
+            ui.push("CHOOSE PUBLIC GAME",[](){
+                std::vector<Row> games;
+                games.push_back(neoui::choice("PLAYERS",{"2","3","4"},[](){return std::clamp(g_cfg.net_players,2,4)-2;},
+                    [](int v){g_cfg.net_players=v+2;ngl::save_settings(g_cfg);},"Shared match setting. Limited to the number supported by each game."));
+                for (auto &game : online_games())
+                    games.push_back(neoui::action(game.first,[key=game.second](){online_start_with_service(key,"",true);},public_notice));
+                if (games.size()==1) games.push_back(neoui::header("ADD A GAME IN THE LIBRARY FIRST"));
+                return games;
+            });
+        },public_notice));
+        rows.push_back(neoui::action("REFRESH",[](){lobby_next=0;},"Open matches refresh automatically every five seconds."));
+        if (!lobby_loaded) rows.push_back(neoui::header("CHECKING FOR MATCHES..."));
+        else if (!lobby.ok) rows.push_back(neoui::header("LOBBY UNAVAILABLE - RETRYING"));
+        else if (lobby.matches.empty()) rows.push_back(neoui::header("NO OPEN MATCHES"));
+        else {
+            rows.push_back(neoui::header("OPEN MATCHES"));
+            for (const auto &m : lobby.matches) {
+                Row row=neoui::action(m.title+"  /  "+m.name,[m](){
+                    ui.push("JOIN PUBLIC MATCH",[m](){
+                        std::vector<Row> options;
+                        options.push_back(neoui::info("GAME",m.title));
+                        options.push_back(neoui::info("HOST",m.name));
+                        options.push_back(neoui::action("JOIN",[m](){
+                            if (!g_looking) online_lookup(m.code,m.game);
+                        },"Direct connections may reveal your IP address. A compatible local game is required."));
+                        return options;
+                    });
+                },"Review this match before joining. Ping is an estimate.");
+                row.value=[m](){return m.ping.empty()?std::string("Join"):m.ping+"   Join";};
+                rows.push_back(row);
+            }
+        }
+        return rows;
+    });
+}
+
 void online_paste()
 {
     const std::string clip = clipboard_text();
@@ -2416,10 +2547,10 @@ void online_cps_room(std::vector<std::string> &extra, bool rules)
     SDL_setenv("ARCADERECOMP_NET_KNOWN", online_people_file().c_str(), 1);
     if (!online_name().empty()) extra.insert(extra.end(), { "--net-name", online_name() });
 }
-void online_door_args(std::vector<std::string> &extra)
+void online_door_args(std::vector<std::string> &extra, bool listed)
 {
     static const char *const door[] = { "ask", "open", "known", "only" };
-    extra.insert(extra.end(), { "--net-door", door[std::clamp(g_cfg.net_door, 0, 3)], "--net-known", online_people_file() });
+    extra.insert(extra.end(), { "--net-door", listed ? "open" : door[std::clamp(g_cfg.net_door, 0, 3)], "--net-known", online_people_file() });
     if (!online_name().empty()) extra.insert(extra.end(), { "--net-name", online_name() });
 }
 /* a line of text typed on a page (the name, a friend's name): the page it belongs to, what is typed so far */
@@ -2567,7 +2698,8 @@ void main_menu_page()
     ui.push("MAIN MENU", []() {
         std::vector<Row> rows;
         rows.push_back(neoui::action("BACK TO THE GAMES", []() { ui.pop(); }));
-        rows.push_back(neoui::page_row("ONLINE: HOST OR JOIN A MATCH", []() { pop_to(1); online_page(); }, "play with a friend over the internet"));
+        rows.push_back(neoui::page_row("PUBLIC LOBBY", [](){pop_to(1); public_page();}, "find an open match or host one"));
+        rows.push_back(neoui::page_row("PRIVATE MATCH", []() { pop_to(1); online_page(); }, "play with a friend over the internet"));
         rows.push_back(neoui::page_row("PROFILE", []() { profile_page(); }));
         rows.push_back(neoui::page_row("FRIENDS", []() { online_people_page(); }));
         rows.push_back(neoui::action("TRANSLATE ALL GAMES", []() {
@@ -2681,9 +2813,8 @@ void game_options_page(const std::string &path)
         }
         rows.push_back(neoui::action("PLAY", [path]() { play(path, false); }));
         if (g.sys != Sys::CD) {
-            rows.push_back(neoui::action("ONLINE: HOST A MATCH", [path]() { online_host(path); },
-                                         online_service().empty() ? "makes a code for your friend. they send one back, and the match starts"
-                                                                  : "waits for the other player. the game shows a code to give them"));
+            rows.push_back(neoui::page_row("ONLINE: HOST A MATCH", [path]() { host_choice(path); },
+                                           "Choose a private code or a public listing."));
             rows.push_back(neoui::page_row("ONLINE: JOIN A MATCH", []() { online_join(); }, "the code the host's game shows"));
         }
         if (g.sys == Sys::CPS) {
@@ -3257,6 +3388,8 @@ int current_tab()
     if (ui.pages.size() <= 1) return 0;
     for (size_t i = 1; i < ui.pages.size(); i++) {   /* wherever it was opened from */
         const std::string &t = ui.pages[i].title;
+        if (t == "PUBLIC LOBBY") return 6;
+        if (t == "HOST MATCH") return 0;
         if (t == "FRIENDS") return 4;
         if (t == "PROFILE") return 5;
         if (t == "SETTINGS") return 2;
@@ -3273,6 +3406,7 @@ void open_tab(int t)
     else if (t == 3) main_menu_page();
     else if (t == 4) online_people_page();
     else if (t == 5) profile_page();
+    else if (t == 6) public_page();
 }
 
 // Arcade Games library. Keep keyboard/controller and pointer actions on the same ordered view.
@@ -3333,6 +3467,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         if(icon==0){for(int i=0;i<4;i++)box(24+8*(i%2),cy-7+8*(i/2),6,6,c,1);}
         else if(icon==1)star(dl,p(31,cy),8*s,c);
         else if(icon==2){dl->AddCircle(p(31,cy),7*s,c,24,s);box(30,cy-5,1,6,c);box(30,cy,5,1,c);}
+        else if(icon==8){dl->AddCircle(p(31,cy),7*s,c,24,s);box(24,cy,14,1,c);box(31,cy-7,1,14,c);}
         else if(icon==3){dl->AddCircle(p(26,cy),3*s,c);dl->AddCircle(p(36,cy),3*s,c);box(29,cy,4,1,c);}
         else if(icon==4){for(int i=0;i<3;i++){box(23,cy-6+i*5,16,1,c);box(26+6*(i%2),cy-7+i*5,3,3,c);}}
         else if(icon==6 || icon==7){
@@ -3359,8 +3494,9 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     if(nav(130,"Favorites",1,sidebar_tab==0&&g_filter==F_FAVOURITES))collection(F_FAVOURITES);
     if(nav(170,"Recently played",2,sidebar_tab==0&&g_filter==F_RECENT))collection(F_RECENT);
     box(19,226,L-38,1,line); label(23,249,11,muted,"ONLINE",true);
-    if(nav(273,"Private match",3,sidebar_tab==1))after=[](){open_tab(1);};
-    if(nav(313,"Friends",6,sidebar_tab==4))after=[](){open_tab(4);};
+    if(nav(273,"Public lobby",8,sidebar_tab==6))after=[](){open_tab(6);};
+    if(nav(313,"Private match",3,sidebar_tab==1))after=[](){open_tab(1);};
+    if(nav(353,"Friends",6,sidebar_tab==4))after=[](){open_tab(4);};
     const std::string player=g_cfg.net_name.empty() || g_cfg.net_tag.size()!=4 ? g_cfg.net_name : online_name();
     const std::string identity=fit_end(fb,14*s,player.empty()?"Profile":player,(L-69)*s);
     if(nav(h-52,identity.c_str(),7,sidebar_tab==5))after=[](){open_tab(5);};
@@ -3516,7 +3652,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             }
             float bx=tx+112;
             if(!bad&&!need&&g.sys!=Sys::CD){
-                if(btn(bx,by,104,34,"Host match"))after=[key](){online_host(key);};
+                if(btn(bx,by,104,34,"Host match"))after=[key](){host_choice(key);};
                 bx+=112;
             }
             if(btn(bx,by,36,34,""))after=[g](){
