@@ -1646,6 +1646,20 @@ void settings_page()
         if (!g_cfg.shader_dir.empty())
             rows.push_back(neoui::action("CLEAR MY PRESETS FOLDER", []() { g_cfg.shader_dir.clear(); save_settings(); }));
         return rows;
+    }, [](int key,int sel){
+        if(key!=neoui::K_PGUP && key!=neoui::K_PGDN)return false;
+        auto &page=ui.pages.back();
+        const auto rows=page.build();
+        std::vector<int> starts;
+        int current=0;
+        for(int i=0;i<(int)rows.size();++i)if(rows[i].kind==neoui::ROW_HEADER){
+            if(i<sel)current=(int)starts.size();
+            starts.push_back(i+1);
+        }
+        int n=(int)starts.size();
+        if(n)page.sel=starts[(current+n+(key==neoui::K_PGUP?-1:1))%n];
+        page.top=0;
+        return true;
     });
 }
 
@@ -2721,24 +2735,45 @@ void main_menu_page()
 {
     ui.push("MAIN MENU", []() {
         std::vector<Row> rows;
-        rows.push_back(neoui::action("BACK TO THE GAMES", []() { ui.pop(); }));
-        rows.push_back(neoui::page_row("PUBLIC LOBBY", [](){pop_to(1); public_page();}, "find an open match or host one"));
-        rows.push_back(neoui::page_row("PRIVATE MATCH", []() { pop_to(1); online_page(); }, "play with a friend over the internet"));
-        rows.push_back(neoui::page_row("PROFILE", []() { profile_page(); }));
-        rows.push_back(neoui::page_row("FRIENDS", []() { online_people_page(); }));
+        rows.push_back(neoui::action("RESCAN FOLDERS", []() { ui.say("LOOKING FOR GAMES..."); rescan_behind([]() { ui.say("DONE: ALL FOLDERS LOOKED THROUGH"); }); }));
+        rows.push_back(neoui::action("OPEN THE GAMES FOLDER", []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); }, "game files pasted there show up in the library by themselves"));
         rows.push_back(neoui::action("TRANSLATE ALL GAMES", []() {
             std::vector<std::string> paths;
             { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (!g.dup && (g.status == Status::Untranslated || g.status == Status::Unknown || g.status == Status::Failed || g.status == Status::Outdated)) paths.push_back(g.key()); }
             for (auto &p : paths) enqueue(p);
             ui.say(std::to_string(paths.size()) + " GAMES QUEUED");
         }, "every game without a current native library, one at a time"));
-        rows.push_back(neoui::page_row("SETTINGS", []() { settings_page(); }));
         rows.push_back(neoui::page_row("UPDATES", []() { updates_page(); }));
-        rows.push_back(neoui::action("RESCAN FOLDERS", []() { ui.say("LOOKING FOR GAMES..."); rescan_behind([]() { ui.say("DONE: ALL FOLDERS LOOKED THROUGH"); }); }));
-        rows.push_back(neoui::action("OPEN THE GAMES FOLDER", []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); }, "game files pasted there show up in the library by themselves"));
-        rows.push_back(neoui::action("QUIT LAUNCHER", []() { g_quit = true; }, "running translations continue in the background"));
+        rows.push_back(neoui::action("BACK TO THE GAMES", []() { ui.pop(); }));
+        rows.push_back(neoui::page_row("PUBLIC LOBBY", [](){pop_to(1); public_page();}, "find an open match or host one"));
+        rows.push_back(neoui::page_row("PRIVATE MATCH", []() { pop_to(1); online_page(); }, "play with a friend over the internet"));
+        rows.push_back(neoui::page_row("PROFILE", []() { profile_page(); }));
+        rows.push_back(neoui::page_row("FRIENDS", []() { online_people_page(); }));
+        rows.push_back(neoui::page_row("SETTINGS", []() { settings_page(); }));
+        rows.push_back(neoui::action("QUIT LAUNCHER", []() {
+            ui.push("QUIT LAUNCHER?",[](){
+                return std::vector<Row>{neoui::action("Cancel",[](){ui.pop();}),
+                    neoui::action("Quit launcher",[](){g_quit=true;},"Running translations continue in the background.")};
+            },[](int key,int){
+                if(key!=neoui::K_LEFT && key!=neoui::K_RIGHT)return false;
+                ui.pages.back().sel=key==neoui::K_RIGHT?1:0;
+                return true;
+            });
+        }));
         return rows;
-    }, [](int key, int) { if (key == neoui::K_START) { ui.pop(); return true; } return false; });
+    }, [](int key,int sel){
+        if(key==neoui::K_START){ui.pop();return true;}
+        if(sel<0 || sel>10)return false;
+        const int up[]={0,1,0,1,2,2,3,4,5,6,9};
+        const int down[]={2,3,4,6,7,8,9,10,10,10,10};
+        int &cursor=ui.pages.back().sel;
+        if(key==neoui::K_UP)cursor=up[sel];
+        else if(key==neoui::K_DOWN)cursor=down[sel];
+        else if(key==neoui::K_LEFT)cursor=std::max(0,sel-1);
+        else if(key==neoui::K_RIGHT)cursor=std::min(10,sel+1);
+        else return false;
+        return true;
+    });
 }
 
 /* the game's soft DIPs (read from its ROM) and region */
@@ -3669,6 +3704,16 @@ static void shell_icon(ImDrawList *dl, ImVec2 center, float s, int id, ImU32 col
         dl->AddEllipse(center,ImVec2(3.6f*s,8*s),color,0.f,32,weight); break;
     case 9: ring(-1.5f,-1.5f,6); stroke(3,3,8,8); break;
     case 10: stroke(-4,-4,4,4); stroke(-4,4,4,-4); break;
+    case 11: // Folder
+        stroke(-8,-6,-2,-6);stroke(-2,-6,1,-3);stroke(1,-3,8,-3);
+        stroke(8,-3,8,6);stroke(8,6,-8,6);stroke(-8,6,-8,-6);break;
+    case 12: // Prepare
+        stroke(-6,-7,2,0);stroke(2,0,-6,7);stroke(1,-7,9,0);stroke(9,0,1,7);break;
+    case 13: // Updates
+        stroke(0,-8,0,3);stroke(-5,-2,0,3);stroke(5,-2,0,3);stroke(-7,7,7,7);break;
+    case 14:
+        dl->PathArcTo(at(0,1),7*s,-.85f,3.992f,28);dl->PathStroke(color,weight,0);
+        stroke(0,-9,0,0);break;
     }
 }
 
@@ -3760,6 +3805,195 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     if(nav(h-136,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
     if(nav(h-96,"More",5,sidebar_tab==3))after=[](){open_tab(3);};
     if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-77),3*s,ruby);
+    if(!home && !ui.capturing() && online_page_is("QUIT LAUNCHER?")){
+        auto &page=ui.pages.back();
+        const auto rows=page.build();
+        page.sel=std::clamp(page.sel,0,1);
+        float x=X+(W-460)/2,y=(h-176)/2;
+        box(x,y,460,176,rail,8);
+        label(x+24,y+22,22,ink,"Quit launcher?",true);
+        label(x+24,y+63,14,muted,rows[1].desc);
+        for(int i=0;i<2;++i){
+            float bx=x+196+i*124;
+            if(btn(bx,y+113,114,36,rows[i].label,i==1))after=rows[i].activate;
+            if(page.sel==i)box(bx+4,y+151,106,2,ruby);
+        }
+        if(io.MouseClicked[1])after=rows[0].activate;
+        return;
+    }
+    if(!home && !ui.capturing() && !ui.pages.empty() &&
+       (ui.pages.back().title=="SETTINGS" || ui.pages.back().title=="MAIN MENU")){
+        auto &page=ui.pages.back();
+        const auto rows=page.build();
+        const int count=(int)rows.size();
+        const bool more=page.title=="MAIN MENU";
+        if(page.sel<0 || page.sel>=count || !rows[page.sel].enabled){
+            page.sel=0;
+            while(page.sel<count && !rows[page.sel].enabled)++page.sel;
+        }
+        if(page.sel>=count)return;
+        label(X,18,26,ink,more?"More":"Settings",true);
+        if(btn(R-70,17,70,32,"Back") || io.MouseClicked[1])after=[](){ui.pop();};
+        auto heading=[&](float y,const std::string &name){
+            box(X,y+4,3,16,ruby);
+            label(X+12,y,18,ink,name,true);
+        };
+        if(more){
+            // Row order follows the visible grid: tools, shortcuts, exit.
+            page.visible=count;
+            heading(69,"Library & maintenance");
+            const char *names[]={"Rescan folders","Open games folder","Prepare games","Updates",
+                "Back to games","Public lobby","Private match","Player profile","Friends","Settings","Quit launcher"};
+            const char *details[]={"Look for new games in all folders","Browse local game files",
+                "Queue games that need translation","Check for launcher updates"};
+            const int icons[]={9,11,12,13,0,8,3,7,6,4,14};
+            float cardH=std::clamp((h-400)/2,84.f,115.f);
+            float links=104+2*cardH+42;
+            heading(links,"Quick access");
+            for(int i=0;i<count;++i){
+                bool tool=i<4,quit=i==10;
+                float bw=quit?177.f:tool?(W-12)/2:(W-24)/3;
+                float bh=quit?39.f:tool?cardH:55.f;
+                float x=quit?R-bw:tool?X+(i%2)*(bw+12):X+((i-4)%3)*(bw+12);
+                float y=quit?h-58:tool?104+(i/2)*(bh+12):links+35+((i-4)/3)*67;
+                bool hot=hit(x,y,bw,bh),focus=page.sel==i;
+                box(x,y,bw,bh,hot||focus?active:rail,7);
+                if(focus)dl->AddRect(p(x,y),p(x+bw,y+bh),ACCENT,7*s,1.6f*s);
+                float cy=y+bh/2;
+                if(tool)box(x+14,cy-21,42,42,shade,7);
+                shell_icon(dl,p(x+(tool?35:23),cy),s*(tool?1.2f:1.f),icons[i],quit?ACCENT:muted);
+                float tx=x+(tool?70:44);
+                label(tx,cy-(tool?23:10),tool?18:16,ink,names[i],true);
+                if(tool){
+                    std::string detail=i==3&&!update_version.empty()?"Available: "+update_version:details[i];
+                    label(tx,cy+4,14,muted,fit_end(fr,14*s,detail,(bw-82)*s));
+                }
+                if(hot && io.MouseClicked[0]){page.sel=i;after=rows[i].activate;}
+            }
+            box(X,h-76,W,1,line);
+            label(X,h-48,14,muted,fit_end(fr,14*s,nice(upper(status_line())),(W-200)*s));
+            return;
+        }
+
+        // Compute sections from the live settings rows: folders and presets may appear or disappear.
+        std::vector<int> sections;
+        int tab=0;
+        for(int i=0;i<count;++i)if(rows[i].kind==neoui::ROW_HEADER){
+            if(i<page.sel)tab=(int)sections.size();
+            sections.push_back(i);
+        }
+        const char *titles[]={"Appearance","Audio & input","Folders","Gameplay","Video","Window"};
+        float tabW=W/sections.size();
+        for(int j=0;j<(int)sections.size();++j){
+            float x=X+j*tabW;
+            bool hot=hit(x,65,tabW,42);
+            if(hot||j==tab)box(x,65,tabW,42,j==tab?rail:shade,4);
+            std::string name=j<6?titles[j]:nice(rows[sections[j]].label);
+            label(x+(tabW-text_w(fb,15*s,name)/s)/2,76,15,hot||j==tab?ink:muted,name,true);
+            box(x,105,tabW,j==tab?3:1,j==tab?ruby:line);
+            if(hot&&io.MouseClicked[0]){tab=j;page.sel=sections[j]+1;page.top=0;}
+        }
+        sections.push_back(count);
+        const int first=sections[tab]+1,end=sections[tab+1];
+        const float top=128,room=h-top-105;
+        float stride=std::clamp(room/7,49.f,66.f);
+        int visible=page.visible=std::max(1,int((room+.1f)/stride));
+        int &start=page.top;
+        start=std::clamp(start,page.sel-visible+1,page.sel);
+        start=std::clamp(start,first,std::max(first,end-visible));
+        if(io.MouseWheel && hit(X,top,W,room) && end-first>visible){
+            start=std::clamp(start+(io.MouseWheel<0?1:-1),first,end-visible);
+            page.sel=std::clamp(page.sel,start,start+visible-1);
+        }
+        for(int i=start;i<std::min(end,start+visible);++i){
+            const auto &row=rows[i];
+            float y=top+(i-start)*stride,bh=stride-5,cy=y+bh/2;
+            bool hot=hit(X,y,W,bh)&&row.enabled,selected=page.sel==i;
+            box(X,y,W,bh,selected?active:hot?line:rail,5);
+            if(selected)box(X,y+8,3,bh-16,ruby,1);
+            auto set=[&](int d){
+                page.sel=i;
+                if(row.change)after=[fn=row.change,d](){fn(d);};
+                else after=row.activate;
+            };
+            std::string value=row.value?nice(row.value()):"";
+            std::string title=nice(row.label);
+            if(row.label=="COLOURS")title="Theme";
+            if(row.label=="GAME PICTURES")title="Default game artwork";
+            if(row.label=="FIND GAMES BY ITSELF")title="Find games automatically";
+            if(row.label=="LOOK")title="Neo Geo display filter";
+            if(row.label=="SHAPE")title="Aspect ratio";
+            if(row.label=="SIZE")title="Image scaling";
+            if(row.label=="SOUND VOLUME")title="Game volume";
+            bool toggle=row.change && (value=="On"||value=="Off");
+            float right=R-16;
+            if(toggle){
+                bool on=value=="On";
+                box(right-42,cy-11,42,22,on?ACCENT:shade,11);
+                dl->AddCircleFilled(p(right-(on?11:31),cy),8*s,on?IM_COL32_WHITE:muted,24);
+                label(right-75,cy-9,14,ink,value,true);
+                right-=85;
+                if(hot&&io.MouseClicked[0])set(1);
+            }else if(row.change && (row.label=="COLOURS"||row.label=="TEXT SIZE")){
+                const bool theme=row.label=="COLOURS";
+                const char *options[]={"Small","Medium","Large","Dark","Light"};
+                int num=theme?2:3,cur=theme?g_cfg.theme:g_cfg.text_size;
+                right-=num*80;
+                box(right,cy-16,num*80,32,shade,5);
+                for(int j=0;j<num;++j){
+                    float x=right+80*j;
+                    bool hover=hit(x,cy-16,80,32);
+                    if(cur==j||hover)box(x+2,cy-14,76,28,cur==j?ruby:line,4);
+                    std::string opt=options[j+(theme?3:0)];
+                    label(x+40-text_w(fb,14*s,opt)/(2*s),cy-9,14,cur==j?IM_COL32(0,0,0,255):ink,opt,true);
+                    if(hover&&io.MouseClicked[0])set(j-cur);
+                }
+            }else if(row.change){
+                right-=258;
+                box(right,cy-16,258,32,shade,5);
+                for(int dir:{-1,1}){
+                    float x=right+(dir<0?0:226);
+                    bool hover=hit(x,cy-16,32,32);
+                    if(hover)box(x,cy-16,32,32,line,4);
+                    label(x+10,cy-11,17,ink,dir<0?"<":">",true);
+                    if(hover&&io.MouseClicked[0])set(dir);
+                }
+                if(row.label=="SOUND VOLUME"){
+                    box(right+43,cy-2,105,4,line,2);
+                    if(g_cfg.volume)box(right+43,cy-2,1.05f*g_cfg.volume,4,ruby,2);
+                    dl->AddCircleFilled(p(right+43+1.05f*g_cfg.volume,cy),5*s,ink,20);
+                    label(right+164,cy-9,14,ink,value,true);
+                    if(hit(right+36,cy-15,119,30)&&io.MouseClicked[0]){
+                        int target=std::clamp(int(std::round(((io.MousePos.x-pos.x)/s-right-43)/5.25f)),0,20);
+                        set(target-g_cfg.volume/5);
+                    }
+                }else{
+                    value=fit_end(fb,14*s,value,190*s);
+                    label(right+129-text_w(fb,14*s,value)/(2*s),cy-9,14,ink,value,true);
+                    if(hit(right+32,cy-16,194,32)&&io.MouseClicked[0])set(1);
+                }
+            }else{
+                if(row.activate){label(right-12,cy-12,18,muted,">",true);right-=28;}
+                value=fit_end(fr,14*s,value,W*.45f*s);
+                right-=text_w(fr,14*s,value)/s;
+                label(right,cy-9,14,muted,value);
+                if(hot&&io.MouseClicked[0])set(1);
+            }
+            label(X+16,cy-10,16,row.value_col==neoui::COL_RED?ACCENT:ink,
+                  fit_end(selected?fb:fr,16*s,title,(right-X-31)*s),selected);
+        }
+        if(end-first>visible)box(R+7,top+room*(start-first)/(end-first),3,room*visible/(end-first),muted,1);
+        box(X,h-93,W,1,line);
+        std::string help=nice(rows[page.sel].desc);
+        if(rows[page.sel].label=="COLOURS")help="Choose a dark or light theme for the launcher.";
+        if(rows[page.sel].label=="GAME PICTURES")help="Official covers download once per game. Custom artwork in Game options takes priority.";
+        if(help.empty())help="Changes are saved automatically.";
+        dl->PushClipRect(p(X,h-86),p(R,h-32),true);
+        dl->AddText(fr,14*s,p(X,h-83),muted,help.c_str(),nullptr,W*s);
+        dl->PopClipRect();
+        label(X,h-26,13,muted,"PgUp / PgDn or LB / RB: category      Left / Right: adjust      Enter: select      Esc: back");
+        return;
+    }
     // Artwork is full-bleed only in the wide view. The grid always fits the entire cover.
     auto gameBanner=[&](const Game &g,float x,float y,float bw,float bh){
         const Pic *pic=picture_for(g,true);
@@ -4364,7 +4598,7 @@ std::function<void()> draw_ui(Uint32 *redraw_in_ms)
     const bool home = ui.pages.size()==1 && ui.pages.front().title=="GAMES" && !ui.capturing();
     const ImVec2 pos=vp->Pos, size=vp->Size;
     draw_shell(home,dl,pos,size,s,redraw_in_ms,after);
-    if (home || online_page_is("PROFILE") || online_page_is("PROFILE PREVIEW") ||
+    if (home || online_page_is("SETTINGS") || online_page_is("MAIN MENU") || online_page_is("PROFILE") || online_page_is("PROFILE PREVIEW") ||
         online_page_is("EDIT PROFILE") || online_page_is("GAME ARTWORK") || online_page_is("FRIENDS") ||
         online_page_is("ONLINE") || online_page_is("PUBLIC LOBBY") || online_page_is("CHOOSE PUBLIC GAME") ||
         online_page_is("MY NAME ONLINE") || online_page_is("ADD A FRIEND") || online_page_is("JOIN PUBLIC MATCH") ||
