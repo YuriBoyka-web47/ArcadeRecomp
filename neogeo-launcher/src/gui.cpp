@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <ctime>
 #include <chrono>
+#include <cmath>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -3409,6 +3410,59 @@ void open_tab(int t)
     else if (t == 6) public_page();
 }
 
+// Shared 20-unit line icons. Use the same geometry at every DPI and in both themes.
+static void shell_icon(ImDrawList *dl, ImVec2 center, float s, int id, ImU32 color)
+{
+    const float weight=std::max(1.35f,1.6f*s);
+    auto at=[&](float x,float y){return ImVec2(center.x+x*s,center.y+y*s);};
+    auto stroke=[&](float a,float b,float x,float y){dl->AddLine(at(a,b),at(x,y),color,weight);};
+    auto ring=[&](float x,float y,float radius){dl->AddCircle(at(x,y),radius*s,color,32,weight);};
+    auto shoulders=[&](float x,float width){
+        dl->AddBezierCubic(at(x-width,7),at(x-width,-.6f),at(x+width,-.6f),at(x+width,7),color,weight);
+    };
+    switch(id){
+    case 0: // Library
+        for(int i=0;i<4;++i){
+            float x=(i%2)*9-7.5f,y=(i/2)*9-7.5f;
+            dl->AddRect(at(x,y),at(x+6,y+6),color,1.5f*s,weight);
+        }
+        break;
+    case 1: // Favorites
+        for(int i=0;i<10;++i){
+            float a=(i-2.5f)*.62831853f,r=i%2?4.6f:9.f;
+            dl->PathLineTo(at(std::cos(a)*r,std::sin(a)*r));
+        }
+        dl->PathStroke(color,weight,ImDrawFlags_Closed);
+        break;
+    case 2: // History
+        ring(0,0,8); stroke(0,-5,0,0); stroke(0,0,4,2); break;
+    case 3: // Private
+        dl->AddRect(at(-6.5f,-1),at(6.5f,8),color,2*s,weight);
+        dl->AddBezierCubic(at(-4,-1),at(-4,-10),at(4,-10),at(4,-1),color,weight);
+        stroke(0,2,0,5); break;
+    case 4: // Settings
+        for(int i=-1;i<=1;++i){
+            float x=i==0?3:-3,y=i*6;
+            stroke(-8,y,x-2,y); ring(x,y,2); stroke(x+2,y,8,y);
+        }
+        break;
+    case 5:
+        for(int i=-1;i<=1;++i)dl->AddCircleFilled(at(i*6,0),1.7f*s,color,16);
+        break;
+    case 6: // Friends
+        ring(-3,-4,3.2f); shoulders(-3,5.5f);
+        dl->AddBezierCubic(at(3,-7),at(8,-7),at(8,-1),at(3,-1),color,weight);
+        dl->AddBezierCubic(at(4,1),at(7,1),at(8,3),at(8,6),color,weight);
+        break;
+    case 7: ring(0,-4,3.5f); shoulders(0,7); break;
+    case 8: // Public
+        ring(0,0,8); stroke(-8,0,8,0);
+        dl->AddEllipse(center,ImVec2(3.6f*s,8*s),color,0.f,32,weight); break;
+    case 9: ring(-1.5f,-1.5f,6); stroke(3,3,8,8); break;
+    case 10: stroke(-4,-4,4,4); stroke(-4,4,4,-4); break;
+    }
+}
+
 // Arcade Games library. Keep keyboard/controller and pointer actions on the same ordered view.
 void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uint32 *redraw_in_ms, std::function<void()> &after)
 {
@@ -3418,7 +3472,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     s=std::min({s,size.x/920.f,size.y/590.f});
     const float w=size.x/s,h=size.y/s,L=182,X=L+20,R=w-20,W=R-X;
     ImU32 bg=IM_COL32(14,23,19,255),rail=IM_COL32(21,34,28,255),line=IM_COL32(55,74,65,255),
-        ink=IM_COL32(226,235,230,255),muted=IM_COL32(164,183,173,255),ruby=IM_COL32(243,51,64,255),
+        ink=IM_COL32(226,235,230,255),muted=IM_COL32(180,198,188,255),ruby=IM_COL32(243,51,64,255),
         active=IM_COL32(42,61,52,255),shade=IM_COL32(8,16,12,255);
     if(light_theme()){
         bg=IM_COL32(218,228,222,255);rail=IM_COL32(201,216,207,255);
@@ -3445,7 +3499,9 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         bool hot=hit(x,y,width,height);
         box(x,y,width,height,primary?(hot?IM_COL32(255,88,95,255):ruby):(hot?active:rail),4);
         if(!primary)dl->AddRect(p(x,y),p(x+width,y+height),line,4*s);
-        label(x+(width-text_w(fb,13*s,name)/s)/2,y+(height-text_h(fb,13*s)/s)/2,13,primary?IM_COL32(0,0,0,255):ink,name,true);
+        float fs=14.f;
+        while(fs>11.f && text_w(fb,fs*s,name)>(width-10)*s)fs-=.5f;
+        label(x+(width-text_w(fb,fs*s,name)/s)/2,y+(height-text_h(fb,fs*s)/s)/2,fs,primary?IM_COL32(0,0,0,255):ink,name,true);
         return hot && io.MouseClicked[0];
     };
     auto filter=[](int f){g_filter=f; library_reset();};
@@ -3464,21 +3520,8 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         if(on)box(8,y,3,38,ruby);
         ImU32 c=on?ink:muted;
         float cy=y+19;
-        if(icon==0){for(int i=0;i<4;i++)box(24+8*(i%2),cy-7+8*(i/2),6,6,c,1);}
-        else if(icon==1)star(dl,p(31,cy),8*s,c);
-        else if(icon==2){dl->AddCircle(p(31,cy),7*s,c,24,s);box(30,cy-5,1,6,c);box(30,cy,5,1,c);}
-        else if(icon==8){dl->AddCircle(p(31,cy),7*s,c,24,s);box(24,cy,14,1,c);box(31,cy-7,1,14,c);}
-        else if(icon==3){dl->AddCircle(p(26,cy),3*s,c);dl->AddCircle(p(36,cy),3*s,c);box(29,cy,4,1,c);}
-        else if(icon==4){for(int i=0;i<3;i++){box(23,cy-6+i*5,16,1,c);box(26+6*(i%2),cy-7+i*5,3,3,c);}}
-        else if(icon==6 || icon==7){
-            for(int j=0;j<(icon==6?2:1);++j){
-                float cx=icon==6?26+10*j:31;
-                dl->AddCircle(p(cx,cy-4),3*s,c,16,s);
-                dl->AddRect(p(cx-4,cy+1),p(cx+4,cy+7),c,2*s);
-            }
-        }
-        else for(int i=0;i<3;i++)dl->AddCircleFilled(p(25+6*i,cy),1.6f*s,c);
-        label(53,y+11,14,ink,name,on);
+        shell_icon(dl,p(31,cy),s,icon,c);
+        label(51,cy-text_h(on?fb:fr,15*s)/(2*s),15,ink,name,on);
         return hot&&io.MouseClicked[0];
     };
     const int sidebar_tab=current_tab();
@@ -3493,12 +3536,12 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     if(nav(90,"Library",0,sidebar_tab==0&&g_filter!=F_FAVOURITES&&g_filter!=F_RECENT))collection(F_ALL);
     if(nav(130,"Favorites",1,sidebar_tab==0&&g_filter==F_FAVOURITES))collection(F_FAVOURITES);
     if(nav(170,"Recently played",2,sidebar_tab==0&&g_filter==F_RECENT))collection(F_RECENT);
-    box(19,226,L-38,1,line); label(23,249,11,muted,"ONLINE",true);
+    box(19,226,L-38,1,line); label(23,248,12,muted,"ONLINE",true);
     if(nav(273,"Public lobby",8,sidebar_tab==6))after=[](){open_tab(6);};
     if(nav(313,"Private match",3,sidebar_tab==1))after=[](){open_tab(1);};
     if(nav(353,"Friends",6,sidebar_tab==4))after=[](){open_tab(4);};
     const std::string player=g_cfg.net_name.empty() || g_cfg.net_tag.size()!=4 ? g_cfg.net_name : online_name();
-    const std::string identity=fit_end(fb,14*s,player.empty()?"Profile":player,(L-69)*s);
+    const std::string identity=fit_end(fb,15*s,player.empty()?"Profile":player,(L-69)*s);
     if(nav(h-52,identity.c_str(),7,sidebar_tab==5))after=[](){open_tab(5);};
     box(19,h-145,L-38,1,line);
     if(nav(h-136,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
@@ -3509,7 +3552,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         const auto actions=profile.build();
         profile.visible=(int)actions.size();
         profile.sel=std::clamp(profile.sel,0,profile.visible-1);
-        label(X,20,25,ink,"PROFILE",true);
+        label(X,22,26,ink,"Profile",true);
         box(X,63,W,103,shade,5);
         dl->AddCircleFilled(p(X+W*.72f,112),38*s,ruby,48);
         // Layered mountain silhouettes, scaled to the available banner width.
@@ -3553,12 +3596,12 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         for(int i=0;i<4;++i){
             float cx=X+W*(i+.5f)/4;
             if(i)box(X+W*i/4,235,1,47,line);
-            label(cx-text_w(fb,20*s,stats[i])/(2*s),230,20,ink,stats[i],true);
-            label(cx-text_w(fr,13*s,captions[i])/(2*s),259,13,muted,captions[i]);
+            label(cx-text_w(fb,23*s,stats[i])/(2*s),228,23,ink,stats[i],true);
+            label(cx-text_w(fr,14*s,captions[i])/(2*s),259,14,muted,captions[i]);
         }
         box(X,293,W,1,line);
         box(X,316,3,16,ruby);
-        label(X+12,315,15,ink,"MOST PLAYED",true);
+        label(X+12,312,18,ink,"Most played",true);
         std::stable_sort(played.begin(),played.end(),[](const Game &a,const Game &b){
             return a.play_seconds>b.play_seconds;
         });
@@ -3568,10 +3611,10 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             float ry=348+i*72;
             box(X,ry,W,1,line);
             draw_pic(dl,g,p(X,ry+6),p(X+48,ry+66),3*s,0,true,true);
-            label(X+62,ry+14,16,ink,fit_end(fb,16*s,g.title,(W-240)*s),true);
-            label(X+62,ry+38,13,muted,library_system(g));
+            label(X+62,ry+14,17,ink,fit_end(fb,17*s,g.title,(W-240)*s),true);
+            label(X+62,ry+38,14,muted,library_system(g));
             auto duration=play_time_text(g.play_seconds);
-            label(R-text_w(fr,13*s,duration)/s,ry+26,13,muted,duration);
+            label(R-text_w(fr,14*s,duration)/s,ry+26,14,muted,duration);
         }
         if(g_pic_more&&redraw_in_ms)*redraw_in_ms=std::min(*redraw_in_ms,(Uint32)30);
         return;
@@ -3584,18 +3627,18 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         return;
     }
     auto &pg=ui.pages.front();
-    label(X,23,24,ink,g_filter==F_RECENT?"Recently played":g_filter==F_FAVOURITES?"Favorites":"Library",true);
+    label(X,22,26,ink,g_filter==F_RECENT?"Recently played":g_filter==F_FAVOURITES?"Favorites":"Library",true);
     const bool savedView=g_filter==F_FAVOURITES, historyView=g_filter==F_RECENT;
     const bool imports=!savedView&&!historyView;
     float qw=std::min(256.f,W-460),q=R-qw-(imports?234.f:0.f);
     bool inside=hit(q,19,qw,34);
     if(io.MouseClicked[0]){lib_focus=inside;if(inside)SDL_StartTextInput();}
     box(q,19,qw,34,shade,4);dl->AddRect(p(q,19),p(q+qw,53),lib_focus?ruby:line,4*s);
-    dl->AddCircle(p(q+15,34),5*s,muted,20,s);dl->AddLine(p(q+19,38),p(q+24,43),muted,1.5f*s);
-    label(q+31,28,13,lib_query.empty()?muted:ink,fit_end(fr,13*s,lib_query.empty()?(savedView?"Search favorites":historyView?"Search history":"Search games"):lib_query,(qw-56)*s));
+    shell_icon(dl,p(q+16,36),s,9,muted);
+    label(q+32,27,15,lib_query.empty()?muted:ink,fit_end(fr,15*s,lib_query.empty()?(savedView?"Search favorites":historyView?"Search history":"Search games"):lib_query,(qw-56)*s));
     if(lib_focus)box(q+28,27,1,18,ruby);
     if(!lib_query.empty()){
-        label(q+qw-18,28,13,ink,"x",true);
+        shell_icon(dl,p(q+qw-13,36),s,10,ink);
         if(hit(q+qw-24,19,24,34)&&io.MouseClicked[0]){lib_query.clear();library_reset();}
     }
     if(imports&&btn(R-224,19,106,34,"Add folder"))after=[](){add_games_dialog();};
@@ -3642,7 +3685,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             }
             if(!historyView&&!g.year.empty())meta+="   /   "+g.year;
             if(!historyView&&!g.maker.empty())meta+="   /   "+g.maker;
-            label(tx,top+hero-77,13,muted,fit_end(fr,13*s,meta,tw*s));
+            label(tx,top+hero-77,14,muted,fit_end(fr,14*s,meta,tw*s));
             float by=top+hero-52;
             bool bad=g.status==Status::Bad,need=!g.need.empty();
             if(btn(tx,by,104,34,need?"Locate file":bad?"Replace":g.status==Status::Native?(historyView?"Play again":"Play"):"Prepare & play",true)){
@@ -3660,7 +3703,8 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 std::lock_guard<std::mutex> lock(g_mx);
                 for(auto &x:g_games)if(x.key()==g.key())x.favourite=cfg.favourite;
             };
-            star(dl,p(bx+18,by+17),8*s,g.favourite?ruby:muted);
+            if(g.favourite)star(dl,p(bx+18,by+17),9*s,ruby);
+            else shell_icon(dl,p(bx+18,by+17),s,1,ink);
             if(btn(bx+44,by,74,34,"Options"))after=[key](){game_options_page(key);};
         }else{
             const bool fav=g_filter==F_FAVOURITES, recent=g_filter==F_RECENT;
@@ -3720,17 +3764,17 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             const auto &g=gs[i];
             if(!headings[i].empty()){
                 box(X,y-23,3,14,ruby);
-                label(X+10,y-24,13,ink,headings[i],true);
+                label(X+10,y-24,14,ink,headings[i],true);
             }
             const bool hovered=hit(X,startY,W,room)&&hit(X,y,W,rowH-1);
             if(pg.sel==i||hovered)box(X,y,W,rowH-1,active,3);
             if(pg.sel==i)box(X,y+8,3,rowH-16,ruby);
             draw_pic(dl,g,p(X+10,y+6),p(X+66,y+67),3*s,0,true,true);
-            label(X+80,y+12,16,ink,fit_end(fb,16*s,g.title,(W-206)*s),true);
+            label(X+80,y+12,17,ink,fit_end(fb,17*s,g.title,(W-206)*s),true);
             const auto stamp=last_played_text(g.last_played);
             std::string detail=library_system(g);
             detail+="   /   "+(stamp.size()>11?stamp.substr(11):stamp)+"   /   "+play_time_text(g.play_seconds)+" total";
-            label(X+80,y+38,13,muted,fit_end(fr,13*s,detail,(W-206)*s));
+            label(X+80,y+38,14,muted,fit_end(fr,14*s,detail,(W-206)*s));
             box(X,y+rowH-1,W,1,line);
             const bool replay=btn(R-106,y+20,99,32,"Play again");
             if(hovered&&(io.MouseClicked[0]||io.MouseClicked[1])){
@@ -3751,15 +3795,15 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     float ty=top+hero+9, tabx=X;
     box(X,ty+34,W,1,line);
     auto tab=[&](int id,const std::string &t){
-        float len=text_w(fb,13*s,t)/s+10;
+        float len=text_w(fb,14*s,t)/s+10;
         bool hot=hit(tabx,ty,len,34);
-        label(tabx+4,ty+8,13,id==g_filter||hot?ink:muted,t,id==g_filter);
+        label(tabx+4,ty+7,14,id==g_filter||hot?ink:muted,t,id==g_filter);
         if(id==g_filter)box(tabx,ty+32,len,3,ruby);
         if(hot&&io.MouseClicked[0])after=[filter,id](){filter(id);};
         tabx+=len+14;
     };
     if(savedView||historyView){
-        label(X+3,ty+8,13,muted,std::to_string(n)+(n==1?" game":" games"));
+        label(X+3,ty+8,14,muted,std::to_string(n)+(n==1?" game":" games"));
     }else{
         tab(F_ALL,"All games");tab(F_NEOGEO,"Neo Geo");tab(F_CPS1,"CPS1");tab(F_CPS2,"CPS2");
         if(missing||g_filter==F_MISSING)tab(F_MISSING,"Missing ("+std::to_string(missing)+")");
@@ -3801,10 +3845,10 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         if(g.favourite)star(dl,p(x+pw-13,cy+13),8*s,ruby);
         float lx=lib_list?x+55:x+3,ly=lib_list?cy+7:cy+ph+6;
         float width=(lib_list?cw-68:cw-6)*s;
-        label(lx,ly,14,ink,fit_end(fb,14*s,g.title,width),true);
+        label(lx,ly,15,ink,fit_end(fb,15*s,g.title,width),true);
         std::string sub=library_system(g);
         if(lib_list||g.status!=Status::Native||!g.need.empty())sub+="  /  "+status_words(g);
-        label(lx,ly+19,12,muted,fit_end(fr,12*s,sub,width));
+        label(lx,ly+20,13,muted,fit_end(fr,13*s,sub,width));
         if(hot&&(io.MouseClicked[0]||io.MouseClicked[1])){
             pg.sel=i;
             auto key=g.key();
@@ -3821,9 +3865,9 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         float thumb=std::max(24.f,area*area/(area+extent));
         box(R+8,y+(area-thumb)*g_home_scroll/extent,3,thumb,muted,1);
     }
-    label(X,h-21,12,muted,fit_end(fr,12*s,nice(upper(status_line())),(W-90)*s));
+    label(X,h-21,13,muted,fit_end(fr,13*s,nice(upper(status_line())),(W-90)*s));
     if(!savedView&&!historyView&&(!lib_query.empty()||g_filter!=F_ALL))
-        label(R-78,h-21,12,muted,std::to_string(n)+" shown");
+        label(R-78,h-21,13,muted,std::to_string(n)+" shown");
     if(g_pic_more&&redraw_in_ms)*redraw_in_ms=std::min(*redraw_in_ms,(Uint32)30);
 }
 
