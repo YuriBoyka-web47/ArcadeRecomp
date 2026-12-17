@@ -330,14 +330,16 @@ bool pick_files_native(void *owner, const std::string &title, int which, std::ve
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void **)&d))) return false;
     DWORD opt = 0;
     d->GetOptions(&opt);
-    d->SetOptions(opt | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    d->SetOptions(opt | (which == 3 ? 0 : FOS_ALLOWMULTISELECT) | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
     std::wstring wt((size_t)MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, nullptr, 0), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, &wt[0], (int)wt.size());
     d->SetTitle(wt.c_str());
     static const COMDLG_FILTERSPEC games[] = { { L"Games (.zip, .neo, .chd, .cue, .iso, .exe)", L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar" }, { L"All files", L"*.*" } },
                                    sets[] = { { L"ROM sets (.zip)", L"*.zip" }, { L"All files", L"*.*" } },
                                    programs[] = { { L"Game programs (.exe)", L"*.exe" }, { L"All files", L"*.*" } };
-    d->SetFileTypes(2, which == 1 ? sets : which == 2 ? programs : games);
+    static const COMDLG_FILTERSPEC images[] = { { L"Profile pictures (PNG, JPEG)", L"*.png;*.jpg;*.jpeg" } };
+    if (which == 3) d->SetFileTypes(1, images);
+    else d->SetFileTypes(2, which == 1 ? sets : which == 2 ? programs : games);
     if (SUCCEEDED(d->Show((HWND)owner))) {
         IShellItemArray *items = nullptr;
         if (SUCCEEDED(d->GetResults(&items))) {
