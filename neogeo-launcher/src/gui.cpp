@@ -35,6 +35,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <ctime>
+#include <chrono>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -1226,6 +1227,26 @@ bool poll_scan()
 
 /* ---------- playing -------------------------------------------------------- */
 plat_proc *g_game = nullptr;
+// External CPS programs do not run the launcher's built-in play timer.
+struct CpsSession {
+    std::string name;
+    long long started = 0;
+    std::chrono::steady_clock::time_point tick;
+    void finish(int code) {
+        if (name.empty()) return;
+        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::steady_clock::now() - tick).count();
+        if ((code == 0 || code == 10) && elapsed > 0) {
+            auto stats = ngl::load_play_stats(name);
+            if (stats.last_played < started) {
+                stats.last_played = started;
+                stats.seconds += elapsed;
+                ngl::save_play_stats(name, stats);
+            }
+        }
+        name.clear();
+    }
+} cps_session;
 
 SDL_Window *g_win = nullptr;   /* the library window */
 #ifdef _WIN32
@@ -1288,6 +1309,8 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
     g_library_hidden = false;
 #endif
     g_game = plat_spawn(av.data(), log.empty() ? nullptr : log.c_str(), PLAT_GAME_WINDOW | (g.sys == Sys::CPS ? PLAT_NO_WINDOW : 0));
+    if (g_game && g.sys == Sys::CPS)
+        cps_session = {settings_name(g), (long long)std::time(nullptr), std::chrono::steady_clock::now()};
     if (!g_game) launcher_log("play %s: %s", g.path.c_str(), plat_spawn_error());
 }
 
@@ -2531,27 +2554,10 @@ void profile_page()
 {
     ui.push("PROFILE", []() {
         std::vector<Row> rows;
-        Row name = neoui::page_row("ONLINE NAME", []() { online_name_page(); }, "Change the name other players see");
-        name.value = []() { return online_name().empty() ? std::string("SET NAME") : online_name(); };
-        rows.push_back(name);
-        Row friends = neoui::page_row("FRIENDS", []() { online_people_page(); }, "Saved players and previous opponents");
-        friends.value = []() { return std::to_string(online_people().size()); };
-        rows.push_back(friends);
-        rows.push_back(neoui::page_row("ONLINE OPTIONS", []() { online_options_page(); }, "Manage access to your matches"));
-        int total = 0, favorites = 0;
-        long long seconds = 0;
-        {
-            std::lock_guard<std::mutex> lk(g_mx);
-            for (const auto &g : g_games) if (counted(g)) {
-                ++total;
-                if (g.favourite) ++favorites;
-                seconds += g.play_seconds;
-            }
-        }
-        rows.push_back(neoui::header("LOCAL LIBRARY"));
-        rows.push_back(neoui::info("GAMES", std::to_string(total)));
-        rows.push_back(neoui::info("FAVORITES", std::to_string(favorites)));
-        rows.push_back(neoui::info("PLAY TIME", play_time_text(seconds)));
+        rows.push_back(neoui::page_row("Edit name", []() { online_name_page(); }));
+        rows.push_back(neoui::page_row("Friends", []() { online_people_page(); }));
+        rows.push_back(neoui::page_row("Online options", []() { online_options_page(); }));
+        rows.push_back(neoui::action("Back", []() { ui.pop(); }));
         return rows;
     });
 }
@@ -3362,6 +3368,78 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     if(nav(h-136,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
     if(nav(h-96,"More",5,sidebar_tab==3))after=[](){open_tab(3);};
     if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-77),3*s,ruby);
+    if(!home && !ui.capturing() && !ui.pages.empty() && ui.pages.back().title=="PROFILE"){
+        auto &profile=ui.pages.back();
+        const auto actions=profile.build();
+        profile.visible=(int)actions.size();
+        profile.sel=std::clamp(profile.sel,0,profile.visible-1);
+        label(X,20,25,ink,"PROFILE",true);
+        box(X,63,W,103,shade,5);
+        dl->AddCircleFilled(p(X+W*.72f,112),38*s,ruby,48);
+        // Layered mountain silhouettes, scaled to the available banner width.
+        for(int layer=0;layer<2;++layer){
+            const float peaks[]={145,124,146,114,136,121,145,103,130,87,123,102,144};
+            for(int k=0;k<12;++k){
+                float a=X+W*k/12,b=X+W*(k+1)/12;
+                float ya=layer?peaks[12-k]+17:peaks[k];
+                float yb=layer?peaks[11-k]+17:peaks[k+1];
+                dl->AddQuadFilled(p(a,ya),p(b,yb),p(b,166),p(a,166),layer?rail:active);
+            }
+        }
+        box(X+16,133,60,60,active,5);
+        label(X+27,147,25,ink,"AG",true);
+        label(X+87,173,19,ink,fit_end(fb,19*s,player.empty()?"Local player":player,(W-425)*s),true);
+        for(int i=0;i<profile.visible;++i){
+            float ax=i==3?R-68:R-325+i*103;
+            float ay=i==3?17:173, aw=i==3?68:i==2?119:96;
+            if(btn(ax,ay,aw,31,actions[i].label,i==0)){
+                profile.sel=i;
+                after=actions[i].activate;
+            }
+            if(profile.sel==i)box(ax+5,ay+33,aw-10,2,ruby);
+        }
+        int total=0,favs=0;
+        long long seconds=0;
+        std::vector<Game> played;
+        {
+            std::lock_guard<std::mutex> lock(g_mx);
+            for(const auto &g:g_games)if(counted(g)){
+                ++total;
+                if(g.favourite)++favs;
+                seconds+=g.play_seconds;
+                if(g.play_seconds>0)played.push_back(g);
+            }
+        }
+        const std::string stats[]={std::to_string(total),std::to_string(favs),
+            std::to_string(online_people().size()),seconds?play_time_text(seconds):"0 MIN"};
+        const char *captions[]={"Games","Favorites","Friends","Play time"};
+        box(X,222,W,1,line);
+        for(int i=0;i<4;++i){
+            float cx=X+W*(i+.5f)/4;
+            if(i)box(X+W*i/4,235,1,47,line);
+            label(cx-text_w(fb,20*s,stats[i])/(2*s),230,20,ink,stats[i],true);
+            label(cx-text_w(fr,13*s,captions[i])/(2*s),259,13,muted,captions[i]);
+        }
+        box(X,293,W,1,line);
+        box(X,316,3,16,ruby);
+        label(X+12,315,15,ink,"MOST PLAYED",true);
+        std::stable_sort(played.begin(),played.end(),[](const Game &a,const Game &b){
+            return a.play_seconds>b.play_seconds;
+        });
+        if(played.empty())label(X,356,14,muted,"Your most played games will appear here after a recorded session.");
+        for(int i=0;i<3 && i<(int)played.size();++i){
+            const auto &g=played[i];
+            float ry=348+i*72;
+            box(X,ry,W,1,line);
+            draw_pic(dl,g,p(X,ry+6),p(X+48,ry+66),3*s,0,true,true);
+            label(X+62,ry+14,16,ink,fit_end(fb,16*s,g.title,(W-240)*s),true);
+            label(X+62,ry+38,13,muted,library_system(g));
+            auto duration=play_time_text(g.play_seconds);
+            label(R-text_w(fr,13*s,duration)/s,ry+26,13,muted,duration);
+        }
+        if(g_pic_more&&redraw_in_ms)*redraw_in_ms=std::min(*redraw_in_ms,(Uint32)30);
+        return;
+    }
     if(!home){
         neoui::Style st;
         st.status=status_line();
@@ -3508,6 +3586,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         float width=(lib_list?cw-68:cw-6)*s;
         label(lx,ly,14,ink,fit_end(fb,14*s,g.title,width),true);
         std::string sub=library_system(g);
+        if(historyView)sub+="  /  "+last_played_text(g.last_played);
         if(lib_list||g.status!=Status::Native||!g.need.empty())sub+="  /  "+status_words(g);
         label(lx,ly+19,12,muted,fit_end(fr,12*s,sub,width));
         if(hot&&(io.MouseClicked[0]||io.MouseClicked[1])){
@@ -3778,6 +3857,7 @@ int gui_main(const char *argv0)
         if (g_game) {                             /* a game is running: wait for it */
             int code = 0;
             if (plat_poll(g_game, &code)) {
+                cps_session.finish(code);
                 plat_free(g_game);
                 g_game = nullptr;
                 if (code == 10) { g_quit = true; continue; }   /* QUIT LAUNCHER in the game (main.c) */
