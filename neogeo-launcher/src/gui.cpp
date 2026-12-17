@@ -3355,11 +3355,13 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     box(19,226,L-38,1,line); label(23,249,11,muted,"ONLINE",true);
     if(nav(273,"Private match",3,sidebar_tab==1))after=[](){open_tab(1);};
     if(nav(313,"Friends",6,sidebar_tab==4))after=[](){open_tab(4);};
-    if(nav(353,"Profile",7,sidebar_tab==5))after=[](){open_tab(5);};
-    box(19,h-109,L-38,1,line);
-    if(nav(h-96,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
-    if(nav(h-56,"More",5,sidebar_tab==3))after=[](){open_tab(3);};
-    if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-37),3*s,ruby);
+    const std::string player=g_cfg.net_name.empty() || g_cfg.net_tag.size()!=4 ? g_cfg.net_name : online_name();
+    const std::string identity=fit_end(fb,14*s,player.empty()?"Profile":player,(L-69)*s);
+    if(nav(h-52,identity.c_str(),7,sidebar_tab==5))after=[](){open_tab(5);};
+    box(19,h-145,L-38,1,line);
+    if(nav(h-136,"Settings",4,sidebar_tab==2))after=[](){open_tab(2);};
+    if(nav(h-96,"More",5,sidebar_tab==3))after=[](){open_tab(3);};
+    if(!update_version.empty())dl->AddCircleFilled(p(L-23,h-77),3*s,ruby);
     if(!home){
         neoui::Style st;
         st.status=status_line();
@@ -3369,19 +3371,21 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     }
     auto &pg=ui.pages.front();
     label(X,23,24,ink,g_filter==F_RECENT?"Recently played":g_filter==F_FAVOURITES?"Favorites":"Library",true);
-    float q=R-std::min(490.f,W-202),qw=R-q-234;
+    const bool savedView=g_filter==F_FAVOURITES, historyView=g_filter==F_RECENT;
+    const bool imports=!savedView&&!historyView;
+    float qw=std::min(256.f,W-460),q=R-qw-(imports?234.f:0.f);
     bool inside=hit(q,19,qw,34);
     if(io.MouseClicked[0]){lib_focus=inside;if(inside)SDL_StartTextInput();}
     box(q,19,qw,34,shade,4);dl->AddRect(p(q,19),p(q+qw,53),lib_focus?ruby:line,4*s);
     dl->AddCircle(p(q+15,34),5*s,muted,20,s);dl->AddLine(p(q+19,38),p(q+24,43),muted,1.5f*s);
-    label(q+31,28,13,lib_query.empty()?muted:ink,fit_end(fr,13*s,lib_query.empty()?"Search games":lib_query,(qw-56)*s));
+    label(q+31,28,13,lib_query.empty()?muted:ink,fit_end(fr,13*s,lib_query.empty()?(savedView?"Search favorites":historyView?"Search history":"Search games"):lib_query,(qw-56)*s));
     if(lib_focus)box(q+28,27,1,18,ruby);
     if(!lib_query.empty()){
         label(q+qw-18,28,13,ink,"x",true);
         if(hit(q+qw-24,19,24,34)&&io.MouseClicked[0]){lib_query.clear();library_reset();}
     }
-    if(btn(R-224,19,106,34,"Add folder"))after=[](){add_games_dialog();};
-    if(btn(R-109,19,109,34,"+ Add games"))after=[](){add_files_dialog();};
+    if(imports&&btn(R-224,19,106,34,"Add folder"))after=[](){add_games_dialog();};
+    if(imports&&btn(R-109,19,109,34,"+ Add games",true))after=[](){add_files_dialog();};
 
     std::vector<Game> gs;
     int missing=0;
@@ -3393,58 +3397,61 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     }
     int n=(int)gs.size();
     pg.sel=n?std::clamp(pg.sel,0,n-1):-1;
-    const float hero=std::clamp(h*.31f,160.f,250.f),top=71;
-    box(X,top,W,hero,shade,7);
-    if(n){
-        const Game &g=gs[pg.sel];
-        auto key=g.key();
-        float ax=X+W*.44f;
-        if(const Pic *art=picture_for(g)){
-            float ratio=(R-ax)/hero;
-            float u=std::min(1.f,ratio/art->shape),v=std::min(1.f,art->shape/ratio);
-            float y0=(1-v)*.30f;
-            dl->AddImageRounded((ImTextureID)(intptr_t)art->tex,p(ax,top),p(R,top+hero),
-                ImVec2((1-u)/2,y0),ImVec2((1+u)/2,y0+v),IM_COL32_WHITE,7*s);
-            dl->AddRectFilledMultiColor(p(ax,top),p(ax+W*.20f,top+hero),shade,shade&0x00ffffff,shade&0x00ffffff,shade);
+    const bool compact=savedView && n>0;
+    const float hero=compact?0.f:std::clamp(h*.31f,160.f,250.f),top=71;
+    if(!compact){
+        box(X,top,W,hero,shade,7);
+        if(n){
+            const Game &g=gs[pg.sel];
+            auto key=g.key();
+            float ax=X+W*.44f;
+            if(const Pic *art=picture_for(g)){
+                float ratio=(R-ax)/hero;
+                float u=std::min(1.f,ratio/art->shape),v=std::min(1.f,art->shape/ratio);
+                float y0=(1-v)*.30f;
+                dl->AddImageRounded((ImTextureID)(intptr_t)art->tex,p(ax,top),p(R,top+hero),
+                    ImVec2((1-u)/2,y0),ImVec2((1+u)/2,y0+v),IM_COL32_WHITE,7*s);
+                dl->AddRectFilledMultiColor(p(ax,top),p(ax+W*.20f,top+hero),shade,shade&0x00ffffff,shade&0x00ffffff,shade);
+            }else{
+                for(int i=0;i<6;i++)bar(R-144+22*i,top+12,12,hero-24,i==5?ruby:rail);
+            }
+            float tx=X+24,tw=W*.51f-24,fs=std::min(42.f,hero*.20f);
+            while(fs>19&&fb->CalcTextSizeA(fs*s,FLT_MAX,tw*s,g.title.c_str()).y>hero*.46f*s)fs-=1;
+            dl->PushClipRect(p(tx,top+10),p(tx+tw,top+hero*.55f),true);
+            dl->AddText(fb,fs*s,p(tx,top+hero*.08f),ink,g.title.c_str(),nullptr,tw*s);
+            dl->PopClipRect();
+            std::string meta=library_system(g);
+            if(!g.year.empty())meta+="   /   "+g.year;
+            if(!g.maker.empty())meta+="   /   "+g.maker;
+            label(tx,top+hero-77,13,muted,fit_end(fr,13*s,meta,tw*s));
+            float by=top+hero-52;
+            bool bad=g.status==Status::Bad,need=!g.need.empty();
+            if(btn(tx,by,104,34,need?"Locate file":bad?"Replace":g.status==Status::Native?"Play":"Prepare & play",true)){
+                if(need)after=[g](){choose_missing(g);};
+                else if(bad)after=[](){add_files_dialog();};
+                else after=[key](){play(key,false);};
+            }
+            float bx=tx+112;
+            if(!bad&&!need&&g.sys!=Sys::CD){
+                if(btn(bx,by,104,34,"Host match"))after=[key](){online_host(key);};
+                bx+=112;
+            }
+            if(btn(bx,by,36,34,""))after=[g](){
+                auto cfg=load_game_settings(g);cfg.favourite=!g.favourite;save_game_settings(g,cfg);
+                std::lock_guard<std::mutex> lock(g_mx);
+                for(auto &x:g_games)if(x.key()==g.key())x.favourite=cfg.favourite;
+            };
+            star(dl,p(bx+18,by+17),8*s,g.favourite?ruby:muted);
+            if(btn(bx+44,by,74,34,"Options"))after=[key](){game_options_page(key);};
         }else{
-            for(int i=0;i<6;i++)bar(R-144+22*i,top+12,12,hero-24,i==5?ruby:rail);
+            const bool fav=g_filter==F_FAVOURITES, recent=g_filter==F_RECENT;
+            label(X+24,top+30,24,ink,!lib_query.empty()?"No matching games":
+                  fav?"No favorites yet":recent?"Nothing played yet":"No games in this view",true);
+            label(X+24,top+71,14,muted,!lib_query.empty()?"Try a shorter title or clear your search.":
+                  fav?"Select a game and click the star to save it here.":
+                  recent?"Launch a game from your library to see it here.":"Add game files or select a different filter.");
+            if(btn(X+24,top+104,129,34,"Show all games"))after=[](){lib_query.clear();g_filter=F_ALL;library_reset();};
         }
-        float tx=X+24,tw=W*.51f-24,fs=std::min(42.f,hero*.20f);
-        while(fs>19&&fb->CalcTextSizeA(fs*s,FLT_MAX,tw*s,g.title.c_str()).y>hero*.46f*s)fs-=1;
-        dl->PushClipRect(p(tx,top+10),p(tx+tw,top+hero*.55f),true);
-        dl->AddText(fb,fs*s,p(tx,top+hero*.08f),ink,g.title.c_str(),nullptr,tw*s);
-        dl->PopClipRect();
-        std::string meta=library_system(g);
-        if(!g.year.empty())meta+="   /   "+g.year;
-        if(!g.maker.empty())meta+="   /   "+g.maker;
-        label(tx,top+hero-77,13,muted,fit_end(fr,13*s,meta,tw*s));
-        float by=top+hero-52;
-        bool bad=g.status==Status::Bad,need=!g.need.empty();
-        if(btn(tx,by,104,34,need?"Locate file":bad?"Replace":g.status==Status::Native?"Play":"Prepare & play",true)){
-            if(need)after=[g](){choose_missing(g);};
-            else if(bad)after=[](){add_files_dialog();};
-            else after=[key](){play(key,false);};
-        }
-        float bx=tx+112;
-        if(!bad&&!need&&g.sys!=Sys::CD){
-            if(btn(bx,by,104,34,"Host match"))after=[key](){online_host(key);};
-            bx+=112;
-        }
-        if(btn(bx,by,36,34,""))after=[g](){
-            auto cfg=load_game_settings(g);cfg.favourite=!g.favourite;save_game_settings(g,cfg);
-            std::lock_guard<std::mutex> lock(g_mx);
-            for(auto &x:g_games)if(x.key()==g.key())x.favourite=cfg.favourite;
-        };
-        star(dl,p(bx+18,by+17),8*s,g.favourite?ruby:muted);
-        if(btn(bx+44,by,74,34,"Options"))after=[key](){game_options_page(key);};
-    }else{
-        const bool fav=g_filter==F_FAVOURITES, recent=g_filter==F_RECENT;
-        label(X+24,top+30,24,ink,!lib_query.empty()?"No matching games":
-              fav?"No favorites yet":recent?"Nothing played yet":"No games in this view",true);
-        label(X+24,top+71,14,muted,!lib_query.empty()?"Try a shorter title or clear your search.":
-              fav?"Select a game and click the star to save it here.":
-              recent?"Launch a game from your library to see it here.":"Add game files or select a different filter.");
-        if(btn(X+24,top+104,129,34,"Show all games"))after=[](){lib_query.clear();g_filter=F_ALL;library_reset();};
     }
     float ty=top+hero+9, tabx=X;
     box(X,ty+34,W,1,line);
@@ -3456,24 +3463,28 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         if(hot&&io.MouseClicked[0])after=[filter,id](){filter(id);};
         tabx+=len+14;
     };
-    tab(F_ALL,"All games");tab(F_NEOGEO,"Neo Geo");tab(F_CPS1,"CPS1");tab(F_CPS2,"CPS2");
-    if(missing||g_filter==F_MISSING)tab(F_MISSING,"Missing ("+std::to_string(missing)+")");
-    if(g_filter==F_CD||g_filter==F_AES||g_filter==F_CPS||g_filter==F_NATIVE||g_filter==F_NOT_NATIVE)
-        tab(g_filter,nice(filter_names[g_filter]));
+    if(savedView||historyView){
+        label(X+3,ty+8,13,muted,std::to_string(n)+(n==1?" game":" games"));
+    }else{
+        tab(F_ALL,"All games");tab(F_NEOGEO,"Neo Geo");tab(F_CPS1,"CPS1");tab(F_CPS2,"CPS2");
+        if(missing||g_filter==F_MISSING)tab(F_MISSING,"Missing ("+std::to_string(missing)+")");
+        if(g_filter==F_CD||g_filter==F_AES||g_filter==F_CPS||g_filter==F_NATIVE||g_filter==F_NOT_NATIVE)
+            tab(g_filter,nice(filter_names[g_filter]));
+    }
     if(g_filter!=F_RECENT&&btn(R-148,ty,90,28,lib_desc?"Title Z-A":"Title A-Z"))
         after=[](){lib_desc=!lib_desc;library_reset();};
     if(btn(R-51,ty,51,28,lib_list?"Grid":"List"))
         after=[](){lib_list=!lib_list;g_home_seen_sel=-2;};
 
     const float y=ty+50,bottom=h-28,area=bottom-y,gap=12;
-    int cols=lib_list?1:std::max(1,int((W+gap)/(155+gap)));
-    float cw=(W+gap)/cols-gap,ph=std::min(cw*1.46f,area-49),step=lib_list?65:ph+58;
+    int cols=lib_list?1:std::max(1,int((W+gap)/((savedView?185.f:139.f)+gap)));
+    float cw=(W+gap)/cols-gap,ph=std::min(cw*1.5f,area-49),step=lib_list?65:ph+58;
     g_home.lines.clear();
     for(int i=0;i<n;i++){
         if(i%cols==0)g_home.lines.emplace_back();
         g_home.lines.back().push_back(i);
     }
-    float extent=std::max(0.f,step*g_home.lines.size()-area);
+    float extent=std::max(0.f,step*g_home.lines.size()-9.f-area);
     if(pg.sel>=0&&pg.sel!=g_home_seen_sel){
         float t=step*(pg.sel/cols);
         g_home_scroll=std::clamp(g_home_scroll,t+step-10-area,t);
@@ -3489,7 +3500,8 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         bool sel=i==pg.sel,hot=hit(x,cy,cw,step-9)&&hit(X,y,W,area);
         float pw=lib_list?40:cw,bh=lib_list?54:ph;
         if(lib_list)box(x,cy,cw,bh,sel||hot?active:rail,3);
-        draw_pic(dl,g,p(x,cy),p(x+pw,cy+bh),3*s,0,true);
+        if(!lib_list)box(x,cy,pw,bh,shade,3);
+        draw_pic(dl,g,p(x,cy),p(x+pw,cy+bh),3*s,0,true,true);
         if(sel||hot)dl->AddRect(p(x-1,cy-1),p(x+cw+1,cy+bh+1),sel?ruby:muted,3*s,0,2*s);
         if(g.favourite)star(dl,p(x+pw-13,cy+13),8*s,ruby);
         float lx=lib_list?x+55:x+3,ly=lib_list?cy+7:cy+ph+6;
@@ -3515,7 +3527,8 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         box(R+8,y+(area-thumb)*g_home_scroll/extent,3,thumb,muted,1);
     }
     label(X,h-21,12,muted,fit_end(fr,12*s,nice(upper(status_line())),(W-90)*s));
-    label(R-78,h-21,12,muted,std::to_string(n)+(n==1?" game":" games"));
+    if(!savedView&&!historyView&&(!lib_query.empty()||g_filter!=F_ALL))
+        label(R-78,h-21,12,muted,std::to_string(n)+" shown");
     if(g_pic_more&&redraw_in_ms)*redraw_in_ms=std::min(*redraw_in_ms,(Uint32)30);
 }
 
@@ -3629,7 +3642,7 @@ int gui_main(const char *argv0)
                       "You can also keep games anywhere else: press \"+ Add games\" in the launcher and choose the files.\r\n", f);
                 fclose(f);
             }
-        for (const std::string beside : { games_folder(), std::string(plat_exe_dir()) + "/roms" })
+        for (const std::string &beside : { games_folder(), std::string(plat_exe_dir()) + "/roms" })
             if (exists(beside) && std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), beside) == g_cfg.rom_dirs.end())
                 g_cfg.rom_dirs.insert(g_cfg.rom_dirs.begin(), beside);
     }
