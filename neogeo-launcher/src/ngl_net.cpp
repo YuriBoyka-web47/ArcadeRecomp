@@ -354,6 +354,7 @@ bool ngl_net_begin(const NglNetSettings *s, char *error, size_t error_size) {
     } else if (s->service && *s->service && strcmp(s->service, "off") != 0) {
         // (the match service: a short code for the host, the relay it offers beside the direct way, as a CPS game)
         settings.service = s->service;
+        settings.listed = s->hosting && s->listed;
         while (!settings.service.empty() && settings.service.back() == '/') settings.service.pop_back();
         settings.relay = 0;
         settings.forward = s->forward;
