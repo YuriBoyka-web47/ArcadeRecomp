@@ -3480,7 +3480,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
     if(!compact){
         box(X,top,W,hero,shade,7);
         if(n){
-            const Game &g=gs[pg.sel];
+            const Game &g=gs[historyView?0:pg.sel];
             auto key=g.key();
             float ax=X+W*.44f;
             if(const Pic *art=picture_for(g)){
@@ -3499,12 +3499,17 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             dl->AddText(fb,fs*s,p(tx,top+hero*.08f),ink,g.title.c_str(),nullptr,tw*s);
             dl->PopClipRect();
             std::string meta=library_system(g);
-            if(!g.year.empty())meta+="   /   "+g.year;
-            if(!g.maker.empty())meta+="   /   "+g.maker;
+            if(historyView){
+                meta+="   /   "+last_played_text(g.last_played)+"   /   "+play_time_text(g.play_seconds)+" total";
+                if(pg.sel==0)box(X,top+12,3,hero-24,ruby);
+                if(hit(X,top,W,hero)&&io.MouseClicked[0])pg.sel=0;
+            }
+            if(!historyView&&!g.year.empty())meta+="   /   "+g.year;
+            if(!historyView&&!g.maker.empty())meta+="   /   "+g.maker;
             label(tx,top+hero-77,13,muted,fit_end(fr,13*s,meta,tw*s));
             float by=top+hero-52;
             bool bad=g.status==Status::Bad,need=!g.need.empty();
-            if(btn(tx,by,104,34,need?"Locate file":bad?"Replace":g.status==Status::Native?"Play":"Prepare & play",true)){
+            if(btn(tx,by,104,34,need?"Locate file":bad?"Replace":g.status==Status::Native?(historyView?"Play again":"Play"):"Prepare & play",true)){
                 if(need)after=[g](){choose_missing(g);};
                 else if(bad)after=[](){add_files_dialog();};
                 else after=[key](){play(key,false);};
@@ -3530,6 +3535,82 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                   recent?"Launch a game from your library to see it here.":"Add game files or select a different filter.");
             if(btn(X+24,top+104,129,34,"Show all games"))after=[](){lib_query.clear();g_filter=F_ALL;library_reset();};
         }
+    }
+    if(historyView){
+        // The newest game stays in the banner. Keep keyboard indices aligned with visible_games.
+        g_home.lines.clear();
+        const float startY=top+hero+15, room=h-30-startY;
+        const float rowH=74, headingH=30;
+        std::vector<float> offsets(n);
+        std::vector<std::string> headings(n);
+        const auto now=std::time(nullptr);
+        const auto today=last_played_text(now).substr(0,10);
+        std::string yesterday,previous;
+        if(const auto *local=std::localtime(&now)){
+            auto prior=*local;
+            --prior.tm_mday;
+            prior.tm_hour=12;
+            prior.tm_isdst=-1;
+            yesterday=last_played_text(std::mktime(&prior)).substr(0,10);
+        }
+        float used=0;
+        for(int i=0;i<n;++i){
+            g_home.lines.push_back({i});
+            if(!i)continue;
+            auto day=last_played_text(gs[i].last_played).substr(0,10);
+            if(day!=previous){
+                headings[i]=day==today?"TODAY":day==yesterday?"YESTERDAY":day;
+                previous=day;
+                used+=headingH;
+            }
+            offsets[i]=used;
+            used+=rowH;
+        }
+        if(pg.sel!=g_home_seen_sel){
+            if(pg.sel<=0)g_home_scroll=0;
+            else{
+                const float y=offsets[pg.sel];
+                g_home_scroll=std::clamp(g_home_scroll,y+rowH-room,y-(headings[pg.sel].empty()?0:headingH));
+            }
+            g_home_seen_sel=pg.sel;
+        }
+        const float limit=std::max(0.f,used-room);
+        if(hit(X,startY,W,room))g_home_scroll-=io.MouseWheel*rowH;
+        g_home_scroll=std::clamp(g_home_scroll,0.f,limit);
+        dl->PushClipRect(p(X,startY),p(R,h-30),true);
+        for(int i=1;i<n;++i){
+            const float y=startY+offsets[i]-g_home_scroll;
+            if(y+rowH<startY||y-headingH>h-30)continue;
+            const auto &g=gs[i];
+            if(!headings[i].empty()){
+                box(X,y-23,3,14,ruby);
+                label(X+10,y-24,13,ink,headings[i],true);
+            }
+            const bool hovered=hit(X,startY,W,room)&&hit(X,y,W,rowH-1);
+            if(pg.sel==i||hovered)box(X,y,W,rowH-1,active,3);
+            if(pg.sel==i)box(X,y+8,3,rowH-16,ruby);
+            draw_pic(dl,g,p(X+10,y+6),p(X+66,y+67),3*s,0,true,true);
+            label(X+80,y+12,16,ink,fit_end(fb,16*s,g.title,(W-206)*s),true);
+            const auto stamp=last_played_text(g.last_played);
+            std::string detail=library_system(g);
+            detail+="   /   "+(stamp.size()>11?stamp.substr(11):stamp)+"   /   "+play_time_text(g.play_seconds)+" total";
+            label(X+80,y+38,13,muted,fit_end(fr,13*s,detail,(W-206)*s));
+            box(X,y+rowH-1,W,1,line);
+            const bool replay=btn(R-106,y+20,99,32,"Play again");
+            if(hovered&&(io.MouseClicked[0]||io.MouseClicked[1])){
+                pg.sel=i;
+                const auto key=g.key();
+                if(io.MouseClicked[1])after=[key](){game_options_page(key);};
+                else if(replay||io.MouseDoubleClicked[0])after=[key](){play(key,false);};
+            }
+        }
+        dl->PopClipRect();
+        if(limit>0){
+            float thumb=std::max(24.f,room*room/used);
+            box(R+7,startY+(room-thumb)*g_home_scroll/limit,3,thumb,muted,1);
+        }
+        if(g_pic_more&&redraw_in_ms)*redraw_in_ms=std::min(*redraw_in_ms,(Uint32)30);
+        return;
     }
     float ty=top+hero+9, tabx=X;
     box(X,ty+34,W,1,line);
@@ -3586,7 +3667,6 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         float width=(lib_list?cw-68:cw-6)*s;
         label(lx,ly,14,ink,fit_end(fb,14*s,g.title,width),true);
         std::string sub=library_system(g);
-        if(historyView)sub+="  /  "+last_played_text(g.last_played);
         if(lib_list||g.status!=Status::Native||!g.need.empty())sub+="  /  "+status_words(g);
         label(lx,ly+19,12,muted,fit_end(fr,12*s,sub,width));
         if(hot&&(io.MouseClicked[0]||io.MouseClicked[1])){
