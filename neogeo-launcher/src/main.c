@@ -831,6 +831,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--join") && i + 1 < argc) { net_on = true; net_set.hosting = false; net_set.address = argv[++i]; }
         else if (!strcmp(argv[i], "--net-delay") && i + 1 < argc) net_set.delay = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--net-name") && i + 1 < argc) net_set.name = argv[++i];
+        else if (!strcmp(argv[i], "--net-list")) net_set.listed = true;
         else if (!strcmp(argv[i], "--net-ask") && i + 1 < argc) net_set.ask = strcmp(argv[++i], "off") != 0;
         else if (!strcmp(argv[i], "--net-door") && i + 1 < argc) {
             const char *d = argv[++i];
