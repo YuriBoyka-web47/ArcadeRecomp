@@ -64,6 +64,7 @@
 #include <unistd.h>
 #include "platform.h"
 #include "ag_paths.h"
+#include "ag_discovery.h"
 #include "miniz.h"
 
 #define ARCADE_RELEASE "0.6"   /* the Arcade Launcher's own release; NGL_VERSION is the Neo Geo Launcher it is built on (both sides of a match compare that one) */
@@ -218,7 +219,7 @@ char rom_kind(const std::string &path)
     return at != std::string::npos && is(s.substr(at + 1)) ? s[at + 1] : 0;
 }
 
-void scan_dir(const std::string &dir, int depth, std::vector<Game> &out, Found &found)
+void scan_dir(const std::string &dir, int remaining, std::set<std::string> &visited, std::vector<Game> &out, Found &found)
 {
     DIR *d = opendir(dir.c_str());
     if (!d) return;
@@ -234,9 +235,11 @@ void scan_dir(const std::string &dir, int depth, std::vector<Game> &out, Found &
     while (dirent *e = g_scan_stop ? nullptr : readdir(d)) {
         if (e->d_name[0] == '.') continue;
         std::string p = dir + "/" + e->d_name;
+        if (!ag::discovery::child(p)) continue;
         struct stat st;
         if (stat(p.c_str(), &st)) continue;
-        if (S_ISDIR(st.st_mode)) { if (depth < 3) scan_dir(p, depth + 1, out, found); continue; }
+        if (S_ISDIR(st.st_mode)) { if (remaining > 0) scan_dir(p, remaining - 1, visited, out, found); continue; }
+        if (!visited.insert(ag::discovery::key(p)).second) continue;
         const char kind = rom_kind(p);
         p_roms += kind == 'p'; c_roms += kind == 'c';
         scan_file(p, st, out, found, use_dat);
@@ -244,92 +247,6 @@ void scan_dir(const std::string &dir, int depth, std::vector<Game> &out, Found &
     closedir(d);
     if (p_roms && c_roms > 1) found.loose.push_back(dir);
 }
-
-/* ---- games found without being told: where people keep downloaded files. Only what is certainly a game is taken (a
-   Neo Geo cartridge, a CPS program); the files stay where they are, and nothing leaves the PC. */
-struct Place { std::string dir; int depth; };
-std::vector<Place> usual_places()
-{
-    std::vector<Place> list;
-    if (const char *t = getenv("NGL_TEST_PLACES")) { if (*t) list.push_back({ t, 4 }); return list; }   /* test: this place only */
-    auto add = [&](std::string d, int depth) {
-        for (auto &c : d) if (c == '\\') c = '/';
-        while (d.size() > 3 && d.back() == '/') d.pop_back();
-        struct stat st;
-        if (d.empty() || stat(d.c_str(), &st) || !S_ISDIR(st.st_mode)) return;
-        for (auto &p : list) if (lower(p.dir) == lower(d)) return;
-        list.push_back({ d, depth });
-    };
-    add(plat_exe_dir(), 2);
-    const std::string up = parent_of(plat_exe_dir());
-    if (up.size() > 3) add(up, 2);                 /* (not a whole drive) */
-#ifdef _WIN32
-    static const GUID downloads = { 0x374DE290, 0x123F, 0x4565, { 0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B } },
-                      desktop = { 0xB4BFCC3A, 0xDB2C, 0x424C, { 0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41 } },
-                      documents = { 0xFDD39AD0, 0x238F, 0x46AF, { 0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7 } };
-    for (const GUID *id : { &downloads, &desktop, &documents }) {
-        PWSTR w = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(*id, 0, nullptr, &w)) && w) {
-            char p[2048] = "";
-            WideCharToMultiByte(CP_UTF8, 0, w, -1, p, sizeof p, nullptr, nullptr);
-            add(p, 4);
-        }
-        CoTaskMemFree(w);
-    }
-    const DWORD drives = GetLogicalDrives();       /* a folder at the top of a drive that is named after games: D:/Neo, E:/Roms */
-    for (int i = 0; i < 26; i++) {
-        const std::string root = std::string(1, (char)('A' + i)) + ":/";
-        if (!(drives & (1u << i)) || GetDriveTypeA(root.c_str()) != DRIVE_FIXED) continue;
-        DIR *d = opendir(root.c_str());
-        if (!d) continue;
-        while (dirent *e = readdir(d)) {
-            const std::string n = lower(e->d_name);
-            for (const char *w : { "neo", "rom", "arcade", "mame", "fbn", "cps", "emul", "retro", "games" })
-                if (n.find(w) != std::string::npos) { add(root + e->d_name, 4); break; }
-        }
-        closedir(d);
-    }
-#else
-    if (const char *h = getenv("HOME")) for (const char *s : { "/Downloads", "/Desktop", "/Documents", "/roms", "/Games" }) add(std::string(h) + s, 4);
-#endif
-    return list;
-}
-/* one of those places; `left`: how many more files may be looked at (a huge folder does not hold the launcher up) */
-void scan_place(const std::string &dir, int depth, int &left, const std::set<std::string> &done, std::vector<Game> &out, Found &found)
-{
-    if (left <= 0 || done.count(lower(dir))) return;
-    DIR *d = opendir(dir.c_str());
-    if (!d) return;
-    int p_roms = 0, c_roms = 0;
-    std::vector<std::string> dirs;
-    while (dirent *e = g_scan_stop || left <= 0 ? nullptr : readdir(d)) {
-        const std::string n = lower(e->d_name);
-        if (n[0] == '.' || n[0] == '$') continue;
-        left--;
-        const std::string p = dir + "/" + e->d_name, x = ext_of(p);
-        const bool file = x == "zip" || x == "neo" || x == "exe" || x == "7z" || x == "rar";
-        const char kind = rom_kind(p);
-        p_roms += kind == 'p'; c_roms += kind == 'c';
-        struct stat st;
-        if (!file && kind) continue;
-        if (stat(p.c_str(), &st)) continue;
-        if (S_ISDIR(st.st_mode)) {
-            static const std::set<std::string> skip = { "node_modules", "windows", "program files", "program files (x86)", "appdata", "user", "python", "tcc", "tools", "build", "steamapps" };
-            if (depth > 0 && !skip.count(n)) dirs.push_back(p);
-            continue;
-        }
-        if (!file || done.count(lower(p))) continue;
-        if (x == "exe") { if (cps_name(lower(stem_of(p)))) found.programs.push_back(p); continue; }
-        bool kizuna;
-        if ((x == "zip" || x == "neo") && cart_probe(p.c_str(), &kizuna)) { scan_file(p, st, out, found, nullptr); continue; }
-        if (x == "zip") found.zips.push_back(p);
-        if (x != "neo") found.packed.push_back(p);
-    }
-    closedir(d);
-    if (p_roms && c_roms > 1) found.loose.push_back(dir);
-    for (auto &s : dirs) scan_place(s, depth - 1, left, done, out, found);
-}
-
 
 void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &out, Found &found, const std::function<void(Game &)> &use_dat)
 {
@@ -388,9 +305,8 @@ void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &o
      <launcher folder>/cps/<game>.exe       the game program, with the files it needs beside it (SDL3.dll ...)
      <launcher folder>/cps/roms/<set>.zip   the ROM set
      <launcher folder>/cps/titles.tsv       optional: "<game> TAB <title>" a line
-   Games kept somewhere else: the programs and the ROM sets are looked for in every game folder of the settings and the
-   folders inside it, and also one folder up from it: cps2recomp's own package keeps the programs in one folder and the
-   ROM sets in "Games" inside it, and either of the two may be the folder that was chosen.
+   Extra game folders and individual files are explicit. Never look in an unselected parent
+   for a matching executable. Players can add both halves or select their common game folder.
    A program is not always named after its ROM set (punisher.exe plays punisheru.zip): cps_names.inc says which belongs.
    Nothing is translated here: the program holds the game's code. A program without its ROM set, or a ROM set without its
    program, cannot be played: it is listed apart ("Missing a file"), with a button to choose what it lacks. */
@@ -418,7 +334,7 @@ std::string parent_of(const std::string &p)
 
 void add_games_dialog();
 std::string g_cps_note;                    /* what is missing for CPS games that were found in part; empty: nothing */
-std::vector<std::string> g_cps_watch;      /* folders outside the settings' own whose changes matter too */
+std::vector<std::string> g_library_watch;      /* validated library directories only */
 
 /* the programs and ZIPs directly in one folder */
 void list_folder(const std::string &dir, Found &found)
@@ -427,6 +343,7 @@ void list_folder(const std::string &dir, Found &found)
     if (!d) return;
     while (dirent *e = readdir(d)) {
         std::string p = dir + "/" + e->d_name, x = ext_of(p);
+        if ((x != "exe" && x != "zip") || !ag::discovery::child(p)) continue;
         if (x == "exe") found.programs.push_back(p);
         else if (x == "zip") found.zips.push_back(p);
     }
@@ -467,6 +384,7 @@ bool zip_has_game(const std::string &zip, const CpsName &n)
 std::map<std::string, std::string> read_titles(const std::string &dir)
 {
     std::map<std::string, std::string> titles;
+    if (!ag::discovery::child(dir + "/titles.tsv")) return titles;
     if (FILE *f = fopen((dir + "/titles.tsv").c_str(), "r")) {
         char line[512];
         while (fgets(line, sizeof line, f)) {
@@ -528,7 +446,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     auto roms_of = [](const std::string &d) {
         std::vector<std::string> v;
         if (DIR *o = opendir(d.c_str())) {
-            while (dirent *e = readdir(o)) if (rom_kind(e->d_name)) v.push_back(d + "/" + e->d_name);
+            while (dirent *e = readdir(o)) if (rom_kind(e->d_name) && ag::discovery::child(d + "/" + e->d_name)) v.push_back(d + "/" + e->d_name);
             closedir(o);
         }
         return v;
@@ -586,7 +504,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
                     if (e->d_name[0] == '.') continue;
                     const std::string p = d + "/" + e->d_name;
                     struct stat s;
-                    if (stat(p.c_str(), &s)) continue;
+                    if (!ag::discovery::child(p) || stat(p.c_str(), &s)) continue;
                     if (S_ISDIR(s.st_mode)) subs.push_back(p);
                     else if (ext_of(p) == "zip" && known_zip(p)) { const std::string to = dir + "/" + e->d_name; if (!plat_rename(p.c_str(), to.c_str())) made.push_back(to); }
                 }
@@ -605,52 +523,17 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     return made;
 }
 
-void scan_cps(const std::vector<std::string> &rom_dirs, const std::vector<std::string> &files, const Found &walked, std::vector<Game> &out,
-              std::string &note, std::vector<std::string> &watch)
+void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, std::vector<std::string> &watch)
 {
-    Found own, all;
-    watch = { cps_dir(), cps_dir() + "/roms" };
-    list_folder(cps_dir(), own);
-    list_folder(cps_dir() + "/roms", own);
-    all = own;
+    Found all;
+    for (const auto &dir : { cps_dir(), cps_dir() + "/roms" }) {
+        auto d = ag::discovery::checked(dir);
+        if (d.empty()) continue;
+        ag::discovery::append(watch, d);
+        list_folder(d, all);
+    }
     all.programs.insert(all.programs.end(), walked.programs.begin(), walked.programs.end());
     all.zips.insert(all.zips.end(), walked.zips.begin(), walked.zips.end());
-    std::set<std::string> seen(rom_dirs.begin(), rom_dirs.end());
-    seen.insert(cps_dir());
-    for (auto &rd : rom_dirs) {                    /* one folder up, and where the ROM sets are kept beside it */
-        const std::string up = parent_of(rd);
-        if (up.empty() || up == plat_exe_dir() || !seen.insert(up).second) continue;
-        Found f;
-        list_folder(up, f);
-        bool cps = false;
-        for (auto &p : f.programs) cps |= cps_name(lower(stem_of(p))) != nullptr;
-        if (!cps) continue;
-        for (const char *sub : { "/Games", "/roms", "/rom" }) list_folder(up + sub, f);
-        all.programs.insert(all.programs.end(), f.programs.begin(), f.programs.end());
-        all.zips.insert(all.zips.end(), f.zips.begin(), f.zips.end());
-        watch.push_back(up);
-    }
-    /* a file added by itself: its other half is looked for beside it (one folder up too, and in "Games" there) */
-    for (auto &file : files) {
-        const std::string x = ext_of(file), stem = lower(stem_of(file)), dir = parent_of(file), up = parent_of(dir);
-        Found f;
-        if (x == "zip") {
-            for (auto &d : { dir, up }) if (!d.empty()) list_folder(d, f);
-            for (auto &p : f.programs) {
-                const CpsName *n = cps_name(lower(stem_of(p)));
-                if (n && (stem == lower(n->set) || stem == n->program || zip_has_game(file, *n))) all.programs.push_back(p);
-            }
-        } else if (x == "exe") {
-            const CpsName *n = cps_name(stem);
-            if (!n) continue;
-            list_folder(dir, f);
-            for (const char *sub : { "/Games", "/roms", "/rom" }) list_folder(dir + sub, f);
-            for (auto &z : f.zips) {
-                const std::string zs = lower(stem_of(z));
-                if (zs == lower(n->set) || zs == stem || zip_has_game(z, *n)) all.zips.push_back(z);
-            }
-        }
-    }
     std::map<std::string, std::vector<std::string>> zips;   /* ZIP name -> where, first found first */
     for (auto &z : all.zips) zips[lower(stem_of(z))].push_back(z);
 
@@ -662,14 +545,14 @@ void scan_cps(const std::vector<std::string> &rom_dirs, const std::vector<std::s
         const CpsName *n = cps_name(name);
         if (!n) {   /* a game cps2recomp got later: only beside its ROM set or in the launcher's own folders, by its own name */
             if (name.find("launcher") != std::string::npos || !zips.count(name)) continue;
-            const bool beside = dir == cps_dir() || exists(dir + "/" + name + ".zip") || exists(dir + "/roms/" + name + ".zip");
+            const bool beside = dir == cps_dir() || std::any_of(zips[name].begin(), zips[name].end(),
+                [&](const std::string &z) { return parent_of(z) == dir || parent_of(z) == dir + "/roms"; });
             if (!beside) continue;
         }
         programs.insert(name);
         if (listed.count(name)) continue;             /* the first place a game is found in wins */
         std::string rom;
         if (n) {
-            for (auto &f : files) if (rom.empty() && ext_of(f) == "zip" && zip_has_game(f, *n)) rom = f;   /* chosen by the player: before any other */
             std::vector<std::string> names = { lower(n->set), name, lower(n->parent) };
             for (auto &zn : names) if (rom.empty() && !zn.empty() && zips.count(zn))
                 for (auto &z : zips[zn]) if (zip_has_game(z, *n)) { rom = z; break; }
@@ -769,38 +652,26 @@ struct Scan {
     std::map<std::string, std::vector<std::string>> unpacked;   /* a packed file or folder -> the ZIPs made of it */
 };
 std::map<std::string, std::vector<std::string>> g_unpacked;
-Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::string> &files, bool behind, bool places)
+Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::string> &files, bool behind, bool nested)
 {
     Scan r;
     Found found;
-    for (auto &d : dirs) scan_dir(d, 0, r.games, found);
     std::set<std::string> seen;
-    for (auto &g : r.games) seen.insert(g.path);
-    for (auto &z : found.zips) seen.insert(z);
-    for (auto &p : found.programs) seen.insert(p);
-    for (auto &p : files) {
+    r.watch = ag::discovery::roots(games_folder(), ag::paths::roms(), dirs);
+    for (const auto &d : r.watch) scan_dir(d, nested ? 3 : 0, seen, r.games, found);
+    for (const auto &raw : files) {
+        const auto p = ag::discovery::checked(raw);
         struct stat st;
-        if (!seen.insert(p).second || stat(p.c_str(), &st) || S_ISDIR(st.st_mode)) continue;
+        if (p.empty() || !seen.insert(ag::discovery::key(p)).second ||
+            stat(p.c_str(), &st) || !S_ISREG(st.st_mode)) continue;
         scan_file(p, st, r.games, found, nullptr);
-    }
-    std::vector<std::string> watch;
-    if (places) {
-        std::set<std::string> done;                /* (looked through already) */
-        for (auto &d : dirs) done.insert(lower(d));
-        for (auto &p : seen) done.insert(lower(p));
-        for (auto &p : usual_places()) {
-            int left = 30000;
-            scan_place(p.dir, p.depth, left, done, r.games, found);
-            watch.push_back(p.dir);
-            done.insert(lower(p.dir));
-        }
     }
     if (behind) {   /* (on the other thread only: unpacking takes a while) */
         auto take = [&](const std::string &src, bool folder) {
-            if (g_scan_stop || src.rfind(unpacked_dir(), 0) == 0) return;
+            if (g_scan_stop || src.rfind(unpacked_dir(), 0) == 0 || ag::discovery::checked(src).empty()) return;
             for (auto &z : unpack_game(src, folder)) {
                 struct stat st;
-                if (stat(z.c_str(), &st)) continue;
+                if (ag::discovery::checked(z).empty() || stat(z.c_str(), &st)) continue;
                 scan_file(z, st, r.games, found, nullptr);
                 r.unpacked[src].push_back(z);
             }
@@ -813,8 +684,7 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
         }
         for (auto &d : loose) take(d, true);
     }
-    scan_cps(dirs, files, found, r.games, r.note, r.watch);
-    r.watch.insert(r.watch.end(), watch.begin(), watch.end());
+    scan_cps(found, r.games, r.note, r.watch);
     for (size_t i = 0; i < r.games.size(); i++) r.games[i].order = (int)i;
     std::sort(r.games.begin(), r.games.end(), [](const Game &a, const Game &b) { return lower(a.title) < lower(b.title); });
     return r;
@@ -823,7 +693,7 @@ std::map<std::string, std::string> g_bad;   /* id_key -> why the file cannot be 
 void apply_scan(Scan &r)
 {
     g_cps_note = r.note;
-    g_cps_watch = r.watch;
+    g_library_watch = r.watch;
     if (r.behind) g_unpacked = r.unpacked;
     std::lock_guard<std::mutex> lk(g_mx);
     for (auto &g : r.games) {
@@ -857,7 +727,7 @@ void rescan_behind(std::function<void()> done)
 void rescan()
 {
     if (g_scan.valid()) { g_scan_again = true; return; }   /* one at a time: the running one is followed by another */
-    Scan r = scan_all(g_cfg.rom_dirs, g_cfg.rom_files, false, false);
+    Scan r = scan_all(g_cfg.rom_dirs, g_cfg.rom_files, false, g_cfg.find_games);
     apply_scan(r);
 }
 
@@ -1267,6 +1137,11 @@ void online_door_args(std::vector<std::string> &extra, bool listed=false);
 void online_cps_room(std::vector<std::string> &extra, bool rules);
 void launch(const Game &g, bool interpreter, const std::vector<std::string> &extra)
 {
+    if (ag::discovery::checked(g.path).empty() ||
+        (g.sys == Sys::CPS && ag::discovery::checked(g.program).empty())) {
+        launcher_log("Game path unavailable or excluded; rescan the library.");
+        return;
+    }
     if (g.sys != Sys::CPS) {   /* the game writes its last screen there when it ends: its picture on the home screen */
         mkdirs(ag::paths::pictures());
         plat_setenv("ARCADE_LAST_PICTURE", last_picture_file(g).c_str());
@@ -1511,7 +1386,7 @@ void folder_browser(const std::string &dir, std::function<void(const std::string
     for (fs::directory_iterator it(fs::u8path(dir), error), end; !error && it != end; it.increment(error)) {
         std::string name = it->path().filename().u8string();
         std::error_code entry_error;
-        if (!name.empty() && name.front() != '.' && it->is_directory(entry_error)) subs->push_back(name);
+        if (!name.empty() && name.front() != '.' && !ag::discovery::reserved(name) && it->is_directory(entry_error)) subs->push_back(name);
     }
     std::sort(subs->begin(), subs->end(), [](const std::string &a, const std::string &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
     ui.push("SELECT FOLDER", [dir, subs, chosen]() {
@@ -1568,6 +1443,9 @@ void settings_page()
         }, "YOUR OWN PICTURE FOR A GAME: SAVE IT THERE AS <GAME>.PNG, FOR EXAMPLE KOF97.PNG"));
         for (size_t i = 0; i < g_cfg.rom_dirs.size(); i++) {
             std::string d = g_cfg.rom_dirs[i];
+            const auto valid = ag::discovery::checked(d);
+            if (ag::discovery::key(valid) == ag::discovery::key(games_folder()) ||
+                ag::discovery::key(valid) == ag::discovery::key(ag::paths::roms())) continue;
             Row r = neoui::page_row(d, [d]() {
                 ui.push("ROM FOLDER", [d]() {
                     std::vector<Row> rr;
@@ -1580,13 +1458,13 @@ void settings_page()
                     }, d));
                     return rr;
                 });
-            }, d + (exists(d) ? "" : "  (NOT FOUND)"));
-            if (!exists(d)) r.value_col = neoui::COL_RED;
+            }, d + (valid.empty() ? "  (EXCLUDED OR UNAVAILABLE)" : ""));
+            if (valid.empty()) r.value_col = neoui::COL_RED;
             rows.push_back(r);
         }
-        rows.push_back(neoui::choice("FIND GAMES BY ITSELF", { "OFF", "ON" }, []() { return g_cfg.find_games ? 1 : 0; },
+        rows.push_back(neoui::choice("SCAN SUBFOLDERS", { "OFF", "ON" }, []() { return g_cfg.find_games ? 1 : 0; },
                                      [](int v) { g_cfg.find_games = v != 0; save_settings(); rescan_behind(nullptr); },
-                                     "looks in Downloads, Desktop, Documents, beside the launcher and in folders like D:/Roms. nothing is moved or sent anywhere"));
+                                     "Search up to three levels inside the local games and roms folders and folders you add. Other locations are not searched automatically."));
         if (!g_cfg.rom_files.empty()) {
             Row r = neoui::page_row("SINGLE GAME FILES", []() {
                 ui.push("SINGLE GAME FILES", []() {
@@ -1597,7 +1475,7 @@ void settings_page()
                             g_cfg.rom_files.erase(std::remove(g_cfg.rom_files.begin(), g_cfg.rom_files.end(), f), g_cfg.rom_files.end());
                             save_settings(); rescan_behind(nullptr);
                             ui.say("TAKEN OFF THE LIST");
-                        }, f + (exists(f) ? "" : "  (NOT FOUND)"));
+                        }, f + (ag::discovery::checked(f).empty() ? "  (EXCLUDED OR UNAVAILABLE)" : ""));
                         rr.push_back(one);
                     }
                     return rr;
@@ -1610,10 +1488,8 @@ void settings_page()
         rows.push_back(neoui::action("ADD FOLDER", []() {
             size_t depth = ui.pages.size();
             folder_browser(browser_start(), [depth](const std::string &d) {
-                if (std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), d) == g_cfg.rom_dirs.end()) g_cfg.rom_dirs.push_back(d);
-                save_settings(); rescan_behind(nullptr);
                 pop_to(depth);
-                ui.say(g_cps_note.empty() ? "FOLDER ADDED: " + d : g_cps_note, g_cps_note.empty() ? 4000 : 10000);
+                add_paths({d});
             });
         }, "CD images (.chd, .cue, .iso, or packed in a .zip), cartridge sets (.zip, MAME/FBNeo naming) and .neo files"));
         rows.push_back(neoui::header("DISPLAY"));
@@ -3082,8 +2958,8 @@ void games_page()
         std::vector<Row> rows;
         std::vector<int> v = visible_games();
         std::lock_guard<std::mutex> lk(g_mx);
-        if (g_cfg.rom_dirs.empty() && v.empty()) {
-            rows.push_back(neoui::header("NO ROM FOLDERS YET"));
+        if (g_games.empty() && v.empty() && g_filter != F_FAVOURITES) {
+            rows.push_back(neoui::header("NO GAMES FOUND"));
             rows.push_back(neoui::action("ADD A FOLDER IN SETTINGS", []() { settings_page(); },
                                          "your own CD images and cartridge sets; nothing leaves this computer"));
             return rows;
@@ -3431,16 +3307,18 @@ void add_paths(const std::vector<std::string> &paths)
         for (auto &c : p) if (c == '\\') c = '/';
         while (p.size() > 3 && p.back() == '/') p.pop_back();
         struct stat st;
-        if (p.empty() || stat(p.c_str(), &st)) continue;
+        p = ag::discovery::checked(p);
+        if (p.empty()) { also("Choose a game location outside Version 2, development folders and linked folders."); continue; }
+        if (stat(p.c_str(), &st)) continue;
         if (S_ISDIR(st.st_mode)) { dirs.push_back(p); continue; }
         const std::string x = ext_of(p), name = (p.substr(p.rfind('/') + 1)), stem = lower(stem_of(p));
         if (x == "zip" && (stem == "neogeo" || stem == "aes" || stem == "neocdz")) also(name + " is the Neo Geo system file, not a game. Just keep it in the same folder as your Neo Geo games.");
-        else if (x == "exe" && stem.find("launcher") != std::string::npos) dirs.push_back(parent_of(p));   /* cps2recomp's own: the games are beside it */
+        else if (x == "exe" && stem.find("launcher") != std::string::npos) also("Use Add folder to select the game's folder, not another launcher.");
         else if (x == "zip" || x == "neo" || x == "chd" || x == "cue" || x == "iso" || x == "exe" || x == "7z" || x == "rar") files.push_back(p);
         else also(name + " is not a game file (.zip, .neo, .chd, .cue, .iso).");
     }
     if (files.empty() && dirs.empty()) { if (!said.empty()) ui.say(said, 14000); return; }
-    auto put = [](std::vector<std::string> &list, const std::string &p) { if (std::find(list.begin(), list.end(), p) == list.end()) { list.push_back(p); return true; } return false; };
+    auto put = ag::discovery::append;
     auto put_files = std::make_shared<std::vector<std::string>>();
     for (auto &d : dirs) put(g_cfg.rom_dirs, d);
     for (auto &f : files) if (put(g_cfg.rom_files, f)) put_files->push_back(f);
@@ -3536,6 +3414,7 @@ void choose_missing(const Game &g)
     std::vector<std::string> files, good;
     if (!arcade::pick_files_native(window_handle(), rom ? "Choose the ROM set of " + g.title + " (" + g.need + ")" : "Choose the game program " + g.need + " (made with cps2recomp)", rom ? 1 : 2, files)) return;
     for (auto &f : files) {
+        if (ag::discovery::checked(f).empty()) continue;
         const std::string stem = lower(stem_of(f));
         if (rom ? ext_of(f) == "zip" && (zip_has_game(f, *n) || stem == lower(n->set) || stem == n->program) : stem == n->program) good.push_back(f);
     }
@@ -4040,7 +3919,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             std::string title=nice(row.label);
             if(row.label=="COLOURS")title="Theme";
             if(row.label=="GAME PICTURES")title="Default game artwork";
-            if(row.label=="FIND GAMES BY ITSELF")title="Find games automatically";
+            if(row.label=="SCAN SUBFOLDERS")title="Scan subfolders";
             if(row.label=="LOOK")title="Neo Geo display filter";
             if(row.label=="SHAPE")title="Aspect ratio";
             if(row.label=="SIZE")title="Image scaling";
@@ -4954,10 +4833,10 @@ int gui_main(const char *argv0)
     signal(SIGPIPE, SIG_IGN);
 #endif
     load_settings();
-    {   /* the "games" folder beside the launcher is always looked through (made when it is not there): the place to
-           paste game files into. A "roms" folder beside the launcher counts too. */
+    if (!ag::discovery::checked(games_folder(), true).empty()) {
         mkdirs(games_folder());
-        if (!exists(games_folder() + "/PUT YOUR GAMES HERE.txt"))
+        if (!ag::discovery::checked(games_folder() + "/PUT YOUR GAMES HERE.txt", true).empty() &&
+            !exists(games_folder() + "/PUT YOUR GAMES HERE.txt"))
             if (FILE *f = fopen((games_folder() + "/PUT YOUR GAMES HERE.txt").c_str(), "wb")) {
                 fputs("Arcade Launcher looks in this folder every time it starts, and while it is open.\r\n\r\n"
                       "Paste your game files here, as they are (do not unpack them):\r\n"
@@ -4967,15 +4846,12 @@ int gui_main(const char *argv0)
                       "You can also keep games anywhere else: press \"+ Add games\" in the launcher and choose the files.\r\n", f);
                 fclose(f);
             }
-        for (const std::string &beside : { games_folder(), ag::paths::roms() })
-            if (exists(beside) && std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), beside) == g_cfg.rom_dirs.end())
-                g_cfg.rom_dirs.insert(g_cfg.rom_dirs.begin(), beside);
     }
     savedFrame=banner_frame();
     load_idcache();
     rescan(); refresh_meta();
     start_id_worker();
-    rescan_behind(nullptr);          /* the usual places, and what has to be unpacked: shown as soon as it is there */
+    rescan_behind(nullptr);          /* selected sources and packed games: shown as soon as it is there */
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -5182,11 +5058,10 @@ int gui_main(const char *argv0)
                 static std::map<std::string, long long> seen;
                 static bool first = true;
                 bool changed = false;
-                std::vector<std::string> folders = g_cfg.rom_dirs;
-                folders.insert(folders.end(), g_cps_watch.begin(), g_cps_watch.end());
-                for (auto &d : folders) {
+                for (const auto &d : g_library_watch) {
                     struct stat st;
-                    long long m = stat(d.c_str(), &st) ? -1 : (long long)st.st_mtime;
+                    long long m = ag::discovery::checked(d).empty() || stat(d.c_str(), &st)
+                                    ? -1 : (long long)st.st_mtime;
                     auto it = seen.find(d);
                     if (it == seen.end() || it->second != m) { changed |= !first; seen[d] = m; }
                 }

@@ -1,5 +1,6 @@
 /* ROM DAT files (datfile.h) */
 #include "datfile.h"
+#include "ag_discovery.h"
 
 #include <cctype>
 #include <cstdio>
@@ -181,6 +182,7 @@ std::map<std::string, DatEntry> dat_load_dir(const std::string &dir)
         std::string x = lower(name.substr(name.size() - 4));
         if (x != ".dat" && x != ".xml") continue;
         std::string p = dir + "/" + name;
+        if (!ag::discovery::child(p)) continue;
         struct stat st;
         if (stat(p.c_str(), &st) || !S_ISREG(st.st_mode) || st.st_size > 64 * 1024 * 1024) continue;
         FILE *f = fopen(p.c_str(), "rb");
