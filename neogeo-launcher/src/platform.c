@@ -1,5 +1,6 @@
 /* Operating system layer (see platform.h). */
 #include "platform.h"
+#include "ag_paths.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -161,7 +162,7 @@ void plat_init(void)
     exe_paths();
     {
         wchar_t *d = wide(s_dir);
-        if (d && wcslen(d) < MAX_PATH * 2) { swprintf(s_crash, sizeof s_crash / sizeof *s_crash, L"%ls/user/crash.txt", d); SetUnhandledExceptionFilter(crashed); }
+        if (d && wcslen(d) < MAX_PATH * 2) { swprintf(s_crash, sizeof s_crash / sizeof *s_crash, L"%ls" AG_CRASH, d); SetUnhandledExceptionFilter(crashed); }
         free(d);
     }
     /* a GUI program has no console: when started from one (cmd, PowerShell), print there (--version,
@@ -172,14 +173,15 @@ void plat_init(void)
         if (!freopen("CONOUT$", "w", stderr)) { }
     }
     char p[MAX_PATH * 4 + 32];
-    const char *sub[][2] = { { "XDG_CONFIG_HOME", "config" }, { "XDG_DATA_HOME", "data" },
-                             { "XDG_CACHE_HOME", "cache" }, { "TMP", "tmp" }, { "TEMP", "tmp" } };
-    snprintf(p, sizeof p, "%s/user", s_dir);
+    snprintf(p, sizeof p, "%s" AG_USER, s_dir);
     plat_mkdir(p);
-    for (size_t i = 0; i < sizeof sub / sizeof sub[0]; i++) {
-        snprintf(p, sizeof p, "%s/user/%s", s_dir, sub[i][1]);
+    const AgRoot roots[] = { AG_CONFIG_ROOT, AG_DATA_ROOT, AG_CACHE_ROOT, AG_TEMP_ROOT };
+    for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++) {
+        AgLocation loc = ag_location(roots[i]);
+        snprintf(p, sizeof p, "%s%s", s_dir, loc.portable);
         plat_mkdir(p);
-        plat_setenv(sub[i][0], p);
+        plat_setenv(loc.env, p);
+        if (roots[i] == AG_TEMP_ROOT) plat_setenv("TEMP", p);
     }
     /* HOME: where folder browsing starts (the user's profile; nothing is written there) */
     const char *prof = getenv("USERPROFILE");

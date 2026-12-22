@@ -52,6 +52,7 @@
 #include "recomp_rt.h"
 #include "input.h"
 #include "platform.h"
+#include "ag_paths.h"
 #include "ngl_net.h"
 
 #define NGL_EXIT_QUIT_ALL 10   /* exit status: the library (gui.cpp) quits as well */
@@ -237,8 +238,8 @@ const char **ngl_translator_argv(const char *disc, bool learn, const char *board
 {
     const char *ed = plat_exe_dir();
     plat_setenv("NGL_LAUNCHER_EXE", plat_exe_path());   /* ArcadeRecomp: the translator starts THIS program, whatever its file is called */
-    const char *cand[] = { "%s/../../tools/recomp_ngcd.py", "%s/../share/neogeo-launcher/tools/recomp_ngcd.py",
-                           "%s/tools/recomp_ngcd.py" };
+    const char *cand[] = { "%s/../../tools/recomp_ngcd.py", "%s" AG_INSTALLED AG_TOOLS "/recomp_ngcd.py",
+                           "%s" AG_TOOLS "/recomp_ngcd.py" };
     buf[1][0] = 0;
     for (int i = 0; i < 3 && !buf[1][0]; i++) {
         snprintf(buf[1], 1100, cand[i], ed);
@@ -248,7 +249,7 @@ const char **ngl_translator_argv(const char *disc, bool learn, const char *board
     if (!buf[1][0]) return NULL;
     plat_setenv("NGL_BIN_DIR", ed);  /* use the matching launcher and translator in out-of-tree builds */
 #ifdef _WIN32
-    snprintf(buf[0], 1100, "%s/python/python.exe", ed);
+    snprintf(buf[0], 1100, "%s" AG_PYTHON, ed);
 #else
     snprintf(buf[0], 1100, "python3");
 #endif
@@ -740,9 +741,8 @@ int main(int argc, char **argv)
     ng->dip_count[0] = ng->dip_count[1] = -1;
     for (int i = 0; i < 10; i++) ng->dip_opt[i] = -1;
     {
-        const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-        if (xdg && *xdg) snprintf(ng->save_dir, sizeof ng->save_dir, "%s/neogeo-launcher", xdg);
-        else if (home) snprintf(ng->save_dir, sizeof ng->save_dir, "%s/.local/share/neogeo-launcher", home);
+        const AgPath path = ag_storage_path(AG_DATA_ROOT, NULL);
+        if (path.base) snprintf(ng->save_dir, sizeof ng->save_dir, "%s%s" AG_STORAGE, path.base, path.suffix);
     }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dip") && i + 1 < argc) {
@@ -1043,9 +1043,8 @@ int main(int argc, char **argv)
     if (print_id || print_wait || print_dips || extract_dir || profile_path || export_neo) auto_recomp = false;
     if (!recomp_lib && !force_interp && !print_dips) {   /* look for the game library in the cache */
         uint32_t game_id = cart ? cart_id() : disc_id();
-        const char *xdg = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-        if (xdg && *xdg) snprintf(auto_lib, sizeof auto_lib, "%s/neogeo-launcher/recomp/%08x/game.so", xdg, game_id);
-        else if (home) snprintf(auto_lib, sizeof auto_lib, "%s/.cache/neogeo-launcher/recomp/%08x/game.so", home, game_id);
+        const AgPath path = ag_storage_path(AG_CACHE_ROOT, NULL);
+        if (path.base) snprintf(auto_lib, sizeof auto_lib, "%s%s" AG_STORAGE AG_RECOMP "/%08x/game.so", path.base, path.suffix, game_id);
 #ifdef NGL_AOT_ONLY_68K
         if (auto_recomp && !headless && auto_lib[0] && !current_library(auto_lib)) {
             if (!translate_before_play(disc, auto_lib)) return 2;

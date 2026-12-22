@@ -1,6 +1,7 @@
 /* Launcher settings (see settings.h). Plain "key=value" files, written atomically. */
 #include "settings.h"
 #include "platform.h"
+#include "ag_paths.h"
 
 #include <SDL.h>
 
@@ -83,9 +84,9 @@ static std::string env_or(const char *var, const std::string &fallback)
     return v && *v ? std::string(v) : fallback;
 }
 std::string home_dir() { return env_or("HOME", "/tmp"); }
-std::string config_dir() { return env_or("XDG_CONFIG_HOME", home_dir() + "/.config") + "/neogeo-launcher"; }
-std::string data_dir() { return env_or("XDG_DATA_HOME", home_dir() + "/.local/share") + "/neogeo-launcher"; }
-std::string cache_dir() { return env_or("XDG_CACHE_HOME", home_dir() + "/.cache") + "/neogeo-launcher"; }
+std::string config_dir() { return ag::paths::config(); }
+std::string data_dir() { return ag::paths::data(); }
+std::string cache_dir() { return ag::paths::cache(); }
 bool file_exists(const std::string &p) { struct stat st; return stat(p.c_str(), &st) == 0; }
 void make_dirs(const std::string &p)
 {
@@ -104,7 +105,7 @@ std::string file_stem(const std::string &p)
     return d == std::string::npos ? b : b.substr(0, d);
 }
 
-std::string exe_dir() { return plat_exe_dir(); }
+std::string exe_dir() { return ag::paths::package(); }
 
 /* the shader tree shipped with the launcher (third_party/shaders, installed as share/neogeo-launcher/shaders) */
 std::string bundled_shader_dir()
@@ -114,7 +115,7 @@ std::string bundled_shader_dir()
     if (done) return dir;
     done = true;
     const std::string e = exe_dir();
-    const std::string cands[] = { env_or("NGL_SHADER_ROOT", ""), e + "/shaders", e + "/../share/neogeo-launcher/shaders",
+    const std::string cands[] = { env_or("NGL_SHADER_ROOT", ""), e + "/shaders", e + AG_INSTALLED "/shaders",
                                   e + "/../../third_party/shaders", e + "/../third_party/shaders" };
     for (auto &c : cands) {
         if (c.empty() || !file_exists(c + "/LICENSES.md")) continue;
@@ -182,7 +183,7 @@ static std::string fmt_params(const ShaderParams &p)
 Settings load_settings()
 {
     Settings s;
-    read_kv(config_dir() + "/launcher.ini", [&](const std::string &k, const std::string &v) {
+    read_kv(ag::paths::settings(), [&](const std::string &k, const std::string &v) {
         int i = atoi(v.c_str());
         if (k == "rom_dir" && !v.empty()) s.rom_dirs.push_back(v);
         else if (k == "rom_file" && !v.empty()) s.rom_files.push_back(v);
@@ -253,7 +254,7 @@ void save_settings(const Settings &s)
     t += fmt_input(s.input);
     t += "shader_dir=" + s.shader_dir + "\nshader=" + s.shader + "\n";
     t += fmt_params(s.shader_params);
-    write_atomic(config_dir() + "/launcher.ini", t);
+    write_atomic(ag::paths::settings(), t);
 }
 
 const std::vector<int> &cpu_speed_values()
@@ -286,7 +287,7 @@ GameSettings load_game_settings(const std::string &name)
     GameSettings gs;
     NglInputMap input;
     ngl_input_defaults(&input);
-    read_kv(config_dir() + "/games/" + name + ".ini", [&](const std::string &k, const std::string &v) {
+    read_kv(ag::paths::game_settings() + "/" + name + ".ini", [&](const std::string &k, const std::string &v) {
         int i = atoi(v.c_str());
         if (k == "region") gs.region = std::clamp(i, -1, 2);
         else if (k == "system") gs.system = std::clamp(i, -1, 1);
@@ -305,7 +306,7 @@ GameSettings load_game_settings(const std::string &name)
 
 void save_game_settings(const std::string &name, const std::string &title, const GameSettings &gs)
 {
-    make_dirs(config_dir() + "/games");
+    make_dirs(ag::paths::game_settings());
     std::string t = "# " + title + "\n";
     char buf[64];
     snprintf(buf, sizeof buf, "region=%d\n", gs.region); t += buf;
@@ -319,7 +320,7 @@ void save_game_settings(const std::string &name, const std::string &title, const
     if (gs.cpu_speed != 100) { snprintf(buf, sizeof buf, "cpu_speed=%d\n", gs.cpu_speed); t += buf; }
     if (gs.input) t += fmt_input(*gs.input);
     t += fmt_params(gs.shader_params);
-    write_atomic(config_dir() + "/games/" + name + ".ini", t);
+    write_atomic(ag::paths::game_settings() + "/" + name + ".ini", t);
 }
 
 void save_game_controls(const std::string &name, const std::string &title, const std::optional<NglInputMap> &input)
@@ -332,7 +333,7 @@ void save_game_controls(const std::string &name, const std::string &title, const
 PlayStats load_play_stats(const std::string &name)
 {
     PlayStats ps;
-    read_kv(data_dir() + "/stats/" + name + ".ini", [&](const std::string &k, const std::string &v) {
+    read_kv(ag::paths::stats() + "/" + name + ".ini", [&](const std::string &k, const std::string &v) {
         long long i = atoll(v.c_str());
         if (k == "seconds") ps.seconds = std::max(0LL, i);
         else if (k == "last_played") ps.last_played = std::max(0LL, i);
@@ -342,16 +343,16 @@ PlayStats load_play_stats(const std::string &name)
 
 void save_play_stats(const std::string &name, const PlayStats &ps)
 {
-    make_dirs(data_dir() + "/stats");
+    make_dirs(ag::paths::stats());
     char buf[96];
     snprintf(buf, sizeof buf, "seconds=%lld\nlast_played=%lld\n", ps.seconds, ps.last_played);
-    write_atomic(data_dir() + "/stats/" + name + ".ini", buf);
+    write_atomic(ag::paths::stats() + "/" + name + ".ini", buf);
 }
 
 bool load_picture_uses_edges(const std::string &name)
 {
     bool edges = false;
-    read_kv(data_dir() + "/picture/" + name + ".ini", [&](const std::string &k, const std::string &v) {
+    read_kv(ag::paths::picture_settings() + "/" + name + ".ini", [&](const std::string &k, const std::string &v) {
         if (k == "uses_edges") edges = v == "1";
     });
     return edges;
@@ -359,8 +360,8 @@ bool load_picture_uses_edges(const std::string &name)
 
 void save_picture_uses_edges(const std::string &name)
 {
-    make_dirs(data_dir() + "/picture");
-    write_atomic(data_dir() + "/picture/" + name + ".ini", "uses_edges=1\n");
+    make_dirs(ag::paths::picture_settings());
+    write_atomic(ag::paths::picture_settings() + "/" + name + ".ini", "uses_edges=1\n");
 }
 
 } // namespace ngl

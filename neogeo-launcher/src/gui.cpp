@@ -63,6 +63,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include "platform.h"
+#include "ag_paths.h"
 #include "miniz.h"
 
 #define ARCADE_RELEASE "0.6"   /* the Arcade Launcher's own release; NGL_VERSION is the Neo Geo Launcher it is built on (both sides of a match compare that one) */
@@ -110,7 +111,7 @@ void launcher_log(const char *fmt, ...)
     static std::mutex m;
     std::lock_guard<std::mutex> lk(m);
     mkdirs(cache_dir());
-    FILE *f = fopen((cache_dir() + "/launcher.log").c_str(), "a");
+    FILE *f = fopen(ag::paths::log().c_str(), "a");
     if (!f) return;
     time_t t = time(nullptr);
     char ts[32];
@@ -402,8 +403,8 @@ const CpsName *cps_name(const std::string &program)
     for (auto &n : CPS_NAMES) if (program == n.program) return &n;
     return nullptr;
 }
-std::string cps_dir() { return std::string(plat_exe_dir()) + "/cps"; }
-std::string games_folder() { return std::string(plat_exe_dir()) + "/games"; }   /* ArcadeRecomp: the default place for game files */
+std::string cps_dir() { return ag::paths::cps(); }
+std::string games_folder() { return ag::paths::games(); }   /* ArcadeRecomp: the default place for game files */
 bool cps_set_name(const std::string &set)
 {
     for (auto &n : CPS_NAMES) if (set == lower(n.set) || set == n.program) return true;
@@ -481,7 +482,7 @@ std::map<std::string, std::string> read_titles(const std::string &dir)
 /* ---- games packed in another way: a .7z or .rar, a ZIP with the game's ZIP in it, a folder of unpacked ROM files.
    Made into a normal .zip once, in the launcher's own folder; the player's file stays as it is. "" when there is no
    game in it. */
-std::string unpacked_dir() { return cache_dir() + "/unpacked"; }
+std::string unpacked_dir() { return ag::paths::unpacked(); }
 void remove_tree(const std::string &dir)       /* (only ever a working folder of our own, inside unpacked_dir()) */
 {
     std::error_code ec;
@@ -736,7 +737,7 @@ std::string id_key(const Game &g) { return g.key() + (g.four_player == 0 ? "\t2p
 
 void load_idcache()
 {
-    FILE *f = fopen((cache_dir() + "/library_ids.tsv").c_str(), "r");
+    FILE *f = fopen(ag::paths::library_ids().c_str(), "r");
     if (!f) return;
     char line[4096];
     while (fgets(line, sizeof line, f)) {
@@ -752,7 +753,7 @@ void load_idcache()
 void save_idcache()
 {
     mkdirs(cache_dir());
-    std::string p = cache_dir() + "/library_ids.tsv", tmp = p + ".tmp";
+    std::string p = ag::paths::library_ids(), tmp = p + ".tmp";
     FILE *f = fopen(tmp.c_str(), "w");
     if (!f) return;
     for (auto &kv : g_idcache) fprintf(f, "%s\t%s\n", kv.first.c_str(), kv.second.c_str());
@@ -959,7 +960,7 @@ void start_id_worker()
     }).detach();
 }
 
-std::string game_cache(const Game &g) { return cache_dir() + "/recomp/" + g.id; }
+std::string game_cache(const Game &g) { return ag::paths::recomp() + "/" + g.id; }
 
 /* <game cache>/.running marks a translation in progress: created by whoever starts it, the translator writes
    its process id into it. A lock whose process is gone (computer switched off, crash, logout) is stale and
@@ -1267,14 +1268,14 @@ void online_cps_room(std::vector<std::string> &extra, bool rules);
 void launch(const Game &g, bool interpreter, const std::vector<std::string> &extra)
 {
     if (g.sys != Sys::CPS) {   /* the game writes its last screen there when it ends: its picture on the home screen */
-        mkdirs(cache_dir() + "/pictures");
+        mkdirs(ag::paths::pictures());
         plat_setenv("ARCADE_LAST_PICTURE", last_picture_file(g).c_str());
     }
     std::vector<std::string> args = { g_exe, g.path, "--scale", std::to_string(g_cfg.scale) };
     std::string log;
     if (g.sys == Sys::CPS) {
         /* a CPS game is its own program (cps2recomp's): what it keeps goes under the launcher's user folder */
-        const std::string keep = ngl::config_dir() + "/cps/" + g.set;
+        const std::string keep = ag::paths::cps_settings() + "/" + g.set;
         mkdirs(keep);
         args = { g.program, "--rom", g.path, "--eeprom", keep + "/eeprom.bin", "--settings", keep + "/settings.ini" };
         log = keep + "/game.log";
@@ -1300,7 +1301,7 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
     }
     /* a match: what the game says about the connection is kept (the last match's), to find out why one lagged or ended */
     if (g.sys != Sys::CPS)
-        for (auto &x : extra) if (x == "--host" || x == "--join") log = cache_dir() + "/online_log.txt";
+        for (auto &x : extra) if (x == "--host" || x == "--join") log = ag::paths::online_log();
     if (const char *test_log = getenv("NGL_GUI_TEST_GAME_LOG")) log = test_log;   /* test: what the game prints */
     std::vector<const char *> av;
     for (auto &a : args) av.push_back(a.c_str());
@@ -1562,8 +1563,8 @@ void settings_page()
         rows.push_back(neoui::action("OPEN THE GAMES FOLDER", []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); },
                                      "PASTE GAME .ZIP FILES THERE: THEY SHOW UP IN THE LIBRARY BY THEMSELVES"));
         rows.push_back(neoui::action("OPEN THE COVERS FOLDER", []() {
-            mkdirs(ngl::config_dir() + "/covers");
-            SDL_OpenURL(("file:///" + ngl::config_dir() + "/covers").c_str());
+            mkdirs(ag::paths::covers());
+            SDL_OpenURL(("file:///" + ag::paths::covers()).c_str());
         }, "YOUR OWN PICTURE FOR A GAME: SAVE IT THERE AS <GAME>.PNG, FOR EXAMPLE KOF97.PNG"));
         for (size_t i = 0; i < g_cfg.rom_dirs.size(); i++) {
             std::string d = g_cfg.rom_dirs[i];
@@ -1736,15 +1737,13 @@ std::string update_version, update_status;
 
 std::string update_helper()
 {
-#ifdef _WIN32
-    return std::string(plat_exe_dir()) + "/tools/update_launcher.py";
-#else
+#ifndef _WIN32
     if (!getenv("APPIMAGE")) return "";
-    return std::string(plat_exe_dir()) + "/../share/neogeo-launcher/tools/update_launcher.py";
 #endif
+    return ag::paths::updater();
 }
 
-std::string update_result_path() { return cache_dir() + "/update-result.txt"; }
+std::string update_result_path() { return ag::paths::update_result(); }
 
 bool updater_available()
 {
@@ -1770,7 +1769,7 @@ std::string read_update_line(const std::string &path)
 
 std::string update_request_path()
 {
-    return cache_dir() + "/update-" + std::to_string(getpid()) + ".log";
+    return ag::paths::update_log(getpid());
 }
 
 void start_update(bool install, bool automatic = false)
@@ -1782,7 +1781,7 @@ void start_update(bool install, bool automatic = false)
     }
     auto_install_pending = false;
 #ifdef _WIN32
-    std::string python = std::string(plat_exe_dir()) + "/python/python.exe";
+    std::string python = ag::paths::python();
 #else
     std::string python = "python3";
 #endif
@@ -1884,7 +1883,7 @@ const int kHostPort = 7845, kJoinPort = 7846;
    back with no frame run again (a frame run again costs a Neo Geo game much more than a CPS one) */
 int g_net_delay = 2;
 
-std::string online_result_file() { return cache_dir() + "/online_result.txt"; }
+std::string online_result_file() { return ag::paths::online_result(); }
 std::string code_game(const Game &g) { return lower(!g.set.empty() ? g.set : stem_of(g.path)); }
 std::string clipboard_text()
 {
@@ -2197,7 +2196,7 @@ std::string online_service()
     if (!found.empty() || (next && !SDL_TICKS_PASSED(SDL_GetTicks(), next))) return found;
     next = SDL_GetTicks() + 3000;
     if (!next) next = 1;
-    if (FILE *f = fopen((std::string(plat_exe_dir()) + "/online_service.txt").c_str(), "r")) {
+    if (FILE *f = fopen(ag::paths::service().c_str(), "r")) {
         char line[400];
         while (fgets(line, sizeof line, f)) {
             std::string t = line;
@@ -2605,7 +2604,7 @@ void online_join()
     for (size_t i = 0; i < rows.size(); i++) if (rows[i].label == "THE CODE" || rows[i].label == "JOIN WITH THE CODE") pg.sel = (int)i;
 }
 /* ---- the room: this player's name, who may join, the people played with -------------------------------- */
-std::string online_people_file() { return ngl::config_dir() + "/online_people.txt"; }
+std::string online_people_file() { return ag::paths::people(); }
 std::vector<std::string> online_people()
 {
     std::vector<std::string> out;
@@ -3215,7 +3214,7 @@ std::string cover_name_for(const Game &g)
     for (auto &c : cover_names) if (k == c.game) return c.cover;
     return "";
 }
-std::string official_cover_file(const Game &g) { return ngl::config_dir() + "/covers/official/" + pic_key(g) + ".png"; }
+std::string official_cover_file(const Game &g) { return ag::paths::official() + "/" + pic_key(g) + ".png"; }
 std::atomic<bool> g_cover_busy{false}, g_cover_new{false};
 void start_cover_worker()
 {
@@ -3238,7 +3237,7 @@ void start_cover_worker()
         }
     }
     if (jobs.empty()) { g_cover_busy = false; return; }
-    mkdirs(ngl::config_dir() + "/covers/official");
+    mkdirs(ag::paths::official());
     std::thread([jobs]() {
         for (auto &j : jobs) {
             int r = arcade::fetch_png(j.url.c_str(), j.file.c_str());
@@ -3269,7 +3268,7 @@ std::string pic_key(const Game &g)
     for (auto &c : k) if (!isalnum((unsigned char)c) && c != '-') c = '_';
     return k;
 }
-std::string last_picture_file(const Game &g) { return cache_dir() + "/pictures/" + pic_key(g) + ".bmp"; }
+std::string last_picture_file(const Game &g) { return ag::paths::pictures() + "/" + pic_key(g) + ".bmp"; }
 
 void pictures_look_again() { for (auto &kv : g_pics) kv.second.checked = 0; }
 void pictures_forget()
@@ -3281,7 +3280,7 @@ void pictures_forget()
 // User images are separate from automatic downloads and gameplay snapshots.
 std::string custom_game_file(const Game &g,bool banner)
 {
-    return ngl::config_dir()+"/artwork/"+pic_key(g)+(banner?"-banner.img":"-cover.img");
+    return ag::paths::artwork() + "/"+pic_key(g)+(banner?"-banner.img":"-cover.img");
 }
 
 const Pic *picture_for(const Game &g,bool banner=false)
@@ -3293,14 +3292,14 @@ const Pic *picture_for(const Game &g,bool banner=false)
     if (g_pic_loads >= 2) { g_pic_more = true; return p.tex ? &p : nullptr; }
     std::vector<std::string> files{custom_game_file(g,banner)};
     if (!banner) {
-        const std::string cover = ngl::config_dir() + "/covers/" + key;
+        const std::string cover = ag::paths::covers() + "/" + key;
         for (const char *x : { ".png", ".jpg", ".jpeg", ".bmp" }) files.push_back(cover + x);
         if (g_cfg.covers == 0) files.push_back(official_cover_file(g));
     }
     const size_t covers = files.size();
     if (!banner) {
         if (g.sys == Sys::CPS) {
-            const std::string keep = ngl::config_dir() + "/cps/" + g.set;
+            const std::string keep = ag::paths::cps_settings() + "/" + g.set;
             files.push_back(keep + "/picture.png");
             files.push_back(keep + "/saves/picture.png");
         } else files.push_back(last_picture_file(g));
@@ -3588,7 +3587,7 @@ LocalArt art[2],draftArt;
 int artSlot=0;
 bool artReset=false;
 std::filesystem::path art_file(int slot,bool draft=false){
-    return std::filesystem::u8path(ngl::config_dir())/(draft?"profile-preview.tmp":slot?"profile-banner.img":"profile-avatar.img");
+    return std::filesystem::u8path(ag::paths::profile(slot != 0, draft));
 }
 void discard_art(){
     draftArt.clear();
@@ -3599,7 +3598,7 @@ void discard_art(){
 int banner_frame()
 {
     int value=2;
-    if (FILE *f=plat_fopen((ngl::config_dir()+"/profile-frame.txt").c_str(),"r")){
+    if (FILE *f=plat_fopen(ag::paths::frame().c_str(),"r")){
         if (fscanf(f,"%d",&value)!=1) value=2;
         fclose(f);
     }
@@ -3619,7 +3618,7 @@ void save_art(){
     }
     if(artSlot==1){
         savedFrame=artReset?2:draftFrame;
-        FILE *f=plat_fopen((ngl::config_dir()+"/profile-frame.txt").c_str(),"w");
+        FILE *f=plat_fopen(ag::paths::frame().c_str(),"w");
         bool ok=f && fprintf(f,"%d",savedFrame)>0;
         if(f && fclose(f)!=0)ok=false;
         if(!ok)ui.say("BANNER POSITION COULD NOT BE SAVED");
@@ -4968,7 +4967,7 @@ int gui_main(const char *argv0)
                       "You can also keep games anywhere else: press \"+ Add games\" in the launcher and choose the files.\r\n", f);
                 fclose(f);
             }
-        for (const std::string &beside : { games_folder(), std::string(plat_exe_dir()) + "/roms" })
+        for (const std::string &beside : { games_folder(), ag::paths::roms() })
             if (exists(beside) && std::find(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), beside) == g_cfg.rom_dirs.end())
                 g_cfg.rom_dirs.insert(g_cfg.rom_dirs.begin(), beside);
     }

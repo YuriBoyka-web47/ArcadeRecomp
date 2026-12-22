@@ -1,0 +1,93 @@
+/* Arcade Games path policy. No filesystem writes, no cached environment values.
+ * Windows sets XDG roots in plat_init before any consumer resolves a path.
+ * Keep the Alpha 3 storage name until an explicit migration is available. */
+#pragma once
+#include <stdlib.h>
+
+#define AG_USER "/user"
+#define AG_CRASH AG_USER "/crash.txt"
+#define AG_STORAGE "/neogeo-launcher"
+#define AG_RECOMP "/recomp"
+#define AG_STATES "/states"
+#define AG_PYTHON "/python/python.exe"
+#define AG_TOOLS "/tools"
+#define AG_INSTALLED "/../share" AG_STORAGE
+
+typedef enum { AG_CONFIG_ROOT, AG_DATA_ROOT, AG_CACHE_ROOT, AG_TEMP_ROOT } AgRoot;
+typedef struct { const char *env, *portable, *fallback; } AgLocation;
+
+static inline AgLocation ag_location(AgRoot root)
+{
+    static const AgLocation locations[] = {
+        { "XDG_CONFIG_HOME", AG_USER "/config", "/.config" },
+        { "XDG_DATA_HOME",   AG_USER "/data",   "/.local/share" },
+        { "XDG_CACHE_HOME",  AG_USER "/cache",  "/.cache" },
+        { "TMP",             AG_USER "/tmp",    "/tmp" }
+    };
+    return locations[root];
+}
+
+/* Two parts so C callers can format directly into their existing buffers.
+ * Callers choose whether a missing HOME means /tmp or no default path. */
+typedef struct { const char *base, *suffix; } AgPath;
+static inline AgPath ag_storage_path(AgRoot root, const char *missing_home)
+{
+    AgLocation loc = ag_location(root);
+    const char *xdg = getenv(loc.env);
+    const char *home = getenv("HOME");
+    AgPath path = { home && *home ? home : missing_home, loc.fallback };
+    if (xdg && *xdg) {
+        path.base = xdg;
+        path.suffix = "";
+    }
+    return path;
+}
+
+#ifdef __cplusplus
+#include <string>
+#include "platform.h"
+namespace ag::paths {
+inline std::string storage(AgRoot root) {
+    const auto p = ag_storage_path(root, "/tmp");
+    return std::string(p.base) + p.suffix + AG_STORAGE;
+}
+inline std::string config() { return storage(AG_CONFIG_ROOT); }
+inline std::string data()   { return storage(AG_DATA_ROOT); }
+inline std::string cache()  { return storage(AG_CACHE_ROOT); }
+inline std::string package() { return plat_exe_dir(); }
+inline std::string games() { return package() + "/games"; }
+inline std::string roms() { return package() + "/roms"; }
+inline std::string cps() { return package() + "/cps"; }
+inline std::string service() { return package() + "/online_service.txt"; }
+inline std::string python() { return package() + AG_PYTHON; }
+inline std::string updater() {
+#ifdef _WIN32
+    return package() + AG_TOOLS "/update_launcher.py";
+#else
+    return package() + AG_INSTALLED AG_TOOLS "/update_launcher.py";
+#endif
+}
+inline std::string settings() { return config() + "/launcher.ini"; }
+inline std::string game_settings() { return config() + "/games"; }
+inline std::string cps_settings() { return config() + "/cps"; }
+inline std::string people() { return config() + "/online_people.txt"; }
+inline std::string covers() { return config() + "/covers"; }
+inline std::string official() { return covers() + "/official"; }
+inline std::string artwork() { return config() + "/artwork"; }
+inline std::string profile(bool banner, bool draft) {
+    return config() + (draft ? "/profile-preview.tmp" : banner ? "/profile-banner.img" : "/profile-avatar.img");
+}
+inline std::string frame() { return config() + "/profile-frame.txt"; }
+inline std::string stats() { return data() + "/stats"; }
+inline std::string picture_settings() { return data() + "/picture"; }
+inline std::string pictures() { return cache() + "/pictures"; }
+inline std::string unpacked() { return cache() + "/unpacked"; }
+inline std::string library_ids() { return cache() + "/library_ids.tsv"; }
+inline std::string recomp() { return cache() + AG_RECOMP; }
+inline std::string log() { return cache() + "/launcher.log"; }
+inline std::string online_log() { return cache() + "/online_log.txt"; }
+inline std::string online_result() { return cache() + "/online_result.txt"; }
+inline std::string update_result() { return cache() + "/update-result.txt"; }
+inline std::string update_log(int pid) { return cache() + "/update-" + std::to_string(pid) + ".log"; }
+}
+#endif

@@ -7,6 +7,7 @@
 #include "miniz.h"
 #include "recomp_rt.h"
 #include "platform.h"
+#include "ag_paths.h"
 #include <neogeorecomp/cpu.h>
 
 #include <errno.h>
@@ -109,10 +110,9 @@ void state_init(uint32_t *framebuf, size_t framebuf_bytes, uint32_t game_id)
 /* $XDG_DATA_HOME/neogeo-launcher/states/<game id>/slotN.state */
 const char *state_slot_path(int slot)
 {
-    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    const AgPath path = ag_storage_path(AG_DATA_ROOT, "/tmp");
     char base[900];
-    if (xdg && *xdg) snprintf(base, sizeof base, "%s/neogeo-launcher/states/%08x", xdg, s_game_id);
-    else snprintf(base, sizeof base, "%s/.local/share/neogeo-launcher/states/%08x", home ? home : "/tmp", s_game_id);
+    snprintf(base, sizeof base, "%s%s" AG_STORAGE AG_STATES "/%08x", path.base, path.suffix, s_game_id);
     snprintf(s_path, sizeof s_path, "%s/slot%d.state", base, slot);
     return s_path;
 }
