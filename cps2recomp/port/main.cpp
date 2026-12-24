@@ -7136,7 +7136,13 @@ static LONG WINAPI SayCrash(EXCEPTION_POINTERS *e) {
 }
 #endif
 
+#ifdef AG_CPS_MODULE
+// Called once in a fresh launcher worker, before the parent UI's SDL2 is initialized here.
+extern "C" __declspec(dllexport) int ag_dino_run_v1(int argc, char **argv) {
+    SDL_SetMainReady();
+#else
 int main(int argc, char **argv) {
+#endif
 #ifdef _WIN32
     // (a windowed program has no console: started from one, its output goes there, unless it was sent elsewhere)
     if (!GetStdHandle(STD_ERROR_HANDLE) && AttachConsole(ATTACH_PARENT_PROCESS)) {

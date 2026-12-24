@@ -82,6 +82,22 @@ add_executable(neogeo-launcher
   src/recomp_rt.c src/savestate.c src/gui.cpp src/online_code.cpp src/datfile.cpp src/settings.cpp src/neoui.cpp src/arcade_look.cpp src/controls_ui.cpp src/present.cpp src/fullscreen.cpp
   src/platform.c third_party/neogeorecomp/src/cpu.c)
 target_compile_definitions(neogeo-launcher PRIVATE NGL_VERSION="${NGL_VERSION}")
+option(AG_CPS_PILOT "Enable the isolated Windows dino ZIP pilot" OFF)
+if(AG_CPS_PILOT)
+  if(NOT WIN32)
+    message(FATAL_ERROR "The Arcade Games pilot requires Windows")
+  endif()
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(ag_catalog "${CMAKE_CURRENT_SOURCE_DIR}/../cps2recomp/dat/cps2recomp.dat")
+  set(ag_generator "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/pilot_catalog.py")
+  set(ag_header "${CMAKE_CURRENT_BINARY_DIR}/ag_dino.inc")
+  add_custom_command(OUTPUT "${ag_header}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${ag_generator}" "${ag_catalog}" "${ag_header}"
+    DEPENDS "${ag_generator}" "${ag_catalog}" VERBATIM)
+  target_sources(neogeo-launcher PRIVATE src/ag_cps_worker.cpp "${ag_header}")
+  target_include_directories(neogeo-launcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(neogeo-launcher PRIVATE AG_CPS_PILOT)
+endif()
 # --- ArcadeRecomp: online play. cps2recomp's netplay.cpp (GPL-3.0, src/net/README.md), unchanged, and the Neo Geo
 # machine behind it (src/ngl_net.cpp). A program built with it is under GPL-3.0 as a whole.
 add_library(nglnet STATIC src/net/port/netplay.cpp src/ngl_net.cpp)

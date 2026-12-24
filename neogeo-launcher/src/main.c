@@ -712,6 +712,12 @@ bool present_set_vsync(bool on);      /* true if vsync is active */
 int main(int argc, char **argv)
 {
     plat_init();
+#ifdef AG_CPS_PILOT
+    if (argc >= 2 && !strcmp(argv[1], "--ag-cps")) {
+        extern int ag_cps_worker(int argc, char **argv);
+        return ag_cps_worker(argc, argv);
+    }
+#endif
     SDL_SetMainReady();
     bool restarting = getenv("NGL_GAME_RESTART") != NULL;
     if (getenv("NGL_WIDE")) { video_wide_margin = atoi(getenv("NGL_WIDE")); video_wide_always = true; }   /* test: the wider view, columns more at each side */

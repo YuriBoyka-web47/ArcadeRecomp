@@ -66,6 +66,9 @@
 #include "ag_paths.h"
 #include "ag_discovery.h"
 #include "miniz.h"
+#ifdef AG_CPS_PILOT
+#include "ag_cps_pilot.h"
+#endif
 
 #define ARCADE_RELEASE "0.6"   /* the Arcade Launcher's own release; NGL_VERSION is the Neo Geo Launcher it is built on (both sides of a match compare that one) */
 
@@ -139,6 +142,7 @@ enum class Status { Unknown, Untranslated, Queued, Translating, Native, Failed, 
 struct Game {
     std::string path, title, set, year, maker;
     Sys sys = Sys::CD;
+    bool standalone = false;  // ZIP-only pilot: no external game program
     std::string program;      /* CPS: the game's own program (cps/<set>.exe); path is then the ROM set */
     long long size = 0, mtime = 0;
     std::string id;           /* empty until known */
@@ -534,6 +538,39 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     }
     all.programs.insert(all.programs.end(), walked.programs.begin(), walked.programs.end());
     all.zips.insert(all.zips.end(), walked.zips.begin(), walked.zips.end());
+#ifdef AG_CPS_PILOT
+    const auto *pilot = cps_name("dino");
+    if (!pilot) { note = "Missing pilot catalog entry."; return; }
+    // Prefer a complete copy over an earlier broken one. Never pair dino with
+    // a saved game EXE, even if the runtime is missing or the ZIP is corrupt.
+    Game picked;
+    std::vector<std::string> legacy;
+    for (const auto &zip : all.zips) {
+        if (g_scan_stop) return;
+        if (lower(stem_of(zip)) != "dino" && !zip_has_game(zip, *pilot)) {
+            legacy.push_back(zip);
+            continue;
+        }
+        if (!picked.path.empty() && picked.need.empty()) continue;
+        const auto result = ag::pilot::validate(zip, ag::pilot::dino);
+        if (!picked.path.empty() && result != ag::pilot::Result::ready) continue;
+        const auto need = ag::pilot::need(result);
+        picked.standalone = true;
+        picked.sys = Sys::CPS;
+        picked.path = zip;
+        picked.set = pilot->program;
+        picked.id = "cps-" + picked.set;
+        picked.title = pilot->title;
+        picked.need = need;
+        picked.status = need.empty() ? Status::Native : Status::Missing;
+    }
+    if (!picked.path.empty()) {
+        struct stat st;
+        if (!stat(picked.path.c_str(), &st)) { picked.size = st.st_size; picked.mtime = st.st_mtime; }
+        out.push_back(picked);
+    }
+    all.zips.swap(legacy); // A renamed pilot ZIP cannot be paired with a neighboring EXE.
+#endif
     std::map<std::string, std::vector<std::string>> zips;   /* ZIP name -> where, first found first */
     for (auto &z : all.zips) zips[lower(stem_of(z))].push_back(z);
 
@@ -542,6 +579,9 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     std::vector<std::pair<std::string, std::string>> no_rom;            /* title, the ZIP it needs */
     for (auto &p : all.programs) {
         const std::string name = lower(stem_of(p)), dir = parent_of(p);
+#ifdef AG_CPS_PILOT
+        if (name == "dino") continue;
+#endif
         const CpsName *n = cps_name(name);
         if (!n) {   /* a game cps2recomp got later: only beside its ROM set or in the launcher's own folders, by its own name */
             if (name.find("launcher") != std::string::npos || !zips.count(name)) continue;
@@ -594,6 +634,9 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     std::string roms_alone, programs_alone;
     int nr = 0, np = 0;
     for (auto &n : CPS_NAMES) {
+#ifdef AG_CPS_PILOT
+        if (&n == pilot) continue;
+#endif
         const bool has = programs.count(n.program) != 0;
         if (has && !listed.count(n.program)) {
             if (np++ < 3) programs_alone += std::string(np > 1 ? ", " : "") + n.set + ".zip";
@@ -1138,7 +1181,7 @@ void online_cps_room(std::vector<std::string> &extra, bool rules);
 void launch(const Game &g, bool interpreter, const std::vector<std::string> &extra)
 {
     if (ag::discovery::checked(g.path).empty() ||
-        (g.sys == Sys::CPS && ag::discovery::checked(g.program).empty())) {
+        (g.sys == Sys::CPS && !g.standalone && ag::discovery::checked(g.program).empty())) {
         launcher_log("Game path unavailable or excluded; rescan the library.");
         return;
     }
@@ -1149,10 +1192,13 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
     std::vector<std::string> args = { g_exe, g.path, "--scale", std::to_string(g_cfg.scale) };
     std::string log;
     if (g.sys == Sys::CPS) {
-        /* a CPS game is its own program (cps2recomp's): what it keeps goes under the launcher's user folder */
+        /* Preserve the same settings location for both launch paths. */
         const std::string keep = ag::paths::cps_settings() + "/" + g.set;
         mkdirs(keep);
-        args = { g.program, "--rom", g.path, "--eeprom", keep + "/eeprom.bin", "--settings", keep + "/settings.ini" };
+        if (g.standalone) {
+            if (!extra.empty()) return;  // offline pilot only
+            args = { g_exe, "--ag-cps", "play", g.path };
+        } else args = { g.program, "--rom", g.path, "--eeprom", keep + "/eeprom.bin", "--settings", keep + "/settings.ini" };
         log = keep + "/game.log";
     }
     if (g_cfg.fullscreen) args.push_back("--fullscreen");
@@ -1845,6 +1891,7 @@ void online_start()
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
     if (!g_on.hosting && !g_on.have_theirs) { ui.say("PASTE THE CODE FROM YOUR FRIEND FIRST"); return; }
     if (g_probe.valid()) { ui.say("ONE MOMENT: YOUR CODE IS BEING MADE"); return; }
+    if (g.standalone) { ui.say("THIS PILOT SUPPORTS OFFLINE PLAY ONLY"); return; }
     if (!get_ready(g, []() { online_start(); }, "Getting the game ready first (a few minutes, only this once). Then the match starts by itself.")) return;
     if (g_on.my_code.empty() && !online_make_code(g_on.hosting ? kHostPort : kJoinPort)) return;
     if (g_on.have_theirs) {
@@ -2122,6 +2169,7 @@ void online_start_with_service(const std::string &path, const std::string &join_
     Game g = game_copy(path);
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
     if (!g.need.empty()) { ui.say(upper(g.title) + " STILL NEEDS " + upper(g.need), 9000); return; }
+    if (g.standalone) { ui.say("THIS PILOT SUPPORTS OFFLINE PLAY ONLY"); return; }
     if (!get_ready(g, [path, join_code, listed]() { online_start_with_service(path, join_code, listed); },
                    join_code.empty() ? "Getting the game ready first (a few minutes, only this once). Then it hosts by itself and shows the code."
                                      : "Getting the game ready first (a few minutes, only this once). Then it joins by itself.")) return;
@@ -2830,13 +2878,17 @@ void game_options_page(const std::string &path)
         Game g = game_copy(path);
         std::vector<Row> rows;
         if (!g.need.empty()) {
-            rows.push_back(neoui::action(g.program.empty() ? "CHOOSE THE GAME PROGRAM" : "CHOOSE THE ROM SET", [g]() { choose_missing(g); }, "this game still needs " + g.need));
+            rows.push_back(neoui::action(!g.standalone && g.program.empty() ? "CHOOSE THE GAME PROGRAM" : "CHOOSE THE ROM SET", [g]() { choose_missing(g); }, "this game still needs " + g.need));
             rows.push_back(neoui::info("IT IS MISSING", upper(g.need)));
             return rows;
         }
         rows.push_back(neoui::action("PLAY", [path]() { play(path, false); }));
         rows.push_back(neoui::page_row("GAME ARTWORK", [g]() { game_art_page(g); },
                                        "Set a portrait cover and a separate widescreen banner for this game."));
+        if (g.standalone) {
+            rows.push_back(neoui::info("PLAY MODE", "OFFLINE PILOT"));
+            return rows;
+        }
         if (g.sys != Sys::CD) {
             rows.push_back(neoui::page_row("ONLINE: HOST A MATCH", [path]() { host_choice(path); },
                                            "Choose a private code or a public listing."));
@@ -3349,6 +3401,7 @@ void add_paths(const std::vector<std::string> &paths)
                 if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game the launcher knows.")); continue; }
                 if (!at->need.empty()) {
                     if (first_need.empty()) first_need = at->key();
+                    if (at->standalone) { add(name + " needs " + at->need + "."); continue; }
                     add(name + " is " + at->title + ". It still needs " + at->need + (at->program.empty() ? " (the game's program, made with cps2recomp)." : " (its ROM set)."));
                     continue;
                 }
@@ -3410,6 +3463,11 @@ void choose_missing(const Game &g)
 {
     const CpsName *n = cps_name(g.set);
     if (!n || g.need.empty()) return;
+    if (g.standalone) {
+        if (g.need == "Arcade Games runtime") { ui.say("REBUILD THE PILOT TO RESTORE THE RUNTIME"); return; }
+        add_files_dialog();
+        return;
+    }
     const bool rom = !g.program.empty();
     std::vector<std::string> files, good;
     if (!arcade::pick_files_native(window_handle(), rom ? "Choose the ROM set of " + g.title + " (" + g.need + ")" : "Choose the game program " + g.need + " (made with cps2recomp)", rom ? 1 : 2, files)) return;
@@ -4547,7 +4605,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 dl->AddTriangleFilled(p(px,by+10),p(px,by+24),p(px+11,by+17),IM_COL32_BLACK);
             }
             float bx=tx+112;
-            if(!bad&&!need&&g.sys!=Sys::CD){
+            if(!bad&&!need&&!g.standalone&&g.sys!=Sys::CD){
                 if(btn(bx,by,104,34,"Host match"))after=[key](){host_choice(key);};
                 bx+=112;
             }
@@ -4840,6 +4898,9 @@ int gui_main(const char *argv0)
             if (FILE *f = fopen((games_folder() + "/PUT YOUR GAMES HERE.txt").c_str(), "wb")) {
                 fputs("Arcade Launcher looks in this folder every time it starts, and while it is open.\r\n\r\n"
                       "Paste your game files here, as they are (do not unpack them):\r\n"
+#ifdef AG_CPS_PILOT
+                      "  - Cadillacs and Dinosaurs: complete World 930201 dino.zip (offline pilot)\r\n"
+#endif
                       "  - Neo Geo games: the game's .zip (for example kof97.zip) and the Neo Geo system file neogeo.zip\r\n"
                       "  - Neo Geo CD games: the game's folder or disc image\r\n\r\n"
                       "The games show up in the launcher's Library by themselves.\r\n"

@@ -349,7 +349,9 @@ int RunWindowed(Port &port) {
     // (the window: so many times the board's 224 lines, --scale's or the Display page's)
     const int scale = port.opt.scale > 0 ? port.opt.scale : WindowSize();
     // (the window's name: game.cfg's "title" where a game has one, else its name)
-#ifdef GAME_TITLE
+#ifdef AG_CPS_MODULE
+    const char *title = "Arcade Games - " GAME_NAME;
+#elif defined(GAME_TITLE)
     const char *title = GAME_TITLE;
 #else
     const char *title = GAME_NAME;

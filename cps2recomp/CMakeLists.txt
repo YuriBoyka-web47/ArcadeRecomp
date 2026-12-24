@@ -35,6 +35,21 @@ set(WORK_ROOT "${CMAKE_SOURCE_DIR}/work" CACHE PATH "With GAMES: where their gen
 
 # (macOS: 3.4.16 or later. 3.4.14's Metal GPU device takes a frame's fence still being worked on for one signalled, so
 # after the first frames every picture is skipped and the window stays black while the game runs and sounds)
+option(AG_CPS_PILOT "Build the standalone Arcade Games interpreter module (Windows dino pilot)" OFF)
+if (AG_CPS_PILOT)
+    if (NOT WIN32 OR NOT "${GAMES}" STREQUAL "dino")
+        message(FATAL_ERROR "The Arcade Games pilot requires Windows and -DGAMES=dino")
+    endif ()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # Isolated from any developer work/ directory containing translated game code.
+    set(WORK_ROOT "${CMAKE_CURRENT_BINARY_DIR}/ag-interpreter")
+    file(MAKE_DIRECTORY "${WORK_ROOT}/dino/gen")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS games/dino/game.cfg tools/gamecfg.py)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B tools/gamecfg.py --header
+                    "${WORK_ROOT}/dino/gen/game_info.h" dino
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+endif ()
+
 if (APPLE)
     find_package(SDL3 3.4.16 REQUIRED CONFIG)
 else ()
@@ -175,7 +190,15 @@ function(cps2recomp_game GAME GAME_DIR WORK_DIR)
     set(OWN ${PORT_SOURCES} ${GAME_SOURCES} ${GEN_SOURCES} ${GEN_Z80_SOURCES})
     # The game on cps2recomp's machine (machine/); classic CPS-1 uses the credited ymfm YM2151 library.
     # (Android: a library, which the game's activity loads and calls the main of)
-    if (ANDROID)
+    if (AG_CPS_PILOT)
+        if (NOT "${GEN_SOURCES}" STREQUAL "runtime/no_blocks.cpp" OR
+            NOT "${GEN_Z80_SOURCES}" STREQUAL "runtime/no_z80_blocks.cpp")
+            message(FATAL_ERROR "Unexpected generated code in interpreter-only pilot")
+        endif ()
+        add_library(${GAME} MODULE ${OWN} $<TARGET_OBJECTS:cps2recomp_toolkit>)
+        target_compile_definitions(${GAME} PRIVATE AG_CPS_MODULE SDL_MAIN_HANDLED)
+        set_target_properties(${GAME} PROPERTIES PREFIX "" OUTPUT_NAME "ag-dino-v1")
+    elseif (ANDROID)
         add_library(${GAME} SHARED ${OWN} $<TARGET_OBJECTS:cps2recomp_toolkit>)
     else ()
         add_executable(${GAME} ${OWN} $<TARGET_OBJECTS:cps2recomp_toolkit>)
@@ -186,7 +209,7 @@ function(cps2recomp_game GAME GAME_DIR WORK_DIR)
     target_compile_definitions(${GAME}-check PRIVATE CPS2RECOMP_CHECK)
     # (on Windows the game is a windowed program: no console window opens beside it, whether the launcher starts it
     # or a double click does)
-    if (WIN32)
+    if (WIN32 AND NOT AG_CPS_PILOT)
         set_target_properties(${GAME} PROPERTIES WIN32_EXECUTABLE ON)
         # (what the program is, whose and which version, and its manifest: port/windows/)
         file(STRINGS "${GAME_DIR}/game.cfg" GAME_NAME_LINE REGEX "^name *=" LIMIT_COUNT 1)
