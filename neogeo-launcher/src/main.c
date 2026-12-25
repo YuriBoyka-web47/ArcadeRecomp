@@ -553,6 +553,16 @@ static bool guide_bound(const NglInputMap *m, int p)
     return false;
 }
 
+/* ArcadeRecomp: 1 starts player 1's game here too, as in every other arcade game, next to Enter: while Enter is still
+   the start key and nobody has given 1 another job */
+static bool one_starts(const NglInputMap *m)
+{
+    if (m->key[0][NGI_START] != SDL_SCANCODE_RETURN) return false;
+    for (int p = 0; p < NGI_PLAYERS; p++)
+        for (int i = 0; i < NGI_COUNT; i++) if (m->key[p][i] == SDL_SCANCODE_1) return false;
+    return true;
+}
+
 /* the Neo Geo inputs of one player from the keyboard and that player's gamepad (input.h); bit i = NGI_UP..NGI_SELECT,
    so the low byte is the joystick and A-D as in REG_P1CNT, bit 8 start, bit 9 select; the combinations are
    folded into the buttons they press */
@@ -569,6 +579,7 @@ static unsigned player_bits(const NglInputMap *m, int p, const Uint8 *k, SDL_Gam
         }
         if (on) v |= 1u << i;
     }
+    if (p == 0 && k[SDL_SCANCODE_1] && one_starts(m)) v |= 1u << NGI_START;
     if (c) {                                      /* the left stick always moves */
         int ax = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX);
         int ay = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);

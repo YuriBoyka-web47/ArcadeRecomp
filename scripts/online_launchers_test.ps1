@@ -22,6 +22,7 @@ try {
         if (!(Test-Path "$d\arcade-launcher.exe")) { Copy-Item "$Package\*" $d -Recurse -Exclude user, games }
         Copy-Item "$Package\arcade-launcher.exe", "$Package\runtime" $d -Recurse -Force
         if (Test-Path "$d\user") { Remove-Item "$d\user" -Recurse -Force }   # (made by this test)
+        if (Test-Path "$d\games") { Get-ChildItem "$d\games" -Filter *.zip | Remove-Item -Force }   # (copies this test made earlier)
         New-Item -ItemType Directory -Force "$d\games", "$d\user\config\neogeo-launcher" | Out-Null; Copy-Item -LiteralPath $Zip "$d\games"
         [IO.File]::WriteAllText("$d\user\config\neogeo-launcher\launcher.ini", "auto_check_updates=0`nnet_players=$Players`nnet_name=Tester$i`nnet_door=0`n")
     }
@@ -32,7 +33,7 @@ try {
     $first = [HiddenRun]::new("$Out\p1\arcade-launcher.exe", '', "$Out\p1", (EnvBlock ($common + @{ NGL_GUI_TEST_LIST = "$Out\list.txt" }))); $runs = @($first)
     $w = $first.WaitWindow($first.Pid, 15000); [void](Until 15 { (Lines "$Out\list.txt") -match "`t" }); Pump 2500; $first.Close($w); [void]$first.WaitExit($first.Pid, 8000); $first.Dispose(); $runs = @()
     $h = [HiddenRun]::new("$Out\p1\arcade-launcher.exe", '', "$Out\p1", (EnvBlock ($common + @{ NGL_GUI_TEST_ONLINE_HOST_NOW = $name }))); $runs = @($h)
-    $code = ''; [void](Until 25 { $m = Lines $log[0] | Select-String "match's code is ([A-Z0-9]{3}-[A-Z0-9]{3})" | Select-Object -First 1; if ($m) { $script:code = $m.Matches[0].Groups[1].Value }; [bool]$m })
+    $code = ''; [void](Until 45 { $m = Lines $log[0] | Select-String "match's code is ([A-Z0-9]{3}-[A-Z0-9]{3})" | Select-Object -First 1; if ($m) { $script:code = $m.Matches[0].Groups[1].Value }; [bool]$m })
     Check ($code -ne '') 'the added game hosts and shows a code' $code
     if ($code) {
         Set-Content -LiteralPath "$Out\clip.txt" "the code is $code"

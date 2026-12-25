@@ -12,8 +12,8 @@
 | The King of Fighters '97 | kof97.zip | folder | pass | exact restore: pass | 2: pass |
 | The King of Fighters '97 Plus | kof97pls.zip, no neogeo.zip | folder | pass | not tested alone | 2: pass |
 | E-SRG 2.0.0 (free, GPL-3.0) | plain ZIP, and a ZIP in a ZIP | + Add games | pass after a fix | 8 of 8 | 2: pass |
-| NeoBaja (free, its maker's GitHub) | neodrift.zip | + Add games | title and demo: pass | not tested | not tested |
-| Warrior Man (free, its maker's page) | Warrior Man.neo | + Add games | demo: pass | not tested | not tested |
+| NeoBaja (free, its maker's GitHub) | neodrift.zip | + Add games | pass | exact restore: pass | 2: pass (without the launchers) |
+| Warrior Man (free, its maker's page) | Warrior Man.neo | + Add games | pass after a fix | exact restore: pass | 2: pass (without the launchers) |
 
 The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
 
@@ -30,11 +30,12 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 | Two people at one keyboard, each with their own keys: dino, sfa3 | pass (by picture) |
 | Replay, restore, rollback: dino, ffight, punisher, sfa, sfa3 | pass, every frame |
 | Restore and rollback: KOF '97 | pass, every frame |
-| Launcher to launcher with a code: sfa3 (2), kof97 (2), E-SRG (2), dino (4); one leaves, the host goes on | pass |
+| Launcher to launcher with a code: ffight, punisher, sfa, sfa3, kof97, E-SRG (2), dino (3 and 4); one leaves, the host goes on | pass |
 
 ## Found and fixed
 
-- E-SRG ended by itself when some buttons were pressed: its sound program jumps where the translator did not look. It could happen to any Neo Geo game.
+- E-SRG ended by itself when some buttons were pressed: its sound program jumps where the translator did not look. It could happen to any Neo Geo game; Warrior Man does it too.
+- Neo Geo games started with Enter only, while the read-me said 1. Now both start them.
 - Player 2 had no keys in the Capcom games.
 - A game that is only a ZIP could not host or join.
 - NeoBaja's file is called neodrift.zip and was listed as "Neo Drift Out". A ZIP that has a known game's name but none of its files is now listed under its file name.
