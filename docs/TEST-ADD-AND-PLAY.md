@@ -1,6 +1,6 @@
 # Add a game and play: test results
 
-25 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. Where to get the free games: TESTING-GUIDE.md. "Played" means coin, start and play with keys.
+25 and 26 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. Where to get the free games: TESTING-GUIDE.md. "Played" means coin, start and play with keys.
 
 | Game | File | Added with | Played | Saves | Online |
 |---|---|---|---|---|---|
@@ -14,7 +14,10 @@
 | E-SRG 2.0.0 (free, GPL-3.0) | plain ZIP, and a ZIP in a ZIP | + Add games | pass after a fix | 8 of 8 | 2: pass |
 | NeoBaja (free, its maker's GitHub) | neodrift.zip | + Add games | pass | exact restore: pass | 2: pass (without the launchers) |
 | Warrior Man (free, its maker's page) | Warrior Man.neo | + Add games | pass after a fix | exact restore: pass | 2: pass (without the launchers) |
-| 1ST Defence (free, its maker's page) | 1stdef-mame.zip | + Add games | pass | exact restore: pass | 2: pass (without the launchers) |
+| 1ST Defence (free, its maker's page) | 1stdef.7z as downloaded, and 1stdef-mame.zip | + Add games | pass | exact restore: pass | 2: pass (without the launchers) |
+| Seraph Zero (free, its maker's page) | the ZIP as downloaded | + Add games | pass | not tested | 2: pass (without the launchers) |
+| Bubble Open, demo (free, its maker's page) | the ZIP as downloaded | + Add games | pass | not tested | 2: pass (without the launchers) |
+| Blue And Red (free, its maker's page) | the ZIP as downloaded, .chd, .cue | + Add games | pass after fixes | not tested | 2: pass (without the launchers) |
 
 The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
 
@@ -32,7 +35,8 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 | Replay, restore, rollback: dino, ffight, punisher, sfa, sfa3 | pass, every frame |
 | Restore and rollback: KOF '97 | pass, every frame |
 | Launcher to launcher with a code: ffight, punisher, sfa, sfa3, kof97, E-SRG (2), dino (3 and 4); one leaves, the host goes on | pass |
-| The same through the real match service on the internet: dino (3 and 4) | pass |
+| The same through the real match service on the internet: kof97 (2), dino (3 and 4) | pass |
+| A part of a game that was not prepared: noted, prepared again and started again by itself | pass |
 | Every packet through that service's relay on the internet: sfa3 (2), dino (3 and 4) | pass, the same game on every frame |
 
 ## Found and fixed
@@ -43,10 +47,15 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 - A game that is only a ZIP could not host or join.
 - NeoBaja's file is called neodrift.zip and was listed as "Neo Drift Out". A ZIP that has a known game's name but none of its files is now listed under its file name.
 
+- Downloads as their makers pack them: a game in a ZIP in a ZIP, a `.neo` in a ZIP, and one ZIP with the same game for several machines. The game is listed once.
+- Blue And Red closed by itself. It reaches much of its program through addresses made while it runs, and the translator did not look there. If another game does something like it, the launcher now adds the missing part and starts the game again.
+- A `.chd` made from a plain `.iso` was refused with "could not read disc".
+- A file for another machine now gets a message that says what it is.
+- A prepared game keeps only what it needs: a big one takes 150 MB less.
+
 ## Open
 
 - KOF '97 online: a match's recorded controls played back offline give another game from the second frame on. Both players do agree on every frame, and restore and rollback are exact. The build before this change does the same.
 - Warrior Man's other file, WarriorMan_Darksoft.zip, is made for a flash cartridge and does not play. The launcher needs the .neo file.
-- 1ST Defence comes as a ZIP in a ZIP in a .7z. The launcher opens one layer less: unpack the .7z once.
 - Sea Fighter (free, for Neo Geo) starts with a black picture. Its author's page says it does not work any more.
 - **Not tested:** two PCs on two networks, controllers, sound from speakers.

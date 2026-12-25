@@ -1490,6 +1490,7 @@ int present_open(const char *game_path, int scale, bool fullscreen)
                            (fullscreen && !cfg.exclusive_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); return -1; }
     SDL_SetWindowTitle(win, ("Arcade Games - " + game_title).c_str());   /* (as the CPS games' windows) */
+    arcade::title_bar(win);
     if (fullscreen) set_game_fullscreen(true);
     if (const char *t = getenv("NGL_PRESENT_ASPECT")) cfg.aspect = std::clamp(atoi(t), 0, 5);   /* test: the picture's shape */
     if (const char *t = getenv("NGL_PRESENT_SIZE")) {   /* test: the window's size, "1280x540" */

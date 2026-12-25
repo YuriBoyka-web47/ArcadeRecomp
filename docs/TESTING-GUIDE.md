@@ -12,11 +12,15 @@ Their own makers give these away. We added and played each one with this launche
 | NeoBaja (racing) | https://github.com/gregcmartin/neobaja | `roms/neodrift.zip` |
 | E-SRG 2.0.0 | https://github.com/emmulator/neo-geo-e-srg/releases/tag/v2.0.0 | `e-srg-neogeo-2.0.0.zip` |
 | Warrior Man (racing, shooting, fighting) | https://nicoklem.itch.io/warrior-man | `Warrior Man.neo`, not the Darksoft or BackBit file |
-| 1ST Defence (tower defence, 2 players) | https://tss-homebrew-studios.itch.io/1st-defence-the-final-upgrade | unpack `1stdef.7z` once, then add `1stdef-mame.zip` |
+| 1ST Defence (tower defence, 2 players) | https://tss-homebrew-studios.itch.io/1st-defence-the-final-upgrade | `1stdef.7z` as downloaded |
+| Seraph Zero (shooter, 2 players) | https://nasprich.itch.io/seraph-zero | `Seraph Zero v1.0.zip` as downloaded |
+| Bubble Open, demo (tennis) | https://neslou.itch.io/bubble-open | the NeoSD file, `bubbleopen-demo1-neo-test.zip` |
+| Blue And Red (action) | https://kaijuwasp.itch.io/blue-and-red-fight-the-robots-arcade-edition | the whole ZIP as downloaded; its `.chd` and `.cue` also work |
 
 On itch.io, "No thanks, just take me to the downloads" gives the file without paying.
 
-All four are Neo Geo games. The first Play prepares the game; that can take a few minutes. After that it starts at once.
+All are Neo Geo games. A new game is prepared once, by itself, right after you add it (up to three at a time; more are
+prepared at their first Play). That took under a minute here. After that a game starts at once.
 
 **Capcom games:** we know of no free ones. Please test with the ZIPs you already own. We played `dino`, `ffight`, `sfa`,
 `sfa3u` and `punisheru`. The other 58 Capcom games in the package were only built and loaded, so your copies of those
@@ -27,7 +31,7 @@ tell us most. Please do not put game files in Git, issues or pull requests.
 Note pass, fail or not tested for each.
 
 1. **Add:** press "+ Add games", or put the file in the folder `games`. The game appears with the right name.
-2. **Play:** picture, sound, keyboard and a controller. Coin is 5, start is 1, F1 opens the menu.
+2. **Play:** double-click the game, or press Play. Picture, sound, keyboard and a controller. Coin is 5, start is 1, F1 opens the menu.
 3. **Keep:** close the launcher and open it again. The game is still there and does not need adding again.
 4. **Save:** F5 saves, F9 loads, F6 and F7 change the slot.
 5. **Continue:** close a game in the middle, then press Continue. It goes on where you were.

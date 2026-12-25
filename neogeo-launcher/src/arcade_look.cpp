@@ -16,6 +16,7 @@
 #include <wincodec.h>
 #include <shobjidl.h>
 #include <urlmon.h>
+#include <SDL_syswm.h>
 #endif
 
 namespace arcade {
@@ -183,6 +184,29 @@ void set_theme(bool light)
     ACCENT_SOFT = IM_COL32(243, 51, 64, 32);
 }
 static const bool g_theme_ready = (set_theme(false), true);
+
+void title_bar(SDL_Window *win)
+{
+#ifdef _WIN32
+    using Set = HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+    static const Set set = []() {
+        const HMODULE m = LoadLibraryExA("dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return m ? reinterpret_cast<Set>(reinterpret_cast<void *>(GetProcAddress(m, "DwmSetWindowAttribute"))) : nullptr;
+    }();
+    SDL_SysWMinfo info;
+    SDL_VERSION(&info.version);
+    if (!win || !set || !SDL_GetWindowWMInfo(win, &info)) return;
+    const HWND h = info.info.win.window;
+    const BOOL dark = !g_light;
+    const COLORREF back = BG & 0xffffff, words = TEXT & 0xffffff, edge = LINE & 0xffffff;   /* (ImU32 without its alpha is a COLORREF) */
+    if (FAILED(set(h, 20, &dark, sizeof dark))) set(h, 19, &dark, sizeof dark);   /* DWMWA_USE_IMMERSIVE_DARK_MODE; 19 before Windows 10 2004 */
+    set(h, 35, &back, sizeof back);          /* DWMWA_CAPTION_COLOR, _TEXT_COLOR, _BORDER_COLOR: Windows 11 */
+    set(h, 36, &words, sizeof words);
+    set(h, 34, &edge, sizeof edge);
+#else
+    (void)win;
+#endif
+}
 
 void grad_rect(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 c0, ImU32 c1, float rounding, ImDrawFlags corners, bool down)
 {

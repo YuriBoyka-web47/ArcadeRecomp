@@ -317,7 +317,7 @@ bool cart_probe(const char *zip_path, bool *kizuna)
     mz_zip_archive z;
     memset(&z, 0, sizeof z);
     if (!mz_zip_reader_init_file(&z, zip_path, 0)) return false;
-    bool have_p = false, have_c = false;
+    bool have_p = false, have_c = false, have_neo = false;
     uint32_t crcs[256];
     int nc = 0;
     for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); i++) {
@@ -325,6 +325,7 @@ bool cart_probe(const char *zip_path, bool *kizuna)
         if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_is_directory) continue;
         *kizuna |= kizuna_zip_program(st.m_uncomp_size, st.m_crc32);
         if (nc < 256) crcs[nc++] = st.m_crc32;
+        have_neo |= is_neo(st.m_filename);
         int num, k = classify(st.m_filename, &num);
         if (k == K_P && num >= 1) have_p = true;
         if (k == K_C) have_c = true;
@@ -334,7 +335,8 @@ bool cart_probe(const char *zip_path, bool *kizuna)
     const char *set = cart_stem(zip_path, stem);
     if (*kizuna) return true;
     if (!strcasecmp(set, "neogeo") || !strcasecmp(set, "neocdz") || !strcasecmp(set, "aes")) return false;
-    return find_layout(set) || (have_p && have_c) || layout_by_crc(crcs, nc);
+    /* (ArcadeRecomp: a download with a .neo in it, often beside the same game for other machines: not a set itself) */
+    return find_layout(set) || (have_p && have_c && !have_neo) || layout_by_crc(crcs, nc);
 }
 
 bool cart_have_lo;   /* 000-lo.lo loaded from the set (video_init then keeps ng->zoomy) */

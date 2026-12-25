@@ -15,8 +15,9 @@ PLAY
  3. Put your games in the folder "games", or press "+ Add games" for files
     or "Add folder" for a folder (it looks three folders deep). ZIPs may
     have any name. Folders with unpacked files, .7z and .rar work too.
- 4. Choose a ready entry and press Play. A Neo Geo game says "Prepare &
-    play" the first time: that takes a few minutes, once for each game.
+ 4. Double-click a ready entry, or choose it and press Play. A Neo Geo game
+    is prepared once, by itself, after you add it; that can take a few
+    minutes. "Prepare & play" does it at once.
     Neo Geo games start without the system file neogeo.zip too.
     Keys: arrows move, A attack, S jump, 5 coin, 1 start, F1 menu
     (Neo Geo: A S D F, and Enter starts too).

@@ -490,10 +490,15 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     char hex[16];
     snprintf(hex, sizeof hex, "%08x", h);
     const std::string dir = unpacked_dir() + "/" + hex, done = dir + "/done.txt";
+    const std::string nothing = dir + "/nothing-" ARCADE_RELEASE ".txt";   /* (looked through by this release: no game in it) */
+    if (exists(nothing)) return made;
     if (exists(done)) {
-        Found f;
-        list_folder(dir, f);
-        return f.zips;
+        if (DIR *o = opendir(dir.c_str())) {
+            while (dirent *e = readdir(o)) if (const std::string x = ext_of(e->d_name); x == "zip" || x == "neo") made.push_back(dir + "/" + e->d_name);
+            closedir(o);
+        }
+        std::sort(made.begin(), made.end());
+        return made;
     }
     const std::string x = folder ? "" : ext_of(src), stem = folder ? src.substr(src.rfind('/') + 1) : stem_of(src);
     auto roms_of = [](const std::string &d) {
@@ -504,25 +509,39 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         }
         return v;
     };
+    /* the games in a ZIP: ZIPs and .neo files, also in a ZIP in that ZIP. Of files with the same name (the same game for
+       other machines) the first is taken */
+    std::function<void(const std::string &, int)> open_zip = [&](const std::string &from, int depth) {
+        mz_zip_archive z;
+        memset(&z, 0, sizeof z);
+        if (!mz_zip_reader_init_file(&z, from.c_str(), 0)) return;
+        const std::string in = dir + "/opening" + std::to_string(depth);
+        for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && !g_scan_stop; i++) {
+            mz_zip_archive_file_stat fs;
+            if (!mz_zip_reader_file_stat(&z, i, &fs) || fs.m_is_directory) continue;
+            const std::string kind = ext_of(fs.m_filename);
+            if ((kind != "zip" && kind != "neo") || fs.m_uncomp_size > ((kind == "neo" ? 900ull : 300ull) << 20)) continue;
+            std::string n = fs.m_filename;
+            for (auto &c : n) if (c == '\\' || c == ':') c = '/';
+            n = n.substr(n.rfind('/') + 1);
+            const std::string to = dir + "/" + n, tmp = in + "/" + n;
+            if (std::find(made.begin(), made.end(), to) != made.end()) continue;
+            mkdirs(in);
+            if (mz_zip_reader_extract_to_file(&z, i, tmp.c_str(), 0)) {
+                if (known_zip(tmp)) { remove(to.c_str()); if (!plat_rename(tmp.c_str(), to.c_str())) made.push_back(to); }
+                else if (kind == "zip" && depth < 2) open_zip(tmp, depth + 1);
+            }
+            remove(tmp.c_str());
+        }
+        mz_zip_reader_end(&z);
+        if (exists(in)) remove_tree(in);
+    };
     if (folder) {
         std::vector<std::string> files = roms_of(src);
         mkdirs(dir);
         if (files.size() >= 4 && zip_files(files, dir + "/" + stem + ".zip")) made.push_back(dir + "/" + stem + ".zip");
-    } else if (x == "zip") {                       /* the game's ZIP in a ZIP */
-        mz_zip_archive z;
-        memset(&z, 0, sizeof z);
-        if (!mz_zip_reader_init_file(&z, src.c_str(), 0)) return made;
-        for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && !g_scan_stop; i++) {
-            mz_zip_archive_file_stat fs;
-            if (!mz_zip_reader_file_stat(&z, i, &fs) || fs.m_is_directory || ext_of(fs.m_filename) != "zip" || fs.m_uncomp_size > (300u << 20)) continue;
-            std::string n = fs.m_filename;
-            for (auto &c : n) if (c == '\\' || c == ':') c = '/';
-            n = n.substr(n.rfind('/') + 1);
-            mkdirs(dir);
-            if (!mz_zip_reader_extract_to_file(&z, i, (dir + "/" + n).c_str(), 0)) continue;
-            if (known_zip(dir + "/" + n)) made.push_back(dir + "/" + n); else remove((dir + "/" + n).c_str());
-        }
-        mz_zip_reader_end(&z);
+    } else if (x == "zip") {                       /* the game's ZIP or .neo in a ZIP */
+        open_zip(src, 0);
         if (made.empty()) return made;             /* (looked at again next time: cheap) */
     }
 #ifdef _WIN32
@@ -532,7 +551,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         const char *list[] = { tar.c_str(), "-tf", src.c_str(), nullptr };
         char *c = exists(tar) ? plat_capture(list) : nullptr;
         if (!c) return made;
-        bool game = false;
+        bool game = false, maybe = false, neo = false;
         int cps_parts = 0;
         std::stringstream lines(c);
         free(c);
@@ -541,15 +560,17 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
             const std::string s = lower(stem_of(l));
             cps_parts += cps_part(l);
             game |= cps_parts > 5 || rom_kind(l) == 'c' || (ext_of(l) == "zip" && (cart_title(s.c_str(), nullptr, nullptr) || cps_set_name(s)));
+            neo |= ext_of(l) == "neo";
+            maybe |= ext_of(l) == "zip" && st.st_size < (100 << 20);   /* (a ZIP with a name of its own: looked into, once) */
         }
-        if (!game) return made;
+        if (!game && !neo && !maybe) return made;
         const std::string in = dir + "/in";
         mkdirs(in);
         const char *take[] = { tar.c_str(), "-xf", src.c_str(), "-C", in.c_str(), nullptr };
         if (char *o = plat_capture(take)) free(o);
         std::function<void(const std::string &, int)> look = [&](const std::string &d, int depth) {
             std::vector<std::string> files = roms_of(d);
-            if (files.size() >= 4) {
+            if (files.size() >= 4 && !neo) {
                 const std::string n = d == in ? stem : d.substr(d.rfind('/') + 1), to = dir + "/" + n + ".zip";
                 if (zip_files(files, to)) made.push_back(to);
             }
@@ -561,7 +582,12 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
                     struct stat s;
                     if (!ag::discovery::child(p) || stat(p.c_str(), &s)) continue;
                     if (S_ISDIR(s.st_mode)) subs.push_back(p);
-                    else if (ext_of(p) == "zip" && known_zip(p)) { const std::string to = dir + "/" + e->d_name; if (!plat_rename(p.c_str(), to.c_str())) made.push_back(to); }
+                    else if (const std::string kind = ext_of(p); kind == "zip" || kind == "neo") {
+                        const std::string to = dir + "/" + e->d_name;
+                        if (std::find(made.begin(), made.end(), to) != made.end()) continue;
+                        if (known_zip(p)) { if (!plat_rename(p.c_str(), to.c_str())) made.push_back(to); }
+                        else if (kind == "zip") open_zip(p, 1);
+                    }
                 }
                 closedir(o);
             }
@@ -569,8 +595,26 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         };
         look(in, 0);
         remove_tree(in);
+        if (made.empty() && !game && !g_scan_stop) if (FILE *f = fopen(nothing.c_str(), "w")) fclose(f);
     }
 #endif
+    /* the same game for several machines in one download: listed once, from its first .neo */
+    if (std::any_of(made.begin(), made.end(), [](const std::string &p) { return ext_of(p) == "neo"; })) {
+        std::set<std::string> names;
+        made.erase(std::remove_if(made.begin(), made.end(), [&](const std::string &p) {
+            bool twice = false;
+            if (ext_of(p) == "neo") {
+                char name[34], maker[18];
+                unsigned year = 0;
+                twice = cart_neo_info(p.c_str(), name, maker, &year) && name[0] && !names.insert(lower(name)).second;
+            } else twice = !cart_title(cart_canonical_set(stem_of(p).c_str()), nullptr, nullptr) && !cart_identify(p.c_str()) && !cps_set_name(lower(stem_of(p)));
+#ifdef AG_CPS_PILOT
+            twice = twice && titles_of(p).empty();
+#endif
+            if (twice) remove(p.c_str());
+            return twice;
+        }), made.end());
+    }
     if (!made.empty()) {
         if (FILE *f = fopen(done.c_str(), "w")) { fprintf(f, "made from %s\n", src.c_str()); fclose(f); }
         launcher_log("unpacked %s: %d game file(s)", src.c_str(), (int)made.size());
@@ -1191,6 +1235,11 @@ void poll_jobs()
 {
     if (g_job && plat_poll(g_job, nullptr)) {
         remove(g_job_lock.c_str());
+        /* what only the preparation needed (for a big game 150 MB): the player's disk gets it back */
+        if (const std::string d = g_job_lock.substr(0, g_job_lock.rfind('/')); exists(d + "/game.so")) {
+            std::error_code e;
+            std::filesystem::remove_all(std::filesystem::u8path(d + "/gen"), e);
+        }
         plat_free(g_job);
         g_job = nullptr;
         g_job_path.clear();
@@ -1340,6 +1389,7 @@ bool poll_scan()
 
 /* ---------- playing -------------------------------------------------------- */
 plat_proc *g_game = nullptr;
+std::string g_played_key;          /* the running (or last) game */
 bool g_played_standalone = false;   /* the running (or last) game is a ZIP-only one */
 // External CPS programs do not run the launcher's built-in play timer.
 struct CpsSession {
@@ -1458,6 +1508,7 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
     g_game = plat_spawn(av.data(), log.empty() ? nullptr : log.c_str(), PLAT_GAME_WINDOW | (g.sys == Sys::CPS ? PLAT_NO_WINDOW : 0));
     if (g_game && g.sys == Sys::CPS)
         cps_session = {settings_name(g), (long long)std::time(nullptr), std::chrono::steady_clock::now()};
+    g_played_key = g.key();
     g_played_standalone = g_game && g.standalone;
     if (!g_game) launcher_log("play %s: %s", g.path.c_str(), plat_spawn_error());
 }
@@ -1697,7 +1748,7 @@ void settings_page()
         std::vector<Row> rows;
         rows.push_back(neoui::header("GENERAL"));
         rows.push_back(neoui::choice("COLOURS", { "DARK", "LIGHT" }, []() { return g_cfg.theme; },
-                                     [](int v) { g_cfg.theme = v; arcade::set_theme(v != 0); save_settings(); }));
+                                     [](int v) { g_cfg.theme = v; arcade::set_theme(v != 0); arcade::title_bar(g_win); save_settings(); }));
         rows.push_back(neoui::choice("TEXT SIZE", { "SMALL", "MEDIUM", "LARGE" }, []() { return g_cfg.text_size; },
                                      [](int v) { g_cfg.text_size = v; save_settings(); },
                                      "HOW BIG THE LAUNCHER'S TEXT AND BUTTONS ARE"));
@@ -3684,6 +3735,33 @@ void select_game(const std::string &key, bool missing)
     g_home_seen_sel = -2;
 }
 const char PLAYS[] = "This launcher plays Neo Geo, Neo Geo CD and Capcom CPS-1 and CPS-2 games.";
+/* what a ZIP without a known game holds, as far as its file names tell: "" or the start of a sentence's end */
+std::string what_it_is(const std::string &path)
+{
+    static const std::pair<const char *, const char *> kinds[] = {
+        { "appimage", "a program for Linux, not for Windows" }, { "deb", "a program for Linux, not for Windows" }, { "flatpak", "a program for Linux, not for Windows" },
+        { "dmg", "a program for the Mac, not for Windows" }, { "apk", "a program for Android, not for Windows" },
+        { "z64", "a Nintendo 64 game" }, { "n64", "a Nintendo 64 game" }, { "v64", "a Nintendo 64 game" }, { "sfc", "a Super Nintendo game" }, { "smc", "a Super Nintendo game" },
+        { "nes", "a Nintendo (NES) game" }, { "gba", "a Game Boy Advance game" }, { "gbc", "a Game Boy game" }, { "gb", "a Game Boy game" }, { "nds", "a Nintendo DS game" } };
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    if (ext_of(path) != "zip" || !mz_zip_reader_init_file(&z, path.c_str(), 0)) return "";
+    std::string is;
+    int chips = 0;
+    bool program = false;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && is.empty(); i++) {
+        mz_zip_archive_file_stat fs;
+        if (!mz_zip_reader_file_stat(&z, i, &fs) || fs.m_is_directory) continue;
+        const std::string x = ext_of(fs.m_filename);
+        for (auto &k : kinds) if (x == k.first) is = k.second;
+        program |= x == "exe" || x == "dll";
+        chips += x == "bin" || x == "rom" || (x.size() > 1 && isdigit((unsigned char)x.back()) && (x[0] == 'u' || x[0] == 'i'));
+    }
+    mz_zip_reader_end(&z);
+    if (is.empty() && chips >= 4 && !program) is = "an arcade game for another machine";
+    return is;
+}
+
 void add_paths(const std::vector<std::string> &paths)
 {
     std::vector<std::string> files, dirs;
@@ -3701,7 +3779,8 @@ void add_paths(const std::vector<std::string> &paths)
         if (x == "zip" && (stem == "neogeo" || stem == "aes" || stem == "neocdz")) also(name + " is the Neo Geo system file, not a game. Just keep it in the same folder as your Neo Geo games.");
         else if (x == "exe" && stem.find("launcher") != std::string::npos) also("Use Add folder to select the game's folder, not another launcher.");
         else if (x == "zip" || x == "neo" || x == "chd" || x == "cue" || x == "iso" || x == "exe" || x == "7z" || x == "rar") files.push_back(p);
-        else also(name + " is not a game file (.zip, .neo, .chd, .cue, .iso).");
+        else if (rom_kind(p) || cps_part(p)) also(name + " is one part of a game. Add the whole folder it is in: drop the folder here, or press Add folder.");
+        else also(name + " is not a game file (.zip, .7z, .rar, .neo, .chd, .cue, .iso).");
     }
     if (files.empty() && dirs.empty()) { if (!said.empty()) ui.say(said, 14000); return; }
     auto put = ag::discovery::append;
@@ -3737,7 +3816,7 @@ void add_paths(const std::vector<std::string> &paths)
                 if (cps) for (auto &g : g_games) if (!at && g.sys == Sys::CPS && g.set == cps->program && !g.need.empty()) at = &g;   /* (a part of a game that needs one more) */
                 if (at) cps = nullptr;
                 if (cps) { bad_files.push_back(f); add(std::string(cps->title) + " is already in your list."); continue; }   /* (another copy) */
-                if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game this launcher plays yet. " + std::string(PLAYS))); continue; }
+                if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : (what_it_is(f).empty() ? " is not a game this launcher plays yet. " : " holds " + what_it_is(f) + ". ") + std::string(PLAYS))); continue; }
                 if (!at->need.empty()) {
                     if (first_need.empty()) first_need = at->key();
                     if (at->standalone) { add(at->title + " needs the " + at->need + "."); continue; }
@@ -3755,6 +3834,13 @@ void add_paths(const std::vector<std::string> &paths)
                 g_cfg.rom_files.erase(std::remove(g_cfg.rom_files.begin(), g_cfg.rom_files.end(), f), g_cfg.rom_files.end());
             save_settings();
         }
+        /* a few new Neo Geo games are made ready at once, so that Play need not wait (a big folder: each at its first Play) */
+        std::vector<std::string> soon;
+        {
+            std::lock_guard<std::mutex> lk(g_mx);
+            for (auto &g : g_games) if (counted(g) && !before->count(g.key()) && g.sys != Sys::CPS && g.need.empty() && g.status != Status::Native && g.status != Status::Bad) soon.push_back(g.key());
+        }
+        if (soon.size() <= 3) for (auto &k : soon) enqueue(k);
         if (fresh.size() == 1) add("Added: " + fresh[0] + ".");
         else if (fresh.size() > 1) add(std::to_string(fresh.size()) + " games added.");
         int lacking = 0, there = 0;
@@ -5386,6 +5472,11 @@ int gui_main(const char *argv0)
     neoui::load_font(plat_exe_dir());
     arcade::load_fonts();
     arcade::set_theme(g_cfg.theme != 0);
+    arcade::title_bar(win);
+#ifdef _WIN32
+    io.MouseDoubleClickTime = std::max(0.3f, GetDoubleClickTime() / 1000.f);   /* as set in Windows, not ImGui's own shorter time */
+    io.MouseDoubleClickMaxDist = 12;
+#endif
     g_ren = ren;
     SDL_SetWindowMinimumSize(win, 760, 520);
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
@@ -5511,6 +5602,15 @@ int gui_main(const char *argv0)
                     check_everything();
                     ui.say("The game did not start. Checking its files again...");
                     rescan_behind([]() { ui.say("Done: the game's files are checked again"); });
+                }
+                else if (code == 12) {            /* it came to a part that was not prepared, and noted it (recomp_rt.c, strict_stop) */
+                    const Game g = game_copy(g_played_key);
+                    if (!g.path.empty() && !g.id.empty()) {
+                        remove((game_cache(g) + "/game.so").c_str());
+                        launcher_log("%s: a new part of the game was found; prepared again", g.path.c_str());
+                        if (g_online_game) { enqueue(g.key()); ui.say("The game came to a part that was not ready yet. It is being added now. Then start the match again.", 20000); }
+                        else get_ready(g, nullptr, "The game came to a part that was not ready yet. It is being added now, then the game starts again by itself.");
+                    }
                 }
                 else if (code == 2 || code == 3) ui.say("GAME STOPPED. CHECK THE TRANSLATION");
                 if (g_online_game) {              /* a match: why it could not be made, if the game said */
