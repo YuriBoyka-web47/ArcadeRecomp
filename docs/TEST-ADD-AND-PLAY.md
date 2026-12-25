@@ -1,0 +1,42 @@
+# Add a game and play: test results
+
+25 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. "Played" means coin, start and play with keys.
+
+| Game | File | Added with | Played | Saves | Online |
+|---|---|---|---|---|---|
+| Cadillacs and Dinosaurs (World 930201) | dino.zip | folder | pass | see the end | 2, 3 and 4 players: pass |
+| Final Fight (World, set 1) | ffight.zip | folder | pass | not tested alone | 2: pass |
+| The Punisher (USA 930422) | punisheru.zip | + Add games | pass | 8 of 8 | 2: pass |
+| Street Fighter Alpha | sfa.zip | folder | pass | not tested alone | 2: pass |
+| Street Fighter Alpha 3 (USA) | sfa3u.zip | + Add games | pass | 8 of 8 | 2: pass |
+| The King of Fighters '97 | kof97.zip | folder | pass | exact restore: pass | 2: pass |
+| The King of Fighters '97 Plus | kof97pls.zip, no neogeo.zip | folder | pass | not tested alone | 2: pass |
+| E-SRG 2.0.0 (free, GPL-3.0) | plain ZIP, and a ZIP in a ZIP | + Add games | pass after a fix | 8 of 8 | see the end |
+
+The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
+
+## What was checked
+
+| Case | Result |
+|---|---|
+| A game split over two folders is joined, and still there after a restart | pass |
+| A part is missing: the ZIP that has it is named; adding it makes the game ready | pass |
+| A `.rar` made by WinRAR | pass |
+| Added games are still there after a restart, also in a folder with accents in its name | pass |
+| Continue: The Punisher goes on where it was closed | pass (by picture) |
+| Three people at one PC, nothing set; four with Players set to four | pass (by picture) |
+| Replay, restore, rollback: dino, ffight, punisher, sfa, sfa3 | pass, every frame |
+| Restore and rollback: KOF '97 | pass, every frame |
+| Launcher to launcher with a code: sfa3 (2), kof97 (2), dino (4); one leaves, the host goes on | pass |
+
+## Found and fixed
+
+- E-SRG ended by itself when some buttons were pressed: its sound program jumps where the translator did not look. It could happen to any Neo Geo game.
+- Player 2 had no keys in the Capcom games.
+- A game that is only a ZIP could not host or join.
+
+## Open
+
+- KOF '97 online: a match's recorded controls played back offline give another game from the second frame on. Both players do agree on every frame, and restore and rollback are exact. The build before this change does the same.
+- Sea Fighter (free, for Neo Geo) starts with a black picture. Its author's page says it does not work any more.
+- **Not tested:** two PCs on two networks, the public match service, controllers, sound from speakers.

@@ -19,6 +19,8 @@ PLAY
     play" the first time: that takes a few minutes, once for each game.
     Neo Geo games start without the system file neogeo.zip too.
     Keys: arrows move, A attack, S jump, 5 coin, 1 start, F1 menu,
+    Player 2: I J K L move, F G H and V B N attack, 6 coin, 2 start (Neo Geo:
+    7 8 9 0 attack). Players 3 and 4 use controllers.
     F5 save, F9 load, F6 and F7 change the slot (the same in every game).
     To leave: close the window, or F1, Quit, then Enter. The game remembers
     where you were: "Continue" goes on from there, "Play" starts it anew.

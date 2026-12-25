@@ -2,6 +2,7 @@
 // A one-shot child of Arcade Games. No UI SDL2 initialization and no runner
 // path or arbitrary port options from a game, ZIP, user setting or network peer.
 #include "ag_cps_pilot.h"
+#include "ag_cps_match.h"
 #include <shellapi.h>
 #include <cstdio>
 #include <cstring>
@@ -9,18 +10,18 @@
 extern "C" int ag_cps_worker(int argc, char **argv)
 {
     namespace fs = std::filesystem;
-    // check <game>, test <game> <zip>, play <game> <zip> [--fullscreen] [--continue]; the game is one of the reviewed list
+    // check <game>, test <game> <zip>, play <game> <zip> [--fullscreen] [--continue, or the words of a match]; the game is one of the reviewed list
     if (argc < 4) return 2;
     const std::string mode = argv[2];
     const auto *title = ag::pilot::find(argv[3]);
     const bool probe = mode == "check" && argc == 4;
     const bool test = mode == "test" && argc == 5;
     bool play = mode == "play" && argc >= 5, full = false, go_on = false;
-    for (int i = 5; i < argc; ++i) {
-        bool &option = !strcmp(argv[i], "--continue") ? go_on : full;
-        if (option || (strcmp(argv[i], "--continue") && strcmp(argv[i], "--fullscreen"))) play = false;
-        option = true;
-    }
+    std::vector<std::string> match;
+    int more = 5;
+    if (play && more < argc && !strcmp(argv[more], "--fullscreen")) { full = true; ++more; }
+    if (play && more < argc && !strcmp(argv[more], "--continue")) { go_on = true; ++more; }
+    if (play && more < argc && (go_on || !title || !title->online || !ag::pilot::match_words(argc - more, argv + more, match))) play = false;
     if (!title || (!probe && !test && !play)) return 2;
     auto fail = [play](int status, const char *message) {
         fprintf(stderr, "Arcade Games: %s\n", message);
@@ -66,6 +67,7 @@ extern "C" int ag_cps_worker(int argc, char **argv)
     if (title->second) words.insert(words.end(), {"--rom2", zip});
     if (test) words.insert(words.end(), {"--headless", "--frames", "600", "--mute", "--stats"});
     if (play && full) words.push_back("--fullscreen");
+    words.insert(words.end(), match.begin(), match.end());
     if (play && go_on) words.insert(words.end(), {"--state-load", "0:" + prefix + "auto.bin", "--continue"});
     std::vector<char *> args;
     for (auto &w : words) args.push_back(w.data());

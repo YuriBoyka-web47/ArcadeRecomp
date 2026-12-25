@@ -20,9 +20,9 @@ def titles(path):
     rows = [[f.strip() for f in line.split("|")] for line in Path(path).read_text(encoding="ascii").splitlines()
             if line.strip() and not line.startswith("#")]
     for row in rows:
-        if len(row) != 5 or not re.fullmatch(r"[a-z0-9_]+", row[0]) or not re.fullmatch(r"[A-Za-z0-9,. -]+", row[1]):
+        if len(row) != 6 or not re.fullmatch(r"[a-z0-9_]+", row[0]) or not re.fullmatch(r"[A-Za-z0-9,. -]+", row[1]):
             raise ValueError(f"Invalid title: {row}")
-        if not re.fullmatch(r"[1-9][0-9]*", row[2]) or not re.fullmatch(r"[1-9][0-9]*", row[3]) or row[4] not in ("offline", "either"):
+        if not re.fullmatch(r"[1-9][0-9]*", row[2]) or not re.fullmatch(r"[1-9][0-9]*", row[3]) or row[4] not in ("offline", "either") or row[5] not in ("yes", "no"):
             raise ValueError(f"Invalid title: {row}")
     if not rows or len({r[0] for r in rows}) != len(rows):
         raise ValueError("No titles, or one named twice")
@@ -50,7 +50,7 @@ def sets_of(game):
 def generate(catalog, listed, output):
     root = {g.get("name"): g for g in ElementTree.parse(catalog).getroot().findall("game")}
     parts, sets, table, seen = "", "", "", {}
-    for name, revision, count, version, play in titles(listed):
+    for name, revision, count, version, play, online in titles(listed):
         rows, second = "", gamecfg.load(name).get("extra_set", "")   # (a game that reads another game's files too)
         for n, (rom_set, first) in enumerate(sets_of(name)):
             game = root.get(rom_set)
@@ -79,7 +79,7 @@ def generate(catalog, listed, output):
             parts += f"inline constexpr Part ag_{name}_{n}_parts[] = {{\n{lines}}};\n"
             rows += f'    {{"{rom_set}", "{text}", "{game.get("cloneof") or ""}", ag_{name}_{n}_parts, {len(had)}}},\n'
         sets += f"inline constexpr Set ag_{name}_sets[] = {{\n{rows}}};\n"
-        table += f'    {{"{name}", "{revision}", {version}, ag_{name}_sets, {n + 1}, {str(play == "either").lower()}, {str(bool(second)).lower()}}},\n'
+        table += f'    {{"{name}", "{revision}", {version}, ag_{name}_sets, {n + 1}, {str(play == "either").lower()}, {str(bool(second)).lower()}, {str(online == "yes").lower()}}},\n'
     Path(output).write_text(f"{parts}{sets}inline constexpr Title titles[] = {{\n{table}}};\n", encoding="ascii")
 
 

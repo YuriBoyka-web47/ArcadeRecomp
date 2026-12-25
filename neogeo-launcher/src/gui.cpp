@@ -1372,6 +1372,20 @@ bool has_progress(const Game &g)
     if (g.sys == Sys::CPS) return g.standalone && exists(ag::paths::cps_settings() + "/" + g.set + "/auto.bin");
     return !g.id.empty() && exists(ag::paths::states() + "/" + g.id + "/slot0.state");
 }
+/* a game played from its ZIP hosts and joins only when its online play was tested (scripts/pilot_titles.txt) */
+bool offline_only(const Game &g)
+{
+    if (!g.standalone) return false;
+    const auto *t = ag::pilot::find(g.set);
+    return !t || !t->online;
+}
+/* the file with a CPS game's code: its program, or its part of this launcher */
+std::string cps_code(const Game &g)
+{
+    if (!g.standalone) return g.program;
+    const auto *t = ag::pilot::find(g.set);
+    return t ? ag::pilot::module(*t) : "";
+}
 void pictures_look_again();
 void online_options_page();
 void online_name_page();
@@ -1398,7 +1412,7 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
         const std::string keep = ag::paths::cps_settings() + "/" + g.set;
         mkdirs(keep);
         if (g.standalone) {
-            if (!extra.empty() && extra != std::vector<std::string>{ "--continue" }) return;  // offline pilot only
+            if (!extra.empty() && extra != std::vector<std::string>{ "--continue" } && offline_only(g)) return;   // (its worker checks every word again)
             args = { g_exe, "--ag-cps", "play", g.set, g.path };
             if (extra.empty() && g_cfg.auto_load_state && has_progress(g)) args.push_back("--continue");
         } else args = { g.program, "--rom", g.path, "--eeprom", keep + "/eeprom.bin", "--settings", keep + "/settings.ini" };
@@ -2047,7 +2061,7 @@ int cps_online_most(const Game &g)
         { "slammast", 4 }, { "mbombrd", 4 }, { "ffightae", 3 },
     };
     for (const auto &m : kMost)
-        if (g.set == m.set) return cps_program_has(g.program, "online_players") ? m.most : 2;
+        if (g.set == m.set) return cps_program_has(cps_code(g), "online_players") ? m.most : 2;
     return 2;
 }
 
@@ -2104,7 +2118,7 @@ void online_start()
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
     if (!g_on.hosting && !g_on.have_theirs) { ui.say("PASTE THE CODE FROM YOUR FRIEND FIRST"); return; }
     if (g_probe.valid()) { ui.say("ONE MOMENT: YOUR CODE IS BEING MADE"); return; }
-    if (g.standalone) { ui.say("This game plays offline only for now."); return; }
+    if (offline_only(g)) { ui.say("Online play of this game is not tested yet: it plays on this PC only."); return; }
     if (!get_ready(g, []() { online_start(); }, "Getting the game ready first (a few minutes, only this once). Then the match starts by itself.")) return;
     if (g_on.my_code.empty() && !online_make_code(g_on.hosting ? kHostPort : kJoinPort)) return;
     if (g_on.have_theirs) {
@@ -2127,7 +2141,7 @@ void online_start()
         std::string service = "off";
         if (g_on.have_theirs) {
             std::vector<std::string> where = g_on.theirs.addresses;
-            if (!g_on.hosting && !cps_has_our_change(g.program)) {
+            if (!g_on.hosting && !cps_has_our_change(cps_code(g))) {
                 /* a cps2recomp build of somebody else's: the launcher holds the port the reply code named */
                 const std::string at = online::bridge_start(g_on.probe.port, where);
                 if (at.empty()) { ui.say("COULD NOT START THE MATCH: UDP PORT " + port + " IS IN USE. MAKE A NEW CODE", 9000); return; }
@@ -2382,7 +2396,7 @@ void online_start_with_service(const std::string &path, const std::string &join_
     Game g = game_copy(path);
     if (g.path.empty()) { ui.say("NO GAME CHOSEN"); return; }
     if (!g.need.empty()) { ui.say(upper(g.title) + " STILL NEEDS " + upper(g.need), 9000); return; }
-    if (g.standalone) { ui.say("This game plays offline only for now."); return; }
+    if (offline_only(g)) { ui.say("Online play of this game is not tested yet: it plays on this PC only."); return; }
     if (!get_ready(g, [path, join_code, listed]() { online_start_with_service(path, join_code, listed); },
                    join_code.empty() ? "Getting the game ready first (a few minutes, only this once). Then it hosts by itself and shows the code."
                                      : "Getting the game ready first (a few minutes, only this once). Then it joins by itself.")) return;
@@ -2513,7 +2527,7 @@ std::vector<std::pair<std::string, std::string>> online_games()   /* title, key 
     std::vector<std::pair<std::string, std::string>> list;
     std::lock_guard<std::mutex> lk(g_mx);
     for (auto &g : g_games)
-        if (counted(g) && !g.standalone && g.sys != Sys::CD && g.status != Status::Bad) list.push_back({ g.title, g.key() });
+        if (counted(g) && !offline_only(g) && g.sys != Sys::CD && g.status != Status::Bad) list.push_back({ g.title, g.key() });
     std::sort(list.begin(), list.end());
     return list;
 }
@@ -2687,9 +2701,9 @@ void online_page()
                 },"Shared player preference, capped by this game."));
         }
         const bool waiting = !g_host_key.empty() && play_after_translation == g_host_key && g_when_ready;
-        const bool cannot_ask = g.sys == Sys::CPS && !g.path.empty() && g_cfg.net_door != 1 && !cps_has_our_change(g.program);
+        const bool cannot_ask = g.sys == Sys::CPS && !g.path.empty() && g_cfg.net_door != 1 && !cps_has_our_change(cps_code(g));
         Row ho = neoui::action("HOST THIS GAME", []() {
-            if (g_host_key.empty()) { ui.say(g_scan.valid() ? "STILL LOOKING FOR YOUR GAMES. TRY AGAIN IN A MOMENT" : "No game here plays online yet. Add one with the button Add games in the Library. Offline pilot games cannot be hosted."); return; }
+            if (g_host_key.empty()) { ui.say(g_scan.valid() ? "STILL LOOKING FOR YOUR GAMES. TRY AGAIN IN A MOMENT" : "No game here plays online yet. Add one with the button Add games in the Library. Games whose online play is not tested yet cannot be hosted."); return; }
             online_host(g_host_key);
         }, !service ? "Makes a code for your friend. They send one back, and the match starts"
            : g.status != Status::Native && !g.path.empty() ? "the launcher gets the game ready first (a few minutes, only once), then it opens and shows the code for your friend"
@@ -3107,7 +3121,7 @@ void game_options_page(const std::string &path)
             rows.push_back(neoui::action("CONTINUE", [path]() { play(path, false, { "--continue" }); }, "Goes on from where you were when you closed the game."));
         rows.push_back(neoui::page_row("GAME ARTWORK", [g]() { game_art_page(g); },
                                        "Set a portrait cover and a separate widescreen banner for this game."));
-        if (g.standalone) {
+        if (offline_only(g)) {
             rows.push_back(neoui::info("PLAY MODE", "OFFLINE"));
             return rows;
         }
@@ -3124,7 +3138,7 @@ void game_options_page(const std::string &path)
             /* every program cps2recomp makes plays online for two; more: the tag games, and Cadillacs with our change */
             const std::string tag = g.set.rfind("mvsc", 0) == 0 || g.set.rfind("mshvsf", 0) == 0 || g.set.rfind("xmvsf", 0) == 0 ? "2, OR 4 IN TEAMS" : "";
             rows.push_back(neoui::info("PLAYERS ONLINE", !tag.empty() ? tag : cps_online_most(g) == 4 ? "2 TO 4" : cps_online_most(g) == 3 ? "2 OR 3" : "2"));
-            rows.push_back(neoui::info("ASK ME BEFORE A PLAYER JOINS", cps_has_our_change(g.program) ? "YES" : "NOT WITH THIS GAME PROGRAM"));
+            rows.push_back(neoui::info("ASK ME BEFORE A PLAYER JOINS", cps_has_our_change(cps_code(g)) ? "YES" : "NOT WITH THIS GAME PROGRAM"));
             return rows;
         }
         rows.push_back(neoui::page_row("GAME SETTINGS", [path]() { game_settings_page(path); }, "region, system, CPU speed and soft DIPs"));
@@ -4737,7 +4751,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 }else wrap(X,124,W,"Select a game and review your settings before hosting.");
                 float top=178,stepH=59;
                 int visible=page.visible=std::max(1,int((h-top-14)/stepH));
-                if(!n)label(X,top,16,muted,"No game here plays online yet. Offline pilot games cannot be hosted.");
+                if(!n)label(X,top,16,muted,"No game here plays online yet. Games whose online play is not tested yet cannot be hosted.");
                 else{
                     int &start=page.top;
                     if(page.seen!=page.sel)start=page.sel>=first?std::clamp(start,page.sel-first-visible+1,page.sel-first):0;
@@ -5008,7 +5022,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 if(btn(bx,by,80,34,"Rescan"))after=[](){look_again();};
                 bx+=88;
             }
-            if(!bad&&!need&&!g.standalone&&g.sys!=Sys::CD){
+            if(!bad&&!need&&!offline_only(g)&&g.sys!=Sys::CD){
                 if(btn(bx,by,104,34,"Host match"))after=[key](){host_choice(key);};
                 bx+=112;
             }

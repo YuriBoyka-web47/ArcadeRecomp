@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // No game data. Build in C++17 with the same miniz object the launcher uses.
 #include "ag_cps_pilot.h"
+#include "ag_cps_match.h"
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -69,6 +70,22 @@ static void releases()
     assert(!named("a/unknown.zip") && !named("a/.zip") && find("vsav_definitive")->second && named("a/vsavj.zip") == find("vampire_savior"));
 }
 
+// Only the words of a match get to a game, and only when each is what it should be
+static void test_match()
+{
+    auto takes = [](std::vector<const char *> w) { std::vector<std::string> out; return match_words((int)w.size(), w.data(), out) && out.size() == w.size(); };
+    const char *service = "https://a-b.example.workers.dev";
+    assert(takes({"--host", "7845"}) && takes({"--join", "K7QM2X"}) && takes({"--join", "ARCADE", "--net-service", "http://127.0.0.1:50123", "--net-relay", "off"}));
+    assert(takes({"--host", "7845", "--net-list", "--net-service", service, "--net-forward", "off", "--net-name", "Ali B#7K2Q", "--features", "online_players=2,-online_unlisted"}));
+    assert(!takes({}) && !takes({"--net-forward", "on"}) && !takes({"--host"}) && !takes({"--host", "80"}) && !takes({"--host", "70000"}) && !takes({"--host", "7845x"}));
+    assert(!takes({"--host", "7845", "--join", "K7QM2X"}) && !takes({"--host", "7845", "--host", "7846"}) && !takes({"--join", "--host"}) && !takes({"--join", "a b;c"}));
+    assert(!takes({"--host", "7845", "--rom", "x.zip"}) && !takes({"--host", "7845", "--features", "online_players=0,unlock_all"}) && !takes({"--host", "7845", "--features", "online_players=9"}));
+    assert(!takes({"--host", "7845", "--net-service", "file:///c:/x"}) && !takes({"--host", "7845", "--net-service", "https://a b"}) && !takes({"--host", "7845", "--net-name", "--rom"}));
+    assert(!takes({"--host", "7845", "--net-name", "a\nb"}) && !takes({"--host", "7845", "--net-relay", "only"}) && !takes({"--host", "7845", "--continue"}));
+    for (const auto &t : titles) assert(!t.online || !t.second);
+    assert(find("dino")->online && !find("dinoj")->online);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -132,5 +149,6 @@ int main(int argc, char **argv)
     std::ofstream(file) << "not an archive";
     assert(validate(file, expected, 2) == Result::corrupt);
     releases();
+    test_match();
     std::cout << "PASS: ZIP content, completeness, corruption, every title, releases, split sets, module paths, isolation\n";
 }

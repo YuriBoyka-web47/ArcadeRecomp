@@ -68,7 +68,7 @@ mv "$pilot/python/python.exe" "$t/"; stops 'Missing file:'; printf '%s\n' '#!/bi
 mv "$pilot/SDL3.dll" "$t/"; stops 'Missing file:'; mv "$t/SDL3.dll" "$pilot/"
 cp "$pilot/runtime/ag-dino-v1.dll" "$t/module"; echo "built in $HOME/work" >> "$pilot/runtime/ag-dino-v1.dll"; stops 'A private path is in'; cp "$t/module" "$pilot/runtime/ag-dino-v1.dll"
 echo changed >> "$src/cps2recomp/main.cpp"; stops 'The source changed since'; g checkout -q -- cps2recomp
-echo "other | World | 1 | 1 | offline" >> "$src/scripts/pilot_titles.txt"; stops 'The source changed since'; g checkout -q -- scripts
+echo "other | World | 1 | 1 | offline | no" >> "$src/scripts/pilot_titles.txt"; stops 'The source changed since'; g checkout -q -- scripts
 sed -i 's/source=clean/source=changed/' "$pilot/build.txt"; stops 'built from changed source'; sed -i 's/source=changed/source=clean/' "$pilot/build.txt"
 mv "$pilot/build.txt" "$t/"; stops 'has no build.txt'; mv "$t/build.txt" "$pilot/"
 g checkout -q -b other; stops 'Expected yuri/alpha-4'; g checkout -q yuri/alpha-4

@@ -19,6 +19,7 @@ struct Title {
     size_t count;
     bool program = false;   // the player's own program of this game may be used in its place ("either")
     bool second = false;    // needs the files of another game too: offered only when all are there, in one ZIP made of them
+    bool online = false;    // hosts and joins from its ZIP: only a game that passed scripts/online_ready_test.sh
 };
 #include "ag_cps_titles.inc"
 

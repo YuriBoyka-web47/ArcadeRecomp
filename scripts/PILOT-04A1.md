@@ -2,7 +2,7 @@
 
 **Not a release.** A ZIP-only offline test that began with two sets, dino
 (World 930201) and ffight (World, set 1), and now has every game of
-cps2recomp (04A.1-H below). They are listed in
+cps2recomp ("Add a game and play" below). They are listed in
 `scripts/pilot_titles.txt`. Normal builds leave AG_CPS_PILOT off. No game data or
 translated code is needed to compile. The launcher runs a second copy of
 itself with a fixed, packaged interpreter DLL for each game, not a game executable. The
@@ -147,7 +147,7 @@ they are first played, as before.
 Tests: `scripts/test_prepare.cpp` (run by `test_cps_pilot.sh`) and
 `pilot_play_test.ps1 -Only prepare`.
 
-## 04A.1-H: add a game and play
+## Add a game and play
 
 What testers met: "Runtime missing" on a Neo Geo game, "(bootleg)" in names,
 and games in a folder that were not found or not explained.
@@ -193,4 +193,33 @@ a checksum, one of a Neo Geo game is checked as it is unpacked: a damaged one is
 refused and the game goes on. States of older builds still load.
 `scripts/save_test.ps1` checks all this.
 
-Results: docs/TEST-04A1-H.md.
+Results: docs/TEST-ADD-AND-PLAY.md.
+
+**A sound program that jumps where the translator did not look.** A Neo Geo
+game used to end there ("Z80 strict", exit code 3). Every encoding of the sound
+processor is compiled into the launcher, so that one is run and the game goes
+on; it is noted once in the log. `NGL_Z80_STRICT=1` still stops there.
+
+## 04A.1-H: online readiness
+
+A game that is only a ZIP can host and join, but only when its line in
+`pilot_titles.txt` ends in "yes": dino, ffight, punisher, sfa and sfa3. All
+others keep hosting and joining switched off, as the plan says, until
+`scripts/online_ready_test.sh <package> <id> <ZIP> [players]` has passed with a
+real ZIP of the game: replay, restore, rollback, and matches over a bad line.
+
+The launcher gives the worker the words of a match only. `ag_cps_match.h`
+checks each one (port, code, service address, name, number of players); with
+anything else the game does not start. Both sides must have the same game
+version, revision and protocol: the game's own handshake checks that.
+
+`scripts/online_launchers_test.ps1` does it as players do: up to four launchers,
+each with the ZIP in "games", one code, then play. It uses a match service on
+this PC. **Not a live test:** two PCs on two networks are still to do (plan, 07).
+
+**Short codes need `online_service.txt`** beside the launcher. It is not in the
+package. Without it the launcher uses its longer direct codes.
+
+**Two at one keyboard.** Player 2 has keys now: I J K L, F G H, V B N, 2 start,
+6 coin. Players 3 and 4 need controllers. Cadillacs seats three as it is;
+for four, set Players on its board page (F1).
