@@ -53,7 +53,7 @@ ucrt | zlib/LICENSE | licenses/zlib-LICENSE.txt
 ucrt | libiconv/COPYING.LIB | licenses/libiconv-COPYING.LIB.txt
 ucrt | libgcc/COPYING.RUNTIME | licenses/gcc-RUNTIME-EXCEPTION.txt
 ucrt | libwinpthread/COPYING | licenses/libwinpthread-COPYING.txt
-ucrt | python3.14/LICENSE.txt | licenses/python-LICENSE.txt
+ucrt | python3.14/LICENSE | licenses/python-LICENSE.txt
 ucrt | bzip2/LICENSE | licenses/bzip2-LICENSE.txt
 ucrt | expat/COPYING | licenses/expat-COPYING.txt
 ucrt | libffi/LICENSE | licenses/libffi-LICENSE.txt
