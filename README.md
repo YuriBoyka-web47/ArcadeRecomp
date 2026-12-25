@@ -1,4 +1,16 @@
-# ArcadeRecomp (Arcade Launcher)
+# Arcade Games | Alpha 4 development
+
+**[Start here: development plan and handoff](docs/ALPHA-4-HANDOFF.md)** · [Shareable PDF, rev 1.5](docs/Arcade-Games-Development-Plan.pdf) · [Windows pilot instructions](scripts/PILOT-04A1.md)
+
+On `yuri/alpha-4`, the offline pilot has run Cadillacs and Dinosaurs (World 930201) from a complete `dino.zip` without a separate game EXE. Keep the whole built pilot folder and reopen `arcade-launcher.exe` to play again. The pilot is opt-in, not a general release.
+
+**Players:** [Alpha 3 Windows testing release](https://github.com/YuriBoyka-web47/ArcadeRecomp/releases/tag/v0.6.1-alpha.3) predates this pilot. GitHub's source ZIP is not a playable build. Supply your own lawful games and any required BIOS.
+
+---
+
+## Earlier launcher documentation
+
+The notes below describe the original workflow, not the Alpha 4 ZIP-only pilot. Use the handoff above for current build instructions.
 
 One Windows launcher for Neo Geo and Capcom CPS arcade games, with online play (rollback) for both.
 
