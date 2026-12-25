@@ -68,7 +68,7 @@
 #include "ag_discovery.h"
 #include "miniz.h"
 #ifdef AG_CPS_PILOT
-#include "ag_cps_pilot.h"
+#include "ag_prepare.h"
 #endif
 
 #define ARCADE_RELEASE "0.6"   /* the Arcade Launcher's own release; NGL_VERSION is the Neo Geo Launcher it is built on (both sides of a match compare that one) */
@@ -155,6 +155,7 @@ struct Game {
     std::string key() const { return four_player == 1 ? path + "\t4p" : path; }
     const char *board_arg() const { return four_player < 0 ? nullptr : four_player ? "--four-player" : "--two-player"; }
     std::string need;         /* CPS: the file that is missing ("punisheru.zip", "dino.exe"); empty: complete */
+    bool checking = false;    /* ZIP-only pilot: not looked at yet (need is not known) */
     std::string why;          /* Status::Bad: what is wrong with the file, in plain words */
     bool dup = false;         /* another copy of a game listed earlier (same cartridge set or CD id): hidden */
 };
@@ -185,6 +186,7 @@ std::string stem_of(const std::string &p)
 std::string settings_name(const Game &g)
 {
     if (g.four_player >= 0) return g.four_player ? "kizuna4way" : "kizuna";
+    if (g.standalone) return g.set;   /* the reviewed game id: a favourite and the history stay when the ZIP is moved or renamed */
     return ngl::game_settings_name(g.path);
 }
 
@@ -528,8 +530,31 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     return made;
 }
 
-void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, std::vector<std::string> &watch)
+#ifdef AG_CPS_PILOT
+ag::prepare::Index g_ready;                /* what was found complete before (user/cache; used by one scan at a time) */
+std::atomic<bool> g_recheck{false};        /* asked for (Rescan, Retry, a game that did not start): nothing is taken from it */
+/* does the game's module load? Asked of the launcher's own worker, in a program of its own; it does not start the game */
+bool module_starts(const ag::pilot::Title &t)
 {
+    const char *argv[] = { g_exe.c_str(), "--ag-cps", "check", t.id, nullptr };
+    if (const char *slow = getenv("NGL_GUI_TEST_SLOW_CHECK")) SDL_Delay((Uint32)atol(slow));   /* test: time to press Play meanwhile */
+    plat_proc *p = plat_spawn(argv, nullptr, PLAT_OUT_NULL | PLAT_NO_WINDOW);
+    if (!p) { launcher_log("%s: could not check its runtime (%s)", t.id, plat_spawn_error()); return false; }
+    int code = -1, waited = 0;
+    bool over = false;
+    while (!(over = plat_poll(p, &code) != 0) && waited < 20000 && !g_scan_stop) { SDL_Delay(20); waited += 20; }
+    if (!over) plat_stop(p);
+    plat_free(p);
+    if (over && code) launcher_log("%s: its runtime does not load (code %d)", t.id, code);
+    return over && code == 0;
+}
+#endif
+/* look: false = only what is known already (at the start, before the window is there); the rest is said to be "Checking" */
+void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, std::vector<std::string> &watch, bool look)
+{
+#ifndef AG_CPS_PILOT
+    (void)look;
+#endif
     Found all;
     for (const auto &dir : { cps_dir(), cps_dir() + "/roms" }) {
         auto d = ag::discovery::checked(dir);
@@ -546,36 +571,42 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
             if (const auto *n = cps_name(t.id)) if (zip_has_game(zip, *n)) return &t;
         return ag::pilot::find(lower(stem_of(zip)));
     };
-    // Prefer a complete copy over an earlier broken one. Never pair a pilot title with
-    // a saved game EXE, even if the runtime is missing or the ZIP is corrupt.
-    std::map<std::string, Game> picks;
+    // One entry for each reviewed game and revision, whatever its copies are called. Never pair a pilot title
+    // with a saved game EXE, even if the runtime is missing or the ZIP is corrupt.
+    std::map<std::string, std::pair<const ag::pilot::Title *, std::vector<std::string>>> copies;
     std::vector<std::string> legacy;
     for (const auto &zip : all.zips) {
         if (g_scan_stop) return;
         const auto *title = title_of(zip);
-        const auto *name = title ? cps_name(title->id) : nullptr;
-        if (!name) {
-            legacy.push_back(zip);
-            continue;
-        }
-        Game &picked = picks[title->id];
-        if (!picked.path.empty() && picked.need.empty()) continue;
-        const auto result = ag::pilot::validate(zip, *title);
-        if (!picked.path.empty() && result != ag::pilot::Result::ready) continue;
-        const auto need = ag::pilot::need(*title, result);
-        picked.standalone = true;
-        picked.sys = Sys::CPS;
-        picked.path = zip;
-        picked.set = name->program;
-        picked.id = "cps-" + picked.set;
-        picked.title = name->title;
-        picked.need = need;
-        picked.status = need.empty() ? Status::Native : Status::Missing;
+        if (!title || !cps_name(title->id)) { legacy.push_back(zip); continue; }
+        auto &c = copies[ag::prepare::identity(*title)];
+        c.first = title;
+        ag::discovery::append(c.second, zip);
     }
-    for (auto &[id, picked] : picks) {
+    ag::discovery::append(watch, ag::discovery::checked(ag::paths::runtime()));
+    if (look && g_recheck.exchange(false)) g_ready.clear();
+    g_ready.begin();
+    for (const auto &[id, c] : copies) {
+        const auto &[title, files] = c;
+        const auto answer = ag::prepare::prepare(*title, files, g_ready, look, module_starts, []() { return g_scan_stop.load(); });
+        const auto *name = cps_name(title->id);
+        Game g;
+        g.standalone = true;
+        g.sys = Sys::CPS;
+        g.path = answer.path;
+        g.set = name->program;
+        g.id = "cps-" + g.set;
+        g.title = name->title;
+        g.need = answer.need;
+        g.checking = !answer.checked;
+        g.status = g.checking ? Status::Unknown : g.need.empty() ? Status::Native : Status::Missing;
         struct stat st;
-        if (!stat(picked.path.c_str(), &st)) { picked.size = st.st_size; picked.mtime = st.st_mtime; }
-        out.push_back(picked);
+        if (!stat(g.path.c_str(), &st)) { g.size = st.st_size; g.mtime = st.st_mtime; }
+        out.push_back(g);
+    }
+    if (look && !g_scan_stop) {
+        g_ready.end();
+        if (!g_ready.save(ag::paths::library_ready())) launcher_log("could not save %s", ag::paths::library_ready().c_str());
     }
     all.zips.swap(legacy); // A renamed pilot ZIP cannot be paired with a neighboring EXE.
 #endif
@@ -695,6 +726,22 @@ void save_idcache()
     plat_rename(tmp.c_str(), p.c_str());
 }
 
+/* the next look takes nothing from what was known */
+void check_everything()
+{
+#ifdef AG_CPS_PILOT
+    g_recheck = true;
+#endif
+}
+const char *no_runtime()
+{
+#ifdef AG_CPS_PILOT
+    return ag::pilot::no_runtime;
+#else
+    return "";
+#endif
+}
+
 void mark_duplicates();
 /* what a look through the folders found. Made on any thread; put in place (apply_scan) on the launcher's own */
 struct Scan {
@@ -735,7 +782,7 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
         }
         for (auto &d : loose) take(d, true);
     }
-    scan_cps(found, r.games, r.note, r.watch);
+    scan_cps(found, r.games, r.note, r.watch, behind);
     for (size_t i = 0; i < r.games.size(); i++) r.games[i].order = (int)i;
     std::sort(r.games.begin(), r.games.end(), [](const Game &a, const Game &b) { return lower(a.title) < lower(b.title); });
     return r;
@@ -750,18 +797,22 @@ void apply_scan(Scan &r)
     for (auto &g : r.games) {
         auto it = g_idcache.find(id_key(g));
         if (it != g_idcache.end()) g.id = it->second;
+        if (g.sys == Sys::CPS) { g.status = g.checking ? Status::Unknown : g.need.empty() ? Status::Native : Status::Missing; continue; }
         for (auto &old : g_games) if (old.key() == g.key() && old.sys == g.sys && old.need == g.need) { g.status = old.status; break; }   /* (until the next look) */
     }
     g_games.swap(r.games);
     mark_duplicates();
     if (const char *list = getenv("NGL_GUI_TEST_LIST"))   /* test: what was found, a game a line */
         if (FILE *f = fopen(list, "w")) {
-            for (auto &g : g_games) if (counted(g)) fprintf(f, "%s\t%s\t%s\t%s\n", g.sys == Sys::CPS ? "cps" : "neo", g.title.c_str(), g.program.c_str(), g.path.c_str());
+            for (auto &g : g_games) if (counted(g)) fprintf(f, "%s\t%s\t%s\t%s\n", g.checking ? "checking" : g.sys == Sys::CPS ? "cps" : "neo", g.title.c_str(), g.program.c_str(), g.path.c_str());
             for (auto &g : g_games) if (!g.need.empty()) fprintf(f, "missing\t%s\t%s\t%s\n", g.title.c_str(), g.need.c_str(), g.path.c_str());
             fprintf(f, "note\t%s\n", g_cps_note.c_str());
             fclose(f);
         }
 }
+/* The one queue for new games (04A.1-F): + Add games, Add folder, the start of the launcher, a changed folder or file and
+   Rescan all ask here. One look runs at a time, on another thread; what is asked for meanwhile becomes one more look,
+   and everybody who asked is told when that one is done. */
 std::future<Scan> g_scan;                   /* a look through the folders on another thread (a folder can be very big) */
 bool g_scan_again = false;
 std::vector<std::function<void()>> g_scan_done;   /* what to do with the new list (poll_scan) */
@@ -1077,7 +1128,7 @@ void refresh_status()
     std::lock_guard<std::mutex> lk(g_mx);
     mark_duplicates();
     for (auto &g : g_games) {
-        if (g.sys == Sys::CPS) { g.status = g.need.empty() ? Status::Native : Status::Missing; continue; }   /* its program holds the game's code */
+        if (g.sys == Sys::CPS) { g.status = g.checking ? Status::Unknown : g.need.empty() ? Status::Native : Status::Missing; continue; }   /* its program holds the game's code */
         if (g.id.empty()) {
             auto bad = g_bad.find(id_key(g));
             if (bad != g_bad.end()) { g.status = Status::Bad; g.why = bad->second; }
@@ -1168,6 +1219,7 @@ bool poll_scan()
 
 /* ---------- playing -------------------------------------------------------- */
 plat_proc *g_game = nullptr;
+bool g_played_standalone = false;   /* the running (or last) game is a ZIP-only one */
 // External CPS programs do not run the launcher's built-in play timer.
 struct CpsSession {
     std::string name;
@@ -1260,6 +1312,7 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
     g_game = plat_spawn(av.data(), log.empty() ? nullptr : log.c_str(), PLAT_GAME_WINDOW | (g.sys == Sys::CPS ? PLAT_NO_WINDOW : 0));
     if (g_game && g.sys == Sys::CPS)
         cps_session = {settings_name(g), (long long)std::time(nullptr), std::chrono::steady_clock::now()};
+    g_played_standalone = g_game && g.standalone;
     if (!g_game) launcher_log("play %s: %s", g.path.c_str(), plat_spawn_error());
 }
 
@@ -3402,7 +3455,7 @@ Lack lack_of(const Game &g)
     if (g.sys != Sys::CPS && g_tools_missing && (g.status == Status::Untranslated || g.status == Status::Failed || g.status == Status::Outdated || g.status == Status::Queued))
         return Lack::runtime;
     if (g.need.empty()) return Lack::none;
-    if (g.standalone) return g.need == "Arcade Games runtime" ? Lack::runtime : Lack::incomplete;
+    if (g.standalone) return g.need == no_runtime() ? Lack::runtime : Lack::incomplete;
     return g.program.empty() ? Lack::unsupported : Lack::incomplete;   /* a set this launcher does not play by itself yet */
 }
 std::string lack_text(const Game &g)
@@ -3430,6 +3483,7 @@ std::string lack_short(const Game &g)
 void look_again()
 {
     check_tools();
+    check_everything();
     ui.say("Looking for games...");
     rescan_behind([]() { ui.say("Done: all folders looked through"); });
 }
@@ -3527,6 +3581,9 @@ void add_paths(const std::vector<std::string> &paths)
                 const std::string name = (f.substr(f.rfind('/') + 1));
                 const CpsName *cps = nullptr;
                 if (!at && ext_of(f) == "zip") for (auto &n : CPS_NAMES) if (!cps && zip_has_game(f, n)) cps = &n;
+#ifdef AG_CPS_PILOT
+                if (!at && !cps && ext_of(f) == "zip" && ag::pilot::find(lower(stem_of(f)))) cps = cps_name(lower(stem_of(f)));   /* (a broken copy of a game that is there) */
+#endif
                 if (cps) { bad_files.push_back(f); add(std::string(cps->title) + " is already in your list."); continue; }   /* (another copy) */
                 if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game the launcher knows.")); continue; }
                 if (!at->need.empty()) {
@@ -4782,7 +4839,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             label(tx,top+hero-77,14,muted,fit_end(fr,14*s,meta,tw*s));
 
             bool bad=g.status==Status::Bad,need=!bad&&lack_of(g)!=Lack::none;
-            const bool ready=!need&&!bad&&g.status==Status::Native;
+            const bool ready=!need&&!bad&&(g.status==Status::Native||g.checking);   /* (a ZIP-only game is only looked at: nothing is prepared) */
             if(btn(tx,by,104,34,need?(lack_of(g)==Lack::runtime?"Retry":"Locate file"):bad?"Replace":g.status==Status::Failed?"Retry":ready?(historyView?"    Play again":"   Play"):"Prepare & play",true)){
                 if(need)after=[g](){choose_missing(g);};
                 else if(bad)after=[](){add_files_dialog();};
@@ -5061,6 +5118,21 @@ void play(const std::string &path, bool interpreter, const std::vector<std::stri
     Game g = game_copy(path);
     if (g.path.empty()) return;
     if (!g.need.empty()) { choose_missing(g); return; }
+    if (g.checking) {                         /* its first check is still running: then it starts by itself */
+        static std::string waiting;
+        if (waiting == g.set) { waiting.clear(); ui.say("AUTO PLAY CANCELLED"); return; }
+        const bool asked = !waiting.empty();
+        waiting = g.set;
+        ui.say("Checking the game first. Then it starts by itself. Press Play again to cancel.", 20000);
+        if (!asked) rescan_behind([]() {
+            const std::string set = waiting;
+            waiting.clear();
+            std::string key;
+            { std::lock_guard<std::mutex> lk(g_mx); for (auto &x : g_games) if (x.standalone && x.set == set && !x.checking) key = x.key(); }
+            if (!key.empty()) play(key, false);
+        });
+        return;
+    }
     if (g.sys != Sys::CPS && play_after_translation == path && !g_when_ready) {
         forget_waiting();
         ui.say("AUTO PLAY CANCELLED");
@@ -5111,6 +5183,9 @@ int gui_main(const char *argv0)
     }
     savedFrame=banner_frame();
     load_idcache();
+#ifdef AG_CPS_PILOT
+    g_ready.load(ag::paths::library_ready());
+#endif
     check_tools();
     rescan(); refresh_meta();
     start_id_worker();
@@ -5259,7 +5334,12 @@ int gui_main(const char *argv0)
                 if (window_flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED))
                     SDL_RaiseWindow(win);
                 apply_library_fullscreen();
-                if (code == 2 || code == 3) ui.say("GAME STOPPED. CHECK THE TRANSLATION");
+                if (g_played_standalone && code >= 3 && code <= 6) {   /* refused by its worker: what was known does not count any more */
+                    check_everything();
+                    ui.say("The game did not start. Checking its files again...");
+                    rescan_behind([]() { ui.say("Done: the game's files are checked again"); });
+                }
+                else if (code == 2 || code == 3) ui.say("GAME STOPPED. CHECK THE TRANSLATION");
                 if (g_online_game) {              /* a match: why it could not be made, if the game said */
                     g_online_game = false;
                     online::service_stop();
@@ -5329,6 +5409,13 @@ int gui_main(const char *argv0)
                     if (it == seen.end() || it->second != m) { changed |= !first; seen[d] = m; }
                 }
                 first = false;
+                if (!changed && !g_game && !g_scan.valid()) {   /* a ZIP-only game's file is another one now (written over, or gone) */
+                    std::lock_guard<std::mutex> lk(g_mx);
+                    for (auto &g : g_games) {
+                        struct stat st;
+                        if (g.standalone) changed |= stat(g.path.c_str(), &st) || (long long)st.st_size != g.size || (long long)st.st_mtime != g.mtime;
+                    }
+                }
                 if (changed && !g_game) rescan_behind(nullptr);
             }
             start_cover_worker();   /* covers the listed games still lack (does nothing when there are none to fetch) */

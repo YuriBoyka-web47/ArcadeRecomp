@@ -19,3 +19,6 @@ gcc -O1 -c "$mz/miniz.c" -o "$tmp/miniz.o"
 g++ -O1 -std=c++17 -Wall -Wextra -Ineogeo-launcher/src -isystem "$mz" -I"$tmp" \
     scripts/test_cps_pilot.cpp "$tmp/miniz.o" -o "$tmp/check"
 "$tmp/check" "$tmp/pilot test"
+g++ -O1 -std=c++17 -Wall -Wextra -Ineogeo-launcher/src -isystem "$mz" -I"$tmp" \
+    scripts/test_prepare.cpp "$tmp/miniz.o" -o "$tmp/prepare"
+"$tmp/prepare" "$tmp/prepare test"

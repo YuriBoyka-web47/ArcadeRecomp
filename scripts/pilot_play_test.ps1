@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Tasks 04A.1-B and C: repeat play and bad inputs of each game, and the two together, on the staged Windows test package (stage_pilot.sh) or a pilot folder.
+# Tasks 04A.1-B, C and F: repeat play, bad inputs and automatic preparation of each game, and the two together, on the staged Windows test package (stage_pilot.sh) or a pilot folder.
 # Needs only Windows PowerShell 5.1: no MSYS2, Git, compiler or Python. Uses your own ZIPs, which it only reads.
 #   powershell -ExecutionPolicy Bypass -File scripts\pilot_play_test.ps1 -Package <folder with arcade-launcher.exe> -Zip <dino.zip> -Also <ffight.zip> -Out <new folder>
 # One game alone: leave -Also out. A ZIP is named after its set, as for the launcher.
@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Zip,
     [string]$Also,
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet('all', 'play', 'inputs', 'together')][string]$Only = 'all',
+    [ValidateSet('all', 'play', 'inputs', 'prepare', 'together')][string]$Only = 'all',
     [int]$PlaySeconds = 15
 )
 $ErrorActionPreference = 'Stop'
@@ -206,6 +206,63 @@ function Test-Inputs([string]$Zip) {
     foreach ($k in $bad.Keys) { $w = [HiddenRun]::new("$d\arcade-launcher.exe", " --ag-cps test $id `"$($bad[$k])`"", $d, (EnvBlock @{})); $code = $w.WaitExit($w.Pid, 20000); Result "03 ${id}: started directly with a ZIP that is $k" ($code -eq 3) "exit $code (3 = refused before the module is loaded)"; $w.Dispose() }
 }
 
+# --- 04A.1-F: checked once in the background, known after a restart, and checked again when the ZIP, the runtime or the index is another one ---
+function Test-Prepare([string]$Zip) {
+    $id = [IO.Path]::GetFileNameWithoutExtension($Zip).ToLower(); $name = $Games[$id].Name; $module = $Games[$id].Module
+    $dir = NewCopy "$id prepare with spaces"; $games = "$dir\games"; $file = "$games\$id.zip"; $dll = "$dir\runtime\$module"; $index = "$dir\user\cache\neogeo-launcher\library_ready.tsv"
+    $bytes = [IO.File]::ReadAllBytes($Zip); $good = [IO.File]::ReadAllBytes($dll); $script:turn = 0
+    $say = { param($l) if (@($l | Where-Object { $_ -like "cps`t$name*" }).Count -eq 1 -and -not @($l | Where-Object { $_ -like 'missing*' -or $_ -like 'checking*' })) { 'ready' } elseif ($m = @($l | Where-Object { $_ -like "missing`t$name*" })) { 'needs ' + ($m[0] -split "`t")[2] } else { 'none' } }
+    # One start of the launcher: what it says, and how many programs it started to look at the runtime
+    $start = { param($more) $list = "$dir\list$((++$script:turn)).txt"; $e = @{ NGL_GUI_TEST_LIST = $list; NGL_GUI_SHOT = "$dir\library$script:turn.bmp@4500" }; foreach ($k in $more.Keys) { $e[$k] = $more[$k] }
+        $r = Start-Launcher $dir $e; $code = $r.WaitExit($r.Pid, 30000); $o = @{ say = (& $say (Lines $list)); looked = $r.Pids().Count - 1; code = $code; lines = (Lines $list) }; $r.Dispose(); $o }
+    $tell = { param($what, $o, $want, $looked) Result "F ${id}: $what" ($o.code -eq 0 -and $o.say -eq $want -and $o.looked -eq $looked) "$($o.say); runtime looked at $($o.looked) times; exit $($o.code)" }
+
+    [IO.File]::WriteAllBytes($file, $bytes)
+    & $tell 'first start: checked in the background, then Ready' (& $start @{}) 'ready' 1
+    Result "F ${id}: what was found is saved" (@(Lines $index).Count -eq 3) "$(@(Lines $index).Count) lines"
+    & $tell 'restart: Ready from the saved index' (& $start @{}) 'ready' 0
+    [IO.File]::WriteAllText($index, "not an index`n"); & $tell 'damaged index: checked again' (& $start @{}) 'ready' 1
+    [IO.File]::WriteAllText($dll, 'not a module'); & $tell 'runtime module damaged: not Ready, no Windows message' (& $start @{}) 'needs Arcade Games runtime' 1
+    [IO.File]::WriteAllBytes($dll, $good); & $tell 'runtime module put right: Ready again' (& $start @{}) 'ready' 1
+    # Add folder with two more copies of the game: still one entry, and nothing is taken away from it
+    $more = New-Item -ItemType Directory "$Out\$id more copies\inside"; Copy-Item -LiteralPath $Zip "$more\$id.zip"; Copy-Item -LiteralPath $Zip "$more\renamed.zip"
+    $o = & $start @{ NGL_GUI_TEST_ADD_DIR = ("$Out\$id more copies" -replace '\\', '/') + '@1500' }
+    $added = @(Lines "$dir\user\config\neogeo-launcher\launcher.ini" | Where-Object { $_ -like "rom_dir=*$id more copies" }).Count
+    Result "F ${id}: Add folder with two more copies: one entry" ($o.code -eq 0 -and $o.say -eq 'ready' -and $added -eq 1) "$($o.say); folder in the settings: $added; exit $($o.code)"
+
+    # The launcher stays open: the file is written over where it is (the folder does not change), and put right again
+    $list = "$dir\open.txt"; Remove-Item -LiteralPath "$Out\$id more copies" -Recurse; $r = Start-Launcher $dir @{ NGL_GUI_TEST_LIST = $list }
+    try {
+        $lib = $r.WaitWindow($r.Pid, 15000); $r.Wait(3000); $said = @(& $say (Lines $list))
+        [IO.File]::WriteAllBytes($file, $bytes[0..([int]($bytes.Length / 2))]); $r.Wait(4000); $said += & $say (Lines $list)
+        [IO.File]::WriteAllBytes($file, $bytes); $r.Wait(4000); $said += & $say (Lines $list)
+        Result "F ${id}: ZIP written over while the launcher is open, then put right" (($said -join ', ') -eq "ready, needs undamaged $id.zip, ready") ($said -join ', ')
+        $r.Close($lib); [void]$r.WaitExit($r.Pid, 10000)
+    } finally { $r.Dispose() }
+
+    # Play pressed while the first check still runs: the game starts by itself when it is done
+    Remove-Item -LiteralPath $index; $list = "$dir\early.txt"; $r = Start-Launcher $dir @{ NGL_GUI_TEST_LIST = $list; NGL_GUI_TEST_SLOW_CHECK = '5000' }
+    try {
+        $lib = $r.WaitWindow($r.Pid, 15000); $r.Wait(1500); $early = @(Lines $list | Where-Object { $_ -like "checking`t$name*" }).Count; $r.Key($lib, $VK.Enter, 80); $r.Wait(700); $before = $r.Pids().Count
+        $game = 0; $title = ''; for ($i = 0; $i -lt 60 -and -not $game; $i++) { $r.Wait(200); foreach ($k in $r.Pids()) { if ($k -ne $r.Pid -and $r.Exit($k) -lt 0 -and ($w = $r.Window($k)) -ne [IntPtr]::Zero) { $game = $k; $title = $r.Title($w) } } }
+        if ($game) { $r.Wait(3000); $r.Close($w); $code = $r.WaitExit($game, 10000) } else { $code = -1 }
+        Result "F ${id}: Play pressed during the first check: starts by itself after it" ($early -eq 1 -and $before -eq 1 -and $title -like "*$name*" -and $code -eq 0) "said to be checking: $early; then window '$title', exit $code"
+        $r.Wait(1500); $r.Close($lib); [void]$r.WaitExit($r.Pid, 10000)
+    } finally { $r.Dispose() }
+
+    # Damaged inside with the same size, date and list of parts: the index cannot see it, the check before every start does
+    $date = (Get-Item -LiteralPath $file).LastWriteTimeUtc; $broken = [byte[]]$bytes.Clone(); $at = [int]($bytes.Length / 2); for ($i = $at; $i -lt $at + 64; $i++) { $broken[$i] = $broken[$i] -bxor 0xFF }
+    [IO.File]::WriteAllBytes($file, $broken); (Get-Item -LiteralPath $file).LastWriteTimeUtc = $date; $list = "$dir\refused.txt"; $r = Start-Launcher $dir @{ NGL_GUI_TEST_LIST = $list }
+    try {
+        $lib = $r.WaitWindow($r.Pid, 15000); $r.Wait(3000); $said = @(& $say (Lines $list)); $r.Key($lib, $VK.Enter, 80); $r.Wait(1500)
+        $game = @($r.Pids() | Where-Object { $_ -ne $r.Pid -and $r.Exit($_) -lt 0 }) | Select-Object -First 1; $code = -1
+        if ($game) { $w = $r.WaitWindow($game, 5000); $said += "message '$($r.Title($w))'"; $r.Close($w); $code = $r.WaitExit($game, 5000) }; $r.Wait(3500); $said += & $say (Lines $list)
+        [void]$r.Picture($lib, "$Out\$id refused.png")
+        Result "F ${id}: damaged ZIP that keeps its date: refused at the start, then not Ready" ($code -eq 3 -and $said[0] -eq 'ready' -and $said[-1] -eq "needs undamaged $id.zip") "$($said -join ', '); exit $code (3 = refused before the module is loaded)"
+        $r.Close($lib); [void]$r.WaitExit($r.Pid, 10000)
+    } finally { $r.Dispose() }
+}
+
 # --- 02: import once, play, F1, Resume, save, load, leave; then the same launcher twice more, Play straight away ---
 function Test-Play([string]$Zip) {
     $id = [IO.Path]::GetFileNameWithoutExtension($Zip).ToLower(); $name = $Games[$id].Name; $module = $Games[$id].Module
@@ -319,6 +376,7 @@ $info = if (Test-Path -LiteralPath "$Package\build.txt") { (Lines "$Package\buil
 Write-Host "Package: $info"; Write-Host "Windows: build $($os.CurrentBuild).$($os.UBR), $($os.DisplayVersion)"
 foreach ($z in $Zips) {
     if ($Only -in 'all', 'inputs') { Test-Inputs $z }
+    if ($Only -in 'all', 'prepare') { Test-Prepare $z }
     if ($Only -in 'all', 'play') { Test-Play $z }
 }
 if (@($Zips).Count -eq 2 -and $Only -in 'all', 'together') { Test-Together }

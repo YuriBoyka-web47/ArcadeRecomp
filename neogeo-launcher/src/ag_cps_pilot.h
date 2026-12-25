@@ -30,11 +30,12 @@ inline std::string module(const Title &t)
 }
 inline std::string entry(const Title &t) { return std::string("ag_") + t.id + "_run_v" + std::to_string(t.version); }
 
+inline constexpr const char *no_runtime = "Arcade Games runtime";
 inline std::string need(const Title &t, Result result)
 {
     const std::string zip = std::string(t.id) + ".zip";
     switch (result) {
-    case Result::ready: return module(t).empty() ? "Arcade Games runtime" : "";
+    case Result::ready: return module(t).empty() ? no_runtime : "";
     case Result::incomplete: return std::string("complete ") + t.revision + " ZIP";
     case Result::unavailable: return "accessible " + zip;
     default: return "undamaged " + zip;

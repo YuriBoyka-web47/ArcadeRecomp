@@ -84,6 +84,7 @@ inline std::string picture_settings() { return data() + "/picture"; }
 inline std::string pictures() { return cache() + "/pictures"; }
 inline std::string unpacked() { return cache() + "/unpacked"; }
 inline std::string library_ids() { return cache() + "/library_ids.tsv"; }
+inline std::string library_ready() { return cache() + "/library_ready.tsv"; }
 inline std::string recomp() { return cache() + AG_RECOMP; }
 inline std::string log() { return cache() + "/launcher.log"; }
 inline std::string online_log() { return cache() + "/online_log.txt"; }

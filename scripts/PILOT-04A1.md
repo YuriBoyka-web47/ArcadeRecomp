@@ -50,9 +50,9 @@ Do not distribute the pilot folder: it is not the licensed release bundle.
 
 The scanner verifies required CRCs and lengths and the module's presence;
 the worker checks the ZIP again and loads the module. The smoke test, not
-the library count, confirms actual interpreter startup. There is no
-persistent preparation cache in this pilot. Use bash scripts/test_cps_pilot.sh
-on Linux for the synthetic ZIP tests (C++17, GCC, Python 3).
+the library count, confirms actual interpreter startup. What was found
+complete is remembered (04A.1-F below), but the worker always checks again.
+Use bash scripts/test_cps_pilot.sh on Linux for the synthetic ZIP tests (C++17, GCC, Python 3).
 
 ## 04A.1-B: test package and repeat play
 
@@ -69,8 +69,9 @@ path is in a file. The ZIP is unpacked and run again before it gets its name.
 The same input gives the same ZIP. It is for testers only: never commit it.
 
 Then unpack it and run the repeat-play and bad-input tests. They need only
-Windows PowerShell, so they also run on the clean PC (about five minutes for
-both games, or `-Only play`, `-Only inputs` and `-Only together` at the same time):
+Windows PowerShell, so they also run on the clean PC (about seven minutes for
+both games, or `-Only play`, `-Only inputs`, `-Only prepare` and `-Only together`
+at the same time):
 
     powershell -ExecutionPolicy Bypass -File test\pilot_play_test.ps1 -Package . -Zip "C:\path\to\dino.zip" -Also "C:\path\to\ffight.zip" -Out "C:\new folder"
 
@@ -101,3 +102,37 @@ A ZIP belongs to the game whose program files it holds, whatever its name is.
 To add a game: check its exact set, add its line, its module to
 `pilot_package_files.txt` and its name to the table in `pilot_play_test.ps1`,
 then run every test for every game. One game per change.
+
+## 04A.1-F: automatic preparation
+
+**One queue.** The start of the launcher, **+ Add games**, **Add folder**, a
+changed folder or file and **Rescan** all ask for a look with `rescan_behind`
+in `gui.cpp`. One look runs at a time on its own thread; what is asked for
+meanwhile becomes one more. Until a game was looked at it says "Checking...".
+Play pressed then starts it as soon as the check is done.
+
+**One entry.** Copies are put together by game and revision (`dino@World
+930201`), whatever their files are called. The first complete copy is played.
+Favorites and history belong to the game id, so they stay when a ZIP is moved
+or renamed.
+
+**The index.** `user/cache/neogeo-launcher/library_ready.tsv` (`ag_prepare.h`)
+keeps only good results. Each counts for exactly:
+
+- the ZIP: its size, its date and the checksums, sizes and places of its parts,
+- the catalog entry: revision, parts and module interface,
+- the runtime: the module, every DLL beside it and the launcher itself. The
+  module is loaded once with `--ag-cps check <id>`, in a program of its own.
+
+When one of them is another, it is checked again. A damaged index is an empty
+one. Deleting it is safe. It holds paths of this PC: never commit it.
+
+**It is never proof.** The worker checks the whole ZIP and loads the module
+before every start, as before. When it refuses a game, the launcher forgets
+what it knew and checks again. **Rescan** and **Retry** do the same.
+
+Neo Geo games keep their own list (`library_ids.tsv`) and are translated when
+they are first played, as before. That is not part of this change.
+
+Tests: `scripts/test_prepare.cpp` (run by `test_cps_pilot.sh`) and
+`pilot_play_test.ps1 -Only prepare`.

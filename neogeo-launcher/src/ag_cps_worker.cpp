@@ -22,6 +22,8 @@ extern "C" int ag_cps_worker(int argc, char **argv)
         if (play) MessageBoxA(nullptr, message, "Arcade Games", MB_OK | MB_ICONERROR);
         return status;
     };
+    // The launcher asks this in the background: a DLL that is missing is an answer, not a Windows message
+    if (!play) SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     std::string zip;
     if (!probe) {
         int count = 0;
