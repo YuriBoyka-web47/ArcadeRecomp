@@ -83,7 +83,7 @@ if [[ -n ${AG_ONLINE_SERVICE:-} ]]; then
     cp "$AG_ONLINE_SERVICE" "$root/online_service.txt"
 fi
 
-for f in python/python.exe tcc/tcc.exe tcc/libtcc.dll src/recomp_rt.h; do [[ -s "$root/$f" ]] || die "Missing file: $f"; done
+for f in python/python.exe tcc/tcc.exe tcc/libtcc.dll src/recomp_rt.h engines/mame/arcade-games.tsv; do [[ -s "$root/$f" ]] || die "Missing file: $f"; done
 
 # Every library in the pilot must be on the list too: pilot_04a1.sh followed the imports.
 while IFS= read -r dll; do
@@ -124,7 +124,7 @@ rm -r -- "$root"
 try="$out/checked copy"
 python3 -m zipfile -e "$out/$name.unchecked" "$try"
 cd "$try/ArcadeLauncher"
-chmod +x arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe
+chmod +x engines/mame/mame.exe engines/dolphin/Dolphin.exe engines/n64/RMG.exe engines/nds/melonDS.exe arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe
 # What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.
 neo_geo_tools() {
     local alone="$1"
@@ -136,6 +136,14 @@ neo_geo_tools() {
     echo "PASS: the Neo Geo tools start."
 }
 neo_geo_tools "$windows/System32:$windows"
+PATH="$windows/System32:$windows" ./engines/mame/mame.exe -listfull pacman | grep -q '"Pac-Man' || die "The packed MAME does not start."
+for f in Dolphin.exe Qt6Core.dll QtPlugins/platforms/qwindows.dll Sys msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+    [[ -e engines/dolphin/$f ]] || die "The packed Dolphin has no $f."
+done
+for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} nds/melonDS.exe; do
+    [[ -e engines/$f ]] || die "No engines/$f in the package."
+done
+echo "PASS: the packed MAME starts; the packed Dolphin, RMG and melonDS are whole."
 run() { PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
 while read -r id version; do
     log="$out/check-$id.log"

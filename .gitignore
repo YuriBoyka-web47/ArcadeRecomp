@@ -31,6 +31,8 @@ build/
 *.a
 tcc/
 ps1core/
+/neogeo-launcher/engines/
+/neogeo-launcher/engines.*/
 __pycache__/
 node_modules/
 .wrangler/

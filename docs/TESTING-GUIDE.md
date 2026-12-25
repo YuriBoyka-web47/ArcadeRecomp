@@ -54,14 +54,16 @@ Note pass, fail or not tested for each.
 
 This part is new and stands apart from the rest. Say so if you want it in a review of its own.
 
-- **Arcade games of other makers** are played by MAME. When you add the first one, the launcher asks once and then
-  fetches MAME 0.289 (84 MB) from its makers and checks it. The ZIP must be the one MAME 0.289 expects.
+Everything that plays them is in the package. Nothing is downloaded: you only add games.
+
+- **Arcade games of other makers** are played by MAME. The ZIP must be the one MAME 0.289 expects.
   MAME may show a short notice the first time: press a key. Some games cannot be saved with F5; the game's page says so.
-- **Wii and GameCube** games are played by Dolphin (20 MB), fetched the same way at the first Play. In it Shift+F1
-  saves, F1 loads and Esc ends the game.
-- **PlayStation** games need nothing more: that part is in the package, and no BIOS is needed. F1, F5 and F9 are the same
-  as in our own games.
-- None of these is online here. MAME and Dolphin can be removed in Settings, "Games of other machines"; saved games stay.
+- **Wii and GameCube** games are played by Dolphin. In it Shift+F1 saves, F1 loads and Esc ends the game.
+- **PlayStation** games need no BIOS. F1, F5 and F9 are the same as in our own games.
+- **Nintendo 64** games (`.z64`, `.n64`, `.v64`, also in a ZIP) are played by RMG. F5 saves, F9 loads. F3 takes a picture,
+  which the library then shows.
+- **Nintendo DS** games (`.nds`, also in a ZIP) are played by melonDS. The mouse is the pen. Shift+F1 saves, F1 loads.
+- The keys of each are in `READ ME FIRST.txt`. None of these machines is online here.
 
 ## Online, with two PCs
 

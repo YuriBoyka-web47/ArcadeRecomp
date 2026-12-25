@@ -32,10 +32,21 @@ What plays PlayStation games, loaded by the launcher in the window of such a gam
       with GNU lightning, Lightrec, libchdr                    lightning- and lightrec-COPYING-LGPL-*.txt, libchdr-LICENSE.txt
   libretro.h, the way it is spoken to, by the RetroArch team   MIT, as that file says (in the source)
 
-NOT in this package. The launcher fetches these two unchanged from their makers, only when you say yes, and checks them:
-  MAME 0.289, by the MAMEdev team                              GPL-2.0-or-later  https://www.mamedev.org
-  Dolphin 2612, by the Dolphin Emulator Project                GPL-2.0-or-later  https://dolphin-emu.org
-  Each runs as a program of its own; its licence is in its folder.
+engines\  programs of their own, as their makers publish them. The launcher starts them; it is not linked with them. The addresses
+and checksums they were fetched with are in source\packaging\get_engines.sh.
+  mame\     MAME 0.289, by the MAMEdev team                    GPL-2.0-or-later  engines\mame\COPYING
+      source: https://github.com/mamedev/mame/archive/refs/tags/mame0289.tar.gz
+      left out: its tools for developers, documents and software lists. arcade-games.tsv is made from its own list.
+  dolphin\  Dolphin 2612, by the Dolphin Emulator Project      GPL-2.0-or-later  engines\dolphin\COPYING, Licenses\
+      source: https://github.com/dolphin-emu/dolphin/tree/2612
+      left out: its updater and DolphinTool
+      msvcp140*.dll, vcruntime140*.dll beside it: Microsoft Visual C++ runtime, redistributable files of Visual Studio
+  n64\      RMG 0.9.1, by Rosalie Wanders, with mupen64plus    GPL-3.0           engines\n64\COPYING-GPL-3.0.txt
+      source: https://github.com/Rosalie241/RMG/archive/refs/tags/v0.9.1.tar.gz
+      left out: the angrylion picture part (its licence allows no commercial use) and the voice control data
+  nds\      melonDS 1.1, by the melonDS team                   GPL-3.0-or-later  engines\nds\COPYING-GPL-3.0.txt
+      source: https://github.com/melonDS-emu/melonDS/archive/refs/tags/1.1.tar.gz
+If one of these addresses is gone, ask the person who gave you this package for the source.
 
 Libraries beside them, as built by the MSYS2 project (UCRT64), unchanged. MSYS2 has the build files and sources of
 each package at https://packages.msys2.org (search the package name); the versions are in build.txt.

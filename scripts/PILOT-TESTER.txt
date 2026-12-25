@@ -4,10 +4,12 @@ Not a release: please do not pass it on. It plays, from your own files:
   Capcom CPS-1 and CPS-2: 63 games, straight from their ZIP
   Neo Geo and Neo Geo CD: prepared once on your PC, then played
   PlayStation: straight from the disc image
-  Other arcade games: with MAME, which the launcher fetches once (84 MB)
-  Wii and GameCube: with Dolphin, which it fetches once (20 MB)
-No game is included. Nothing is installed: no compiler, no Python.
-MAME and Dolphin are only fetched when you press the button for them.
+  Other arcade games: with MAME
+  Wii and GameCube: with Dolphin
+  Nintendo 64: with RMG
+  Nintendo DS: with melonDS
+No game is included. Everything else is in this folder: nothing is
+installed or downloaded. You only add your games.
 
 PLAY
  1. Extract the whole ZIP once into a new folder you can write to
@@ -34,14 +36,19 @@ PLAY
 
 GAMES OF OTHER MACHINES (new, please try them)
  "+ Add games" also has a button "Add the whole folder".
- Arcade (MAME): the ZIP as MAME names it, for MAME 0.289. The launcher asks
- once to get MAME. MAME may show a short notice the first time: press a key.
+ Arcade (MAME): the ZIP as MAME names it, for MAME 0.289.
+ MAME may show a short notice the first time: press a key.
  Not every game can be saved with F5; the game's page says so.
  PlayStation: .cue with its .bin, .chd, .pbp or .iso. No BIOS is needed.
  Wii and GameCube: .iso, .rvz, .wbfs, .gcm, .wia, .ciso, or .dol.
  In Dolphin: Shift+F1 saves, F1 loads, Esc ends the game.
+ Nintendo 64: .z64, .n64 or .v64, also in a ZIP. Arrows are the stick, A and
+ S the buttons A and B, Z the trigger, I J K L the C buttons, T F G H the
+ cross, Q and W the shoulders, 1 start. F5 saves, F9 loads.
+ F3 takes a picture, which the library then shows.
+ Nintendo DS: .nds, also in a ZIP. A S D Z are A B X Y, Q and W the
+ shoulders, 1 start, 5 select. The mouse is the pen. Shift+F1 saves, F1 loads.
  These games are for one PC: nothing here plays them online.
- To remove MAME or Dolphin: Settings, "Games of other machines".
 
 PLAY ONLINE (a first test: please tell us how it goes)
  Both PCs need this same package and the same game file.
@@ -69,8 +76,9 @@ PLEASE CHECK FOR EACH GAME, AND NOTE pass / fail / not tested
  - save and load, in a slot you do not need
  - close a game in the middle of play, then press Continue
  - normal exit, two restarts, play history, a favorite and a setting kept
- Other machines, played by us: Penguin Brothers (MAME) and four free games
- (two PlayStation, two GameCube). No disc of a Wii game was tried.
+ Other machines, played by us: Penguin Brothers and Gridlee (MAME), Tetrade
+ (PlayStation), Trogdor and SuDokuL (GameCube), Super Mario 64, Mario Kart 64
+ and Super Smash Bros. (Nintendo 64), Sonic Classic Collection (DS). No disc of a Wii game was tried.
  Played by us from their ZIP: Cadillacs and Dinosaurs, Final Fight, The
  Punisher (USA), Street Fighter Alpha, Street Fighter Alpha 3 (USA), and The
  King of Fighters '97 and '97 Plus. Of all other games we have no copy: we

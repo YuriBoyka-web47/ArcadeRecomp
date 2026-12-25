@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Developer build only. Run with bash from the Version 3 Source checkout. Builds the games of pilot_titles.txt.
 # and what prepares Neo Geo games (Python from UCRT64, TinyCC from scripts/build_tcc.sh), so that both kinds play. What
-# plays PlayStation games goes in too (scripts/build_ps1.sh).
+# plays PlayStation games (scripts/build_ps1.sh), other arcade games, Wii, GameCube, Nintendo 64 and DS (scripts/get_engines.sh) goes in too.
 # A first build of every game takes about an hour. --continue goes on in an earlier build folder: only what changed is
 # built again. --repack builds nothing.
 #   bash scripts/pilot_04a1.sh [--continue Build-04A1-XXXXXX | --repack Pilot-04A1-XXXXXX] ["/absolute/dino.zip"] ["/absolute/ffight.zip"] ["sfa3=/absolute/sfa3u.zip"]
@@ -23,6 +23,8 @@ neo=neogeo-launcher
 [[ -s $neo/tcc/tcc.exe && -s $neo/tcc/libtcc.dll && -s $neo/tcc/source.tar.gz ]] || die "No TinyCC yet: run bash scripts/build_tcc.sh once."
 ps1=$neo/ps1core
 [[ -s $ps1/pcsx_rearmed_libretro.dll && -s $ps1/source.tar.gz ]] || die "No PlayStation part yet: run bash scripts/build_ps1.sh once."
+engines=$neo/engines
+[[ -s $engines/mame/mame.exe && -s $engines/mame/arcade-games.tsv && -s $engines/dolphin/Dolphin.exe && -s $engines/n64/RMG.exe && -s $engines/nds/melonDS.exe ]] || die "The engines are not all there: run bash scripts/get_engines.sh once."
 python=
 for lib in "${bin%/bin}"/lib/python3.*; do [[ -s $bin/lib${lib##*/}.dll && -s $bin/python.exe ]] && python=$lib; done
 [[ -n $python ]] || die "Install mingw-w64-ucrt-x86_64-python in UCRT64."
@@ -127,6 +129,8 @@ cp "$ps1/pcsx_rearmed_libretro.dll" "$stage/cores/"
 cp "$ps1/COPYING" "$stage/licenses/pcsx_rearmed-COPYING.txt"
 cp "$ps1/lightning-COPYING.LESSER" "$stage/licenses/lightning-COPYING.LESSER.txt"
 cp "$ps1/lightrec-COPYING" "$stage/licenses/lightrec-COPYING.txt"
+# Other arcade games, Wii, GameCube, Nintendo 64 and DS: programs of their own, unchanged, which the launcher starts
+cp -r "$engines" "$stage/engines"
 # Python: without its tests, tools and the modules that need more libraries; no compiled files, which hold paths
 v=${python##*/}
 cp "$bin/python.exe" "$bin/lib$v.dll" "$stage/python/"
@@ -190,11 +194,24 @@ neo_geo_tools() {
     ((code < 126)) || die "m68krecomp does not start in $PWD ($code)"
     echo "PASS: the Neo Geo tools start."
 }
+# MAME answers from its own folder, without the developer's PATH; the others have no such answer, so their files are looked for
+engines_start() {
+    local alone="$1"
+    PATH="$alone" ./engines/mame/mame.exe -listfull pacman | grep -q '"Pac-Man' || die "MAME does not start in $PWD"
+    local f; for f in Dolphin.exe Qt6Core.dll QtPlugins/platforms/qwindows.dll Sys msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+        [[ -e engines/dolphin/$f ]] || die "Dolphin has no $f in $PWD"
+    done
+    for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} nds/melonDS.exe; do
+        [[ -e engines/$f ]] || die "No engines/$f in $PWD"
+    done
+    echo "PASS: MAME starts, Dolphin, RMG and melonDS are whole."
+}
 cd "$stage"
 # Keep the developer's PATH out of both tests. Capture GUI subprocess output
 # and require the explicit marker, not just a shell prompt or zero exit.
 run() { PATH="$system:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
 neo_geo_tools "$system:$windows"
+engines_start "$system:$windows"
 while read -r id version; do
     run check "$id" < /dev/null 2>&1 | tee "check-$id.log" || die "Runtime check failed. See $stage/check-$id.log"
     grep -Fq "Arcade Games: interpreter module loaded ($id v$version)" "check-$id.log" ||

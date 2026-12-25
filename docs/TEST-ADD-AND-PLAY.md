@@ -23,11 +23,18 @@ Games of other machines (26 December, launcher built from this change):
 
 | Game | Machine, played by | File | Result |
 |---|---|---|---|
-| Penguin Brothers (2000) | arcade, MAME 0.289 | penbros.zip, a player's own copy | added, MAME fetched by the launcher, played, its picture kept. MAME cannot save this game |
+| Penguin Brothers (2000) | arcade, MAME 0.289 | penbros.zip, a player's own copy | added, played, its picture kept. MAME cannot save this game |
 | Gridlee (free for non-commercial use) | arcade, MAME 0.289 | gridlee.zip | added with its folder, runs, closes, Continue is offered |
 | Robby Roto, Star Fire (same) | arcade, MAME 0.289 | robby.zip, starfire.zip | added with their folder; not played |
 | Tetrade (free, MIT) | PlayStation, PCSX ReARMed | .cue and .bin | added, runs at 60 pictures a second; closing, Continue and the F1 menu work |
-| Trogdor: Reburninated, SuDokuL (free, MIT) | GameCube, Dolphin 2612 | .dol | added, Dolphin fetched by the launcher at Play, run to their title screens, close normally |
+| Trogdor: Reburninated, SuDokuL (free, MIT) | GameCube, Dolphin 2612 | .dol | added, run to their title screens, close normally |
+| Super Mario 64, Mario Kart 64, Super Smash Bros. (USA) | Nintendo 64, RMG 0.9.1 | a player's own .z64 in a ZIP | added, start, Start pressed with the key 1, saved with F5, picture with F3 shown in the library |
+| Sonic Classic Collection (USA) | Nintendo DS, melonDS 1.1 | a player's own .nds in a ZIP | added, starts, menus used with keys, its saves stay in the launcher's folder |
+
+All of these programs were in the package's folder; nothing was downloaded. On this PC Dolphin took Microsoft's runtime files
+from its own folder, so a PC without them should run it too (not tried on such a PC).
+
+Library with a game of eight kinds: every tab has room at 900, 1280 and 1920 points wide.
 
 No Wii game and no real GameCube or PlayStation disc was tried: we have none.
 
