@@ -1437,7 +1437,7 @@ int main(int argc, char **argv)
                 }
                 if ((sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_F1) && !menu_was_open) present_toggle_menu();
                 if (sc == SDL_SCANCODE_F11) present_toggle_fullscreen();
-                if (sc == SDL_SCANCODE_F12) save_ppm("neogeo-launcher_screenshot.ppm");
+                if (sc == SDL_SCANCODE_F12) save_ppm("arcade-games_screenshot.ppm");
                 if (!present_menu_active()) {
                     if (sc == SDL_SCANCODE_F5) state_action = 3;
                     if (sc == SDL_SCANCODE_F8) state_action = 4;
