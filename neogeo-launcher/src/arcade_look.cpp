@@ -93,7 +93,7 @@ std::string nice(const std::string &label)
         return label;
     if (label.find(' ') == std::string::npos && label.find('-') != std::string::npos) return label;   /* a code */
     static const std::map<std::string, std::string> names = {
-        { "CPS", "CPS" }, { "CD", "CD" }, { "MVS", "MVS" }, { "AES", "AES" }, { "USA", "USA" }, { "VRR", "VRR" },
+        { "CPS", "CPS" }, { "MAME", "MAME" }, { "DOLPHIN", "Dolphin" }, { "WII", "Wii" }, { "GAMECUBE", "GameCube" }, { "PLAYSTATION", "PlayStation" }, { "PCSX", "PCSX" }, { "REARMED", "ReARMed" }, { "CD", "CD" }, { "MVS", "MVS" }, { "AES", "AES" }, { "USA", "USA" }, { "VRR", "VRR" },
         { "CRT", "CRT" }, { "UDP", "UDP" }, { "LAN", "LAN" }, { "ID", "ID" }, { "PC", "PC" }, { "ROM", "ROM" },
         { "ROMS", "ROMs" }, { "BIOS", "BIOS" }, { "DIP", "DIP" }, { "DIPS", "DIPs" }, { "HZ", "Hz" }, { "FPS", "FPS" },
         { "OK", "OK" }, { "NEO", "Neo" }, { "GEO", "Geo" }, { "CAPCOM", "Capcom" }, { "JAPAN", "Japan" },
@@ -345,6 +345,63 @@ bool pick_folder_native(void *owner, std::string &folder)
     return ok;
 }
 
+static std::string path_of(IShellItem *item)
+{
+    PWSTR p = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) || !p) return "";
+    std::string s((size_t)std::max(WideCharToMultiByte(CP_UTF8, 0, p, -1, nullptr, 0, nullptr, nullptr), 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, p, -1, &s[0], (int)s.size(), nullptr, nullptr);
+    CoTaskMemFree(p);
+    s.resize(strlen(s.c_str()));
+    for (auto &c : s) if (c == '\\') c = '/';
+    while (s.size() > 3 && s.back() == '/') s.pop_back();
+    return s;
+}
+/* "Add the whole folder" in the window for game files: the folders that are marked there, or else the one that is open */
+struct FolderButton : IFileDialogEvents, IFileDialogControlEvents {
+    std::vector<std::string> folders;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override
+    {
+        *out = id == IID_IFileDialogControlEvents ? (void *)static_cast<IFileDialogControlEvents *>(this)
+             : id == IID_IFileDialogEvents || id == IID_IUnknown ? (void *)static_cast<IFileDialogEvents *>(this) : nullptr;
+        return *out ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }   /* (it lives on the stack, longer than the window) */
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog *, IShellItem *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnFolderChange(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnSelectionChange(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnShareViolation(IFileDialog *, IShellItem *, FDE_SHAREVIOLATION_RESPONSE *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnOverwrite(IFileDialog *, IShellItem *, FDE_OVERWRITE_RESPONSE *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnItemSelected(IFileDialogCustomize *, DWORD, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnCheckButtonToggled(IFileDialogCustomize *, DWORD, BOOL) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnControlActivating(IFileDialogCustomize *, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnButtonClicked(IFileDialogCustomize *c, DWORD) override
+    {
+        IFileOpenDialog *d = nullptr;
+        if (FAILED(c->QueryInterface(IID_IFileOpenDialog, (void **)&d))) return S_OK;
+        auto take = [this](IShellItem *item) {
+            SFGAOF is = 0;
+            if (FAILED(item->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM | SFGAO_FILESYSTEM, &is))) return;   /* (a ZIP is a folder with a stream) */
+            if ((is & SFGAO_FOLDER) && (is & SFGAO_FILESYSTEM) && !(is & SFGAO_STREAM)) if (auto p = path_of(item); !p.empty()) folders.push_back(p);
+        };
+        IShellItemArray *marked = nullptr;
+        if (SUCCEEDED(d->GetSelectedItems(&marked)) && marked) {
+            DWORD n = 0;
+            marked->GetCount(&n);
+            for (DWORD i = 0; i < n; i++) { IShellItem *item = nullptr; if (SUCCEEDED(marked->GetItemAt(i, &item))) { take(item); item->Release(); } }
+            marked->Release();
+        }
+        IShellItem *open = nullptr;
+        if (folders.empty() && SUCCEEDED(d->GetFolder(&open)) && open) { take(open); open->Release(); }
+        if (!folders.empty()) d->Close(S_OK);
+        d->Release();
+        return S_OK;
+    }
+};
+
 bool pick_files_native(void *owner, const std::string &title, int which, std::vector<std::string> &files)
 {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -356,30 +413,32 @@ bool pick_files_native(void *owner, const std::string &title, int which, std::ve
     std::wstring wt((size_t)MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, nullptr, 0), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, &wt[0], (int)wt.size());
     d->SetTitle(wt.c_str());
-    static const COMDLG_FILTERSPEC games[] = { { L"Games (.zip, .neo, .chd, .cue, .iso, .exe)", L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar" }, { L"All files", L"*.*" } },
+    static const COMDLG_FILTERSPEC games[] = { { L"Games", L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar;*.rvz;*.wbfs;*.gcm;*.wia;*.ciso;*.dol;*.pbp" }, { L"All files", L"*.*" } },
                                    sets[] = { { L"ROM sets (.zip)", L"*.zip" }, { L"All files", L"*.*" } },
                                    programs[] = { { L"Game programs (.exe)", L"*.exe" }, { L"All files", L"*.*" } };
     static const COMDLG_FILTERSPEC images[] = { { L"Profile pictures (PNG, JPEG)", L"*.png;*.jpg;*.jpeg" } };
     if (which == 3) d->SetFileTypes(1, images);
     else d->SetFileTypes(2, which == 1 ? sets : which == 2 ? programs : games);
-    if (SUCCEEDED(d->Show((HWND)owner))) {
+    FolderButton whole;
+    DWORD told = 0;
+    if (IFileDialogCustomize *more = nullptr; which == 0 && SUCCEEDED(d->QueryInterface(IID_IFileDialogCustomize, (void **)&more))) {
+        more->AddPushButton(1, L"Add the whole folder");
+        more->MakeProminent(1);
+        more->Release();
+        d->Advise(&whole, &told);
+    }
+    const HRESULT shown = d->Show((HWND)owner);
+    if (told) d->Unadvise(told);
+    if (!whole.folders.empty()) files = whole.folders;
+    else if (SUCCEEDED(shown)) {
         IShellItemArray *items = nullptr;
         if (SUCCEEDED(d->GetResults(&items))) {
             DWORD n = 0;
             items->GetCount(&n);
             for (DWORD i = 0; i < n; i++) {
                 IShellItem *item = nullptr;
-                PWSTR p = nullptr;
                 if (FAILED(items->GetItemAt(i, &item))) continue;
-                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) {
-                    int len = WideCharToMultiByte(CP_UTF8, 0, p, -1, nullptr, 0, nullptr, nullptr);
-                    std::string s((size_t)std::max(len, 1), '\0');
-                    WideCharToMultiByte(CP_UTF8, 0, p, -1, &s[0], len, nullptr, nullptr);
-                    s.resize(strlen(s.c_str()));
-                    for (auto &ch : s) if (ch == '\\') ch = '/';
-                    if (!s.empty()) files.push_back(s);
-                    CoTaskMemFree(p);
-                }
+                if (auto s = path_of(item); !s.empty()) files.push_back(s);
                 item->Release();
             }
             items->Release();

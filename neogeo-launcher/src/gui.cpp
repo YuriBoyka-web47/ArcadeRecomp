@@ -3884,7 +3884,7 @@ void add_files_dialog()
 {
 #ifdef _WIN32
     std::vector<std::string> files;
-    if (arcade::pick_files_native(window_handle(), "Choose your game files (several at once: hold Ctrl)", 0, files)) add_paths(files);
+    if (arcade::pick_files_native(window_handle(), "Choose your games: one or more files, or \"Add the whole folder\"", 0, files)) add_paths(files);
 #else
     add_games_dialog();
 #endif
