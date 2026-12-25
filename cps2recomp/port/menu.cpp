@@ -9,6 +9,7 @@
 #include "../recomp-common/menu_layout.h"
 #include "../recomp-common/icon.h"
 #include "../assets/icon/icon_png.h"
+#include "menu_font.h"
 
 #include "../machine/machine.h"
 #include "../runtime/game.h"
@@ -107,8 +108,10 @@ void Menu::OpenOnline(Online online) {
     config.confirmName = recomp::sdl::kConfirmName;
     config.closeName = recomp::sdl::kCloseName;
     config.tabsName = recomp::sdl::kTabsName;
+    config.title = title;
     config.backName = recomp::sdl::kBackName;
     m_onlineMenu = recomp::Menu();
+    m_onlineMenu.SetFont(menu_font::Text());
     m_onlineMenu.SetCompact(m_menu.Compact()); // (the CRT look on a CRT or where chosen: drawn on the game's own picture then)
     m_onlineMenu.Configure(std::move(config));
     m_onlineMenu.Open();
@@ -373,6 +376,7 @@ void Menu::Configure(bool withStates) {
     config.confirmName = recomp::sdl::kConfirmName;
     config.closeName = recomp::sdl::kCloseName;
     config.tabsName = recomp::sdl::kTabsName;
+    config.title = title;
     config.backName = recomp::sdl::kBackName;
     // (the icon at the command row's left: assets/icon)
     static const recomp::MenuIcon icon = recomp::sdl::MenuIconOf(kIconPng, kIconPngSize);
@@ -433,6 +437,8 @@ Menu::Menu() {
     recomp::MenuConfig config;
     Speeds(config);
     m_menu.Configure(std::move(config));
+    m_menu.SetFont(menu_font::Text());
+    m_onlineMenu.SetFont(menu_font::Text());
 }
 
 void Menu::Speeds(recomp::MenuConfig &config) {

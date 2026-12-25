@@ -9,28 +9,32 @@
 extern "C" int ag_cps_worker(int argc, char **argv)
 {
     namespace fs = std::filesystem;
-    if (argc < 3) return 2;
+    // check <game>, test <game> <zip>, play <game> <zip> [--fullscreen]; the game is one of the reviewed list
+    if (argc < 4) return 2;
     const std::string mode = argv[2];
-    const bool probe = mode == "check" && argc == 3;
-    const bool test = mode == "test" && argc == 4;
-    const bool play = mode == "play" && (argc == 4 || (argc == 5 && !strcmp(argv[4], "--fullscreen")));
-    if (!probe && !test && !play) return 2;
+    const auto *title = ag::pilot::find(argv[3]);
+    const bool probe = mode == "check" && argc == 4;
+    const bool test = mode == "test" && argc == 5;
+    const bool play = mode == "play" && (argc == 5 || (argc == 6 && !strcmp(argv[5], "--fullscreen")));
+    if (!title || (!probe && !test && !play)) return 2;
     auto fail = [play](int status, const char *message) {
         fprintf(stderr, "Arcade Games: %s\n", message);
         if (play) MessageBoxA(nullptr, message, "Arcade Games", MB_OK | MB_ICONERROR);
         return status;
     };
+    // The launcher asks this in the background: a DLL that is missing is an answer, not a Windows message
+    if (!play) SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     std::string zip;
     if (!probe) {
         int count = 0;
         auto wide = CommandLineToArgvW(GetCommandLineW(), &count);
         if (!wide || count != argc) { if (wide) LocalFree(wide); return 2; }
-        zip = ag::discovery::checked(fs::path(wide[3]).generic_u8string());
+        zip = ag::discovery::checked(fs::path(wide[4]).generic_u8string());
         LocalFree(wide);
-        if (ag::pilot::validate(zip, ag::pilot::dino) != ag::pilot::Result::ready)
-            return fail(3, "Select a complete, readable World 930201 ZIP and rescan.");
+        if (ag::pilot::validate(zip, *title) != ag::pilot::Result::ready)
+            return fail(3, (std::string("Select a complete, readable ") + title->revision + " ZIP and rescan.").c_str());
     }
-    auto dll = ag::pilot::module();
+    auto dll = ag::pilot::module(*title);
     if (dll.empty()) return fail(4, "Missing Arcade Games pilot runtime.");
     // Only allow linked dependencies beside the packaged module or in Windows.
     const auto native = fs::u8path(dll).make_preferred();
@@ -41,12 +45,12 @@ extern "C" int ag_cps_worker(int argc, char **argv)
         return fail(5, "Cannot load Arcade Games runtime. Check the runtime DLLs.");
     }
     using Run = int (*)(int, char **);
-    auto run = reinterpret_cast<Run>(GetProcAddress(module, "ag_dino_run_v1"));
+    auto run = reinterpret_cast<Run>(GetProcAddress(module, ag::pilot::entry(*title).c_str()));
     if (!run) return fail(6, "Wrong Arcade Games runtime version.");
-    fprintf(stderr, "Arcade Games: interpreter module loaded (dino v1)\n");
+    fprintf(stderr, "Arcade Games: interpreter module loaded (%s v%d)\n", title->id, title->version);
     if (probe) return 0;
 
-    const std::string keep = ag::paths::cps_settings() + "/dino";
+    const std::string keep = ag::paths::cps_settings() + "/" + title->id;
     std::error_code ec;
     fs::create_directories(fs::u8path(keep), ec);
     if (ec) return fail(7, "Cannot create the Arcade Games settings folder.");
@@ -54,7 +58,7 @@ extern "C" int ag_cps_worker(int argc, char **argv)
     std::vector<std::string> words = {plat_exe_path(), "--rom", zip, "--eeprom", prefix + "eeprom.bin",
                                       "--settings", prefix + "settings.ini"};
     if (test) words.insert(words.end(), {"--headless", "--frames", "600", "--mute", "--stats"});
-    if (play && argc == 5) words.push_back("--fullscreen");
+    if (play && argc == 6) words.push_back("--fullscreen");
     std::vector<char *> args;
     for (auto &w : words) args.push_back(w.data());
     args.push_back(nullptr);

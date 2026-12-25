@@ -85,6 +85,7 @@ public:
     bool Mouse(const SDL_Event &event, SDL_Window *window, const recomp::sdl::MenuPlace &place, Action &action);
     // The "Sound" row: the frontend plays nothing while this is set (--mute starts with it set)
     bool muted = false;
+    std::string title; // (the game's name, at the menu's top: set before it is opened)
     bool hosting = false; // (a match hosted from the Online page, waited for: its row is Stop hosting)
     bool recordingVideo = false; // (a video being recorded: the Video page's Record video row is Stop recording)
     bool timerRunning = false;   // (the speedrun timer counting: the Display page's Start timer row is Stop timer)
@@ -161,6 +162,10 @@ public:
     }
     bool Compact() const {
         return m_menu.Compact();
+    }
+    // (its smooth font, for what is drawn in the menu's place; nullptr: the dot font)
+    const recomp::MenuFont *Font() const {
+        return m_menu.Font();
     }
 
 private:

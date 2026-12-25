@@ -82,7 +82,7 @@ add_executable(neogeo-launcher
   src/recomp_rt.c src/savestate.c src/gui.cpp src/online_code.cpp src/datfile.cpp src/settings.cpp src/neoui.cpp src/arcade_look.cpp src/controls_ui.cpp src/present.cpp src/fullscreen.cpp
   src/platform.c third_party/neogeorecomp/src/cpu.c)
 target_compile_definitions(neogeo-launcher PRIVATE NGL_VERSION="${NGL_VERSION}")
-option(AG_CPS_PILOT "Enable the isolated Windows dino ZIP pilot" OFF)
+option(AG_CPS_PILOT "Enable the isolated Windows ZIP-only pilot" OFF)
 if(AG_CPS_PILOT)
   if(NOT WIN32)
     message(FATAL_ERROR "The Arcade Games pilot requires Windows")
@@ -90,10 +90,11 @@ if(AG_CPS_PILOT)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(ag_catalog "${CMAKE_CURRENT_SOURCE_DIR}/../cps2recomp/dat/cps2recomp.dat")
   set(ag_generator "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/pilot_catalog.py")
-  set(ag_header "${CMAKE_CURRENT_BINARY_DIR}/ag_dino.inc")
+  set(ag_titles "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/pilot_titles.txt")
+  set(ag_header "${CMAKE_CURRENT_BINARY_DIR}/ag_cps_titles.inc")
   add_custom_command(OUTPUT "${ag_header}"
-    COMMAND "${Python3_EXECUTABLE}" -B "${ag_generator}" "${ag_catalog}" "${ag_header}"
-    DEPENDS "${ag_generator}" "${ag_catalog}" VERBATIM)
+    COMMAND "${Python3_EXECUTABLE}" -B "${ag_generator}" "${ag_catalog}" "${ag_titles}" "${ag_header}"
+    DEPENDS "${ag_generator}" "${ag_catalog}" "${ag_titles}" VERBATIM)
   target_sources(neogeo-launcher PRIVATE src/ag_cps_worker.cpp "${ag_header}")
   target_include_directories(neogeo-launcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_definitions(neogeo-launcher PRIVATE AG_CPS_PILOT)

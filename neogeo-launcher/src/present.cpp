@@ -91,6 +91,7 @@ void present_game_settings(const char *game_path, int *region, int dip[10], int 
 const NglInputMap *present_input_map(void);
 int present_frame_rate_mode(void);
 int present_wide_margin(void);
+int present_wide_hud(void);
 double present_refresh_hz(void);
 bool present_set_vsync(bool on);
 const char *ngl_player_pad_name(int player);   /* main.c: the gamepad a player uses, NULL if none */
@@ -329,7 +330,7 @@ void save_all()
     disk.fullscreen = cfg.fullscreen;
     disk.exclusive_fullscreen = cfg.exclusive_fullscreen;
     disk.scale_mode = cfg.scale_mode; disk.aspect = cfg.aspect; disk.smooth = cfg.smooth; disk.volume = cfg.volume;
-    disk.sides = cfg.sides;
+    disk.sides = cfg.sides; disk.wide_hud = cfg.wide_hud;
     disk.fullscreen_integer_scale = cfg.fullscreen_integer_scale;
     disk.picture_width = cfg.picture_width;
     disk.shader_on = cfg.shader_on; disk.shader = cfg.shader; disk.shader_params = cfg.shader_params;
@@ -860,7 +861,7 @@ void open_browser(const std::string &dir, const std::string &title, bool files_o
                 if (load_preset(full, {})) {
                     menu.say("SHADER: " + upper(short_name(full)));
                     menu_dirty = true;
-                    while (menu.pages.size() > 2) menu.pages.pop_back();   /* back to the display page */
+                    while (menu.pages.size() > 1) menu.pages.pop_back();   /* back to the display page */
                 } else menu.say("SHADER ERROR: " + shader_error, 8000);
             }, short_name(full));
             if (full == chain_preset) r.label = "* " + r.label;
@@ -1031,9 +1032,8 @@ void shader_settings_page()
     }, nullptr, "", []() { return chain ? preset_label(chain_preset) : std::string(); });
 }
 
-void display_page()
+std::vector<Row> display_rows()
 {
-    menu.push("DISPLAY", []() {
         std::vector<Row> rows;
         rows.push_back(neoui::header("SHADER"));
         rows.push_back(neoui::choice("SHADER", { "OFF", "ON" }, []() { return chain ? 1 : 0; }, [](int v) {
@@ -1082,6 +1082,9 @@ void display_page()
                                      "16:9 wide: fills a wide screen, the middle keeps its shape, the edges are stretched. 16:9 zoom: fills it and cuts the top and bottom"));
         rows.push_back(neoui::choice("SIDES OF THE SCREEN", { "BLACK", "GLOW" }, []() { return cfg.sides; },
                                      [](int v) { cfg.sides = v; menu_dirty = true; }, "beside a 4:3 picture on a wide screen: black bars, or a soft glow of the game's colours"));
+        rows.push_back(neoui::choice("LIFE BARS ON A WIDE SCREEN", { "IN THE MIDDLE", "AT THE EDGES" }, []() { return cfg.wide_hud; },
+                                     [](int v) { cfg.wide_hud = v; menu_dirty = true; },
+                                     "16:9 more of the stage: life bars, portraits and power bars at the edges of the screen, whatever its shape, or in the middle as on a 4:3 screen"));
         rows.push_back(neoui::choice("FILTER", { "SHARP", "SMOOTH" }, []() { return cfg.smooth ? 1 : 0; },
                                      [](int v) { cfg.smooth = v != 0; menu_dirty = true; }, "used when no shader is active"));
         rows.push_back(neoui::choice("FULLSCREEN", { "OFF", "ON" },
@@ -1107,13 +1110,11 @@ void display_page()
         rows.push_back(neoui::choice("TEXT SIZE", { "SMALL", "MEDIUM", "LARGE" }, []() { return cfg.text_size; },
                                      [](int v) { cfg.text_size = v; menu_dirty = true; }, "menus here and in the library"));
         return rows;
-    });
 }
 
-void game_page()
+std::vector<Row> game_rows()
 {
-    if (!dips_loaded) load_dips();
-    menu.push("GAME SETTINGS", []() {
+        if (!dips_loaded) load_dips();
         std::vector<Row> rows;
         rows.push_back(neoui::choice("REGION", { "DEFAULT", "JAPAN", "USA", "EUROPE" }, []() { return gcfg.region + 1; },
                                      [](int v) { gcfg.region = v - 1; game_dirty = true; }, "language, texts and censorship"));
@@ -1135,12 +1136,14 @@ void game_page()
                 game_dirty = true;
             }, "game setting (soft DIP)");
             r.kind = neoui::ROW_CHOICE;
+            r.names = std::make_shared<std::vector<std::string>>();
+            for (auto &c : op->choices) r.names->push_back(upper(trim(c)));
+            r.index = [op]() { int v = gcfg.dip[op->index] >= 0 ? gcfg.dip[op->index] : op->def; return v >= (int)op->choices.size() ? op->def : v; };
             rows.push_back(r);
         }
         rows.push_back(neoui::action("APPLY AND RESTART", []() { menu_dirty = true; menu_action = 2; },
                                      "settings take effect when the game restarts", game_dirty));
         return rows;
-    });
 }
 
 void refresh_slots()
@@ -1183,7 +1186,7 @@ void states_page(bool save)
             rows.push_back(r);
         }
         return rows;
-    }, nullptr, "", []() { return std::string("F5 SAVE  F8 LOAD"); });
+    }, nullptr, "", []() { return std::string("F5: save     F8: load"); });
     menu.pages.back().sel = state_slot - 1;
 }
 
@@ -1194,55 +1197,67 @@ std::string game_pad_name(int player)
 }
 
 std::string wait_line, wait_code;   /* the wait for the other player (draw_wait) */
+/* the menu over a game, laid out as the CPS games' is (neoui.h, draw_game): the commands at the top, a category for each
+   kind of setting, each system's own in them */
 void main_page()
 {
     menu.clear();
     menu.on_close = []() { close_menu(); };
-    menu.push("MENU", []() {
-        std::vector<Row> rows;
-        rows.push_back(neoui::action("RESUME", []() { close_menu(); }));
-        /* ArcadeRecomp: the host of a match can put the other player out */
-        if (ngl_net_hosting() && wait_line.empty())
-            rows.push_back(neoui::page_row("REMOVE THE OTHER PLAYER", []() {
-                menu.push("REMOVE THE OTHER PLAYER?", []() {
-                    return std::vector<Row>{
-                        neoui::action("NO, KEEP PLAYING", []() { menu.pop(); }),
-                        neoui::action("YES, REMOVE THEM", []() { ngl_net_kick(); close_menu(); },
-                                      "the match ends. they are told that the host removed them")
-                    };
-                });
-            }, "you are the host: this ends the match for the other player"));
-        auto slot = []() { return "SLOT " + std::to_string(state_slot); };
-        auto step = [](int d) { state_slot = (state_slot - 1 + d + STATE_SLOTS) % STATE_SLOTS + 1; };
-        Row sv = neoui::page_row("SAVE STATE", []() { states_page(true); }, "</>: slot, A: choose; F5 saves", true, slot);
-        sv.change = step;
-        rows.push_back(sv);
-        Row ld = neoui::page_row("LOAD STATE", []() { states_page(false); }, "</>: slot, A: choose; F8 loads", true, slot);
-        ld.change = step;
-        rows.push_back(ld);
-        rows.push_back(neoui::page_row("DISPLAY", []() { display_page(); }, "shader, picture, frame rate, text size"));
-        rows.push_back(neoui::number("VOLUME", []() { return std::to_string(cfg.volume) + "%"; },
-                                     [](int d) { cfg.volume = std::clamp(cfg.volume + d * 5, 0, 100); menu_dirty = true; }));
-        rows.push_back(neoui::page_row("CONTROLS", []() {
-            menu.push("CONTROLS", []() {
-                return std::vector<Row>{
-                    neoui::page_row("THIS GAME", []() {
-                        controls::open_game(menu, cfg.input, gcfg.input, []() {
-                            ngl::save_game_controls(game_name, game_title, gcfg.input);
-                        }, game_pad_name);
-                    }, "keyboard and gamepad bindings for this game"),
-                    neoui::page_row("GLOBAL", []() {
-                        controls::open(menu, cfg.input, []() { menu_dirty = true; }, game_pad_name);
-                    }, "default bindings for games that use the global layout")
-                };
-            });
-        }, "keyboard and gamepad bindings"));
-        rows.push_back(neoui::page_row("GAME SETTINGS", []() { game_page(); }, "region, CPU speed and soft DIPs"));
-        rows.push_back(neoui::action("RESTART GAME", []() { menu_action = 2; }));
-        rows.push_back(neoui::action("QUIT TO LIBRARY", []() { menu_action = 1; }));
-        rows.push_back(neoui::action("QUIT LAUNCHER", []() { menu_action = 5; }, "close the game and the library"));
-        return rows;
-    });
+    auto saved = [](int slot) { time_t t; return state_info(state_slot_path(slot), &t); };
+    auto run = [](int action) { return [action](int) { menu_action = action; }; };
+    menu.commands = {
+        { "Save", "Saves the game in the slot shown, over what is in it. F5 does the same.", run(3), nullptr },
+        { "Load", "Goes back to what is saved in the slot shown. F8 does the same.", [saved](int) {
+            if (saved(state_slot)) menu_action = 4; else menu.say("Nothing is saved in slot " + std::to_string(state_slot) + ".");
+        }, nullptr },
+        { "Slot", "The slot that Save and Load use.", [](int d) { state_slot = (state_slot - 1 + d + STATE_SLOTS) % STATE_SLOTS + 1; },
+          []() { return "Slot " + std::to_string(state_slot); } },
+        { "Reset", "Starts the game again from the beginning.", run(2), nullptr, false, true },
+        { "Quit", "Closes the game and goes back to the library.", run(1), nullptr, false, true },
+        { "Resume", "Back to the game.", [](int) { close_menu(); }, nullptr, true },
+    };
+    menu.tabs = {
+        { "Game", []() {
+            std::vector<Row> rows;
+            /* ArcadeRecomp: the host of a match can put the other player out */
+            if (ngl_net_hosting() && wait_line.empty())
+                rows.push_back(neoui::page_row("REMOVE THE OTHER PLAYER", []() {
+                    menu.push("REMOVE THE OTHER PLAYER?", []() {
+                        return std::vector<Row>{
+                            neoui::action("NO, KEEP PLAYING", []() { menu.pop(); }),
+                            neoui::action("YES, REMOVE THEM", []() { ngl_net_kick(); close_menu(); },
+                                          "the match ends. they are told that the host removed them")
+                        };
+                    });
+                }, "you are the host: this ends the match for the other player"));
+            rows.push_back(neoui::page_row("SAVE IN A SLOT", []() { states_page(true); }, "all the slots, with the day and time of what is saved"));
+            rows.push_back(neoui::page_row("LOAD FROM A SLOT", []() { states_page(false); }, "all the slots, with the day and time of what is saved"));
+            rows.push_back(neoui::header("THIS GAME"));
+            for (auto &row : game_rows()) rows.push_back(row);
+            rows.push_back(neoui::header("LAUNCHER"));
+            rows.push_back(neoui::action("QUIT LAUNCHER", []() { menu_action = 5; }, "close the game and the library"));
+            return rows;
+        } },
+        { "Display", display_rows },
+        { "Sound", []() {
+            return std::vector<Row>{ neoui::number("VOLUME", []() { return std::to_string(cfg.volume) + "%"; },
+                                                   [](int d) { cfg.volume = std::clamp(cfg.volume + d * 5, 0, 100); menu_dirty = true; },
+                                                   "how loud the games are; the same for all of them") };
+        } },
+        { "Controls", []() {
+            return std::vector<Row>{
+                neoui::page_row("THIS GAME", []() {
+                    controls::open_game(menu, cfg.input, gcfg.input, []() {
+                        ngl::save_game_controls(game_name, game_title, gcfg.input);
+                    }, game_pad_name);
+                }, "keyboard and gamepad buttons for this game only"),
+                neoui::page_row("ALL GAMES", []() {
+                    controls::open(menu, cfg.input, []() { menu_dirty = true; }, game_pad_name);
+                }, "the buttons of every game that has none of its own")
+            };
+        } },
+    };
+    menu.show_tab(0);
 }
 
 void close_menu()
@@ -1269,24 +1284,11 @@ void draw_menu()
     ImVec2 size(std::floor(vp->Size.x * 0.84f), std::floor(vp->Size.y * 0.86f));
     ImVec2 pos(vp->Pos.x + std::floor((vp->Size.x - size.x) / 2), vp->Pos.y + std::floor((vp->Size.y - size.y) / 2));
     if (getenv("NGL_OLD_MENU")) { menu.draw(ImGui::GetForegroundDrawList(), pos, size, st); return; }
-    /* ArcadeRecomp: the menu over the game in the launcher's own look (arcade_look.h, Menu::draw_modern): the game
-       dimmed, a card in the middle, the same rows, keys and gamepad as before */
-    using namespace arcade;
-    ImDrawList *dl = ImGui::GetForegroundDrawList();
-    const float s = scale(vp->Size, cfg.text_size);
-    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(6, 5, 16, 165));
-    size = ImVec2(std::min(vp->Size.x - 24 * s, 820 * s), std::min(vp->Size.y - 24 * s, 640 * s));
-    pos = ImVec2(vp->Pos.x + std::floor((vp->Size.x - size.x) / 2), vp->Pos.y + std::floor((vp->Size.y - size.y) / 2));
-    ImVec2 end(pos.x + size.x, pos.y + size.y);
-    glow(dl, pos, end, ACCENT_SOFT, 20 * s, 18 * s);
-    dl->AddRectFilled(pos, end, BG, 20 * s);
-    dl->AddRect(pos, end, ROW_LINE, 20 * s, 0, 1.0f);
-    grad_rect(dl, ImVec2(pos.x + 28 * s, pos.y), ImVec2(end.x - 28 * s, pos.y + 4 * s), HOT1, HOT2, 2 * s);
     neoui::Style ms;
-    ms.help = "Enter: OK    Esc: back    Left and Right: change    F1: close    Mouse: click";
-    dl->PushClipRect(pos, end, true);
-    menu.draw_modern(dl, pos, size, ms, s);
-    dl->PopClipRect();
+    ms.heading = game_title;
+    ms.text_size = cfg.text_size;
+    ms.help = "Enter or A: select     Backspace or B: back";
+    menu.draw_game(ImGui::GetForegroundDrawList(), vp->Pos, vp->Size, ms);
 }
 
 /* ArcadeRecomp, online play: the wait for the other player, in Arcade Launcher's own look (arcade_look.h): the
@@ -1303,14 +1305,13 @@ bool draw_ask()
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImFont *fr = regular(), *fb = semibold();
     const float s = scale(vp->Size, cfg.text_size);
-    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(6, 5, 16, 175));
+    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(4, 8, 6, 175));
     const float cw = std::min(vp->Size.x - 32 * s, 540 * s), ch = 268 * s;
     const float cx = vp->Pos.x + vp->Size.x / 2;
     ImVec2 a(cx - cw / 2, vp->Pos.y + (vp->Size.y - ch) / 2), b(a.x + cw, a.y + ch);
-    glow(dl, a, b, ACCENT_SOFT, 20 * s, 18 * s);
-    dl->AddRectFilled(a, b, SURFACE, 20 * s);
-    dl->AddRect(a, b, ROW_LINE, 20 * s, 0, 1.0f);
-    grad_rect(dl, ImVec2(a.x + 28 * s, a.y), ImVec2(b.x - 28 * s, a.y + 4 * s), HOT1, HOT2, 2 * s);
+    dl->AddRectFilled(a, b, BG, 8 * s);
+    dl->AddRect(a, b, LINE, 8 * s, 0, 1.0f);
+    dl->AddRectFilled(ImVec2(a.x, a.y + 14 * s), ImVec2(a.x + 3 * s, b.y - 14 * s), ACCENT);
     auto centred = [&](ImFont *f, float size, float y, ImU32 col, const std::string &t) {
         std::string u = fit_end(f, size, t, cw - 40 * s);
         text(dl, f, size, cx - text_w(f, size, u) / 2, y, col, u);
@@ -1343,14 +1344,13 @@ bool draw_wait()
     std::string first = nice(upper(wait_line));
     while (!first.empty() && first.back() == '.') first.pop_back();
     const bool code = !wait_code.empty();
-    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(6, 5, 16, 175));
+    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(4, 8, 6, 175));
     const float cw = std::min(vp->Size.x - 32 * s, 540 * s), ch = (code ? 300 : 176) * s;
     const float cx = vp->Pos.x + vp->Size.x / 2;
     ImVec2 a(cx - cw / 2, vp->Pos.y + (vp->Size.y - ch) / 2), b(a.x + cw, a.y + ch);
-    glow(dl, a, b, ACCENT_SOFT, 20 * s, 18 * s);
-    dl->AddRectFilled(a, b, SURFACE, 20 * s);
-    dl->AddRect(a, b, ROW_LINE, 20 * s, 0, 1.0f);
-    grad_rect(dl, ImVec2(a.x + 28 * s, a.y), ImVec2(b.x - 28 * s, a.y + 4 * s), HOT1, HOT2, 2 * s);
+    dl->AddRectFilled(a, b, BG, 8 * s);
+    dl->AddRect(a, b, LINE, 8 * s, 0, 1.0f);
+    dl->AddRectFilled(ImVec2(a.x, a.y + 14 * s), ImVec2(a.x + 3 * s, b.y - 14 * s), ACCENT);
     auto centred = [&](ImFont *f, float size, float y, ImU32 col, const std::string &t) {
         std::string u = fit_end(f, size, t, cw - 40 * s);
         text(dl, f, size, cx - text_w(f, size, u) / 2, y, col, u);
@@ -1362,7 +1362,7 @@ bool draw_wait()
         const int lit = (int)((SDL_GetTicks() / 350) % 3);
         for (int i = 0; i < 3; i++) {
             ImVec2 c(cx + (i - 1) * 20 * s, y);
-            if (i == lit) { dl->AddCircleFilled(c, 9 * s, IM_COL32(255, 150, 90, 60), 20); dl->AddCircleFilled(c, 5.5f * s, HOT2, 20); }
+            if (i == lit) { dl->AddCircleFilled(c, 9 * s, ACCENT_SOFT, 20); dl->AddCircleFilled(c, 5.5f * s, HOT2, 20); }
             else dl->AddCircleFilled(c, 4.5f * s, CONTROL_ACTIVE, 20);
         }
     }
@@ -1383,8 +1383,8 @@ bool draw_wait()
                     x += dash + gap;
                     continue;
                 }
-                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tw, y + th), FIELD, 12 * s);
-                dl->AddRect(ImVec2(x, y), ImVec2(x + tw, y + th), LINE, 12 * s, 0, 1.2f * s);
+                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tw, y + th), FIELD, 4 * s);
+                dl->AddRect(ImVec2(x, y), ImVec2(x + tw, y + th), LINE, 4 * s, 0, 1.2f * s);
                 const std::string one(1, c);
                 text(dl, fb, size, x + (tw - text_w(fb, size, one)) / 2, y + (th - text_h(fb, size)) / 2, ACCENT, one);
                 x += tw + gap;
@@ -1483,10 +1483,11 @@ int present_open(const char *game_path, int scale, bool fullscreen)
     int w = 320 * scale, h = 240 * scale;
     const bool aside = getenv("NGL_TEST_ASIDE") != nullptr;   /* test: a window beside the screen, which takes no focus */
     if (aside) SDL_SetHint("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1");
-    win = SDL_CreateWindow("Arcade Launcher", aside ? -6000 : (int)SDL_WINDOWPOS_CENTERED, aside ? 0 : (int)SDL_WINDOWPOS_CENTERED, w, h,
+    win = SDL_CreateWindow("Arcade Games", aside ? -6000 : (int)SDL_WINDOWPOS_CENTERED, aside ? 0 : (int)SDL_WINDOWPOS_CENTERED, w, h,
                            (aside ? SDL_WINDOW_SKIP_TASKBAR : 0) | SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                            (fullscreen && !cfg.exclusive_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); return -1; }
+    SDL_SetWindowTitle(win, ("Arcade Games - " + game_title).c_str());   /* (as the CPS games' windows) */
     if (fullscreen) set_game_fullscreen(true);
     if (const char *t = getenv("NGL_PRESENT_ASPECT")) cfg.aspect = std::clamp(atoi(t), 0, 5);   /* test: the picture's shape */
     if (const char *t = getenv("NGL_PRESENT_SIZE")) {   /* test: the window's size, "1280x540" */
@@ -1516,7 +1517,7 @@ int present_open(const char *game_path, int scale, bool fullscreen)
     io.IniFilename = nullptr;
     neoui::load_font(exe_dir());
     arcade::load_fonts();                      /* the wait for a friend is drawn in the launcher's look */
-    arcade::set_theme(cfg.theme != 0);
+    arcade::set_theme(false);                    /* (over a game the dark colours, as in the CPS games) */
     ImGui_ImplSDL2_InitForOpenGL(win, glctx);
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;   /* the pointer is ours (hidden in fullscreen) */
     ImGui_ImplOpenGL3_Init("#version 330");
@@ -1642,6 +1643,7 @@ double present_refresh_hz(void)
 /* AUTO (experimental): whether a screen has VRR cannot be asked through SDL; screens from 100 Hz up usually
    have it, so they get ORIGINAL, everything else 60 Hz */
 int present_wide_margin(void) { return wide_margin_for_window(); }
+int present_wide_hud(void) { return cfg.wide_hud; }
 
 int present_frame_rate_mode(void)
 {
