@@ -52,3 +52,32 @@ the worker checks the ZIP again and loads the module. The smoke test, not
 the library count, confirms actual interpreter startup. There is no
 persistent preparation cache in this pilot. Use bash scripts/test_cps_pilot.sh
 on Linux for the synthetic ZIP tests (C++17, GCC, Python 3).
+
+## 04A.1-B: test package and repeat play
+
+A pilot now keeps `build.txt` (source commit, compiler and library versions)
+and the source archives of the two libraries CMake downloads. From such a
+pilot, make the internal test package:
+
+    bash scripts/stage_pilot.sh Pilot-04A1-XXXXXX "/absolute/path/to/dino.zip"
+
+Only the files named in `scripts/pilot_package_files.txt` go in, with the
+notices and the source of that commit. It stops when the source changed since
+the build, a listed file is missing, a needed DLL is not listed, or a private
+path is in a file. The ZIP is unpacked and run again before it gets its name.
+The same input gives the same ZIP. It is for testers only: never commit it.
+
+Then unpack it and run the repeat-play and bad-input tests. They need only
+Windows PowerShell, so they also run on the clean PC (about three minutes,
+or `-Only play` and `-Only inputs` at the same time):
+
+    powershell -ExecutionPolicy Bypass -File test\pilot_play_test.ps1 -Package . -Zip "C:\path\to\dino.zip" -Out "C:\new folder"
+
+Everything runs on a hidden desktop, with only Windows on PATH. Results are in
+`results.md`. The output folder holds game data and is never committed. What
+it cannot check: speakers, a real controller, and what the screen shows with
+Vulkan. A person has to look at those. Results so far: docs/TEST-04A1-B.md.
+
+    bash scripts/test_pilot_stage.sh
+
+tests the staging script with stand-ins (Linux or MSYS2, Bash, Git, Python 3).

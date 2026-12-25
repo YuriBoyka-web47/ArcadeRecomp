@@ -27,6 +27,11 @@ if [[ ${1:-} == --repack ]]; then
         [[ ! -L "$file" ]] || die "Cannot reuse a linked pilot path: $file"
     done
     [[ -f "$launcher" && -f "$module" ]] || die "Missing compiled files in $prior"
+    # What those two files were built from goes with them. Pilots made before
+    # this record existed can still be repacked, but not staged for a tester.
+    record="$prior/build.txt"
+    deps="$prior/source-deps"
+    [[ ! -L "$record" && ! -L "$deps" ]] || die "Cannot reuse a linked pilot path."
     echo "Repackaging: $prior"
 fi
 zip=
@@ -47,6 +52,18 @@ if [[ -z $prior ]]; then
     cmake --build "$work/module" --target dino --parallel 4
     cmake -S neogeo-launcher -B "$work/ui" "${opts[@]}" -DNGL_REFERENCE_CPUS=OFF
     cmake --build "$work/ui" --target neogeo-launcher --parallel 4
+    # The exact source, for stage_pilot.sh. Changed build inputs are said so.
+    record="$work/build.txt"
+    state=clean
+    [[ -z $(git status --porcelain -- cps2recomp neogeo-launcher scripts/pilot_catalog.py) ]] || state=changed
+    printf '%s\n' "commit=$(git rev-parse HEAD)" "source=$state" "compiler=$(gcc -dumpfullversion)" > "$record"
+    # Versions of the MSYS2 packages whose DLLs are staged (for the notices)
+    pacman -Q 2>/dev/null | sed -nE 's/^mingw-w64-ucrt-x86_64-(SDL2|sdl2-compat|sdl3|zlib|libiconv|libgcc|libstdc\+\+|libwinpthread) /\1=/p' >> "$record" || true
+    # The two libraries CMake downloads and links in: their source archives.
+    deps="$work/source-deps"
+    mkdir "$deps"
+    cp "$work"/module/_deps/faac-subbuild/faac-populate-prefix/src/faac-2.2.tar.gz "$deps/"
+    cp "$work"/module/_deps/switchres-subbuild/switchres-populate-prefix/src/v2.2.2.tar.gz "$deps/switchres-2.2.2.tar.gz"
     launcher="$work/ui/neogeo-launcher.exe"
     module="$work/module/ag-dino-v1.dll"
 fi
@@ -57,6 +74,10 @@ mkdir "$stage/runtime" "$stage/games"
 cp "$launcher" "$stage/arcade-launcher.exe"
 cp "$module" "$stage/runtime/"
 cp -r neogeo-launcher/third_party/fonts "$stage/"
+if [[ -f $record && -d $deps ]]; then
+    cp "$record" "$stage/build.txt"
+    cp -r "$deps" "$stage/source-deps"
+fi
 
 # sdl2-compat loads SDL3 dynamically during process startup, before the
 # worker can set up the module. Its dependencies need to resolve there too.
@@ -105,4 +126,4 @@ if [[ -n $zip ]]; then
     echo "PASS: 600 offline interpreter frames."
 fi
 echo "Open $stage/arcade-launcher.exe and use + Add games to select your ZIP."
-echo "This isolated pilot is not a release package."
+echo "This isolated pilot is not a release package. For a second PC: scripts/stage_pilot.sh ${stage##*/}"
