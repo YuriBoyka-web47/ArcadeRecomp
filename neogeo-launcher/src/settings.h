@@ -61,6 +61,8 @@ struct Settings {
     std::string net_name, net_tag;
     int covers = 0;               /* ArcadeRecomp: a game's picture: 0 its official cover (fetched), 1 its last screen */
     int sides = 1;                /* ArcadeRecomp: beside a 4:3 picture on a wide screen: 0 black, 1 the picture's own glow */
+    int wide_hud = 1;             /* ArcadeRecomp, 16:9 MORE OF THE STAGE: the game's own display (life bars, portraits, power bars):
+                                     1 at the edges of the wide screen, 0 in the middle as on a 4:3 screen */
     int picture_width = WIDTH_320;
     bool smooth = false;          /* bilinear filter when no shader is active */
     int volume = 100;             /* percent */

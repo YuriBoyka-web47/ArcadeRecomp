@@ -204,6 +204,7 @@ Settings load_settings()
             s.fullscreen_integer_scale = std::clamp(i, 0, MAX_FULLSCREEN_INTEGER_SCALE);
         else if (k == "aspect") s.aspect = std::clamp(i, 0, 5);
         else if (k == "sides") s.sides = std::clamp(i, 0, 1);
+        else if (k == "wide_hud") s.wide_hud = std::clamp(i, 0, 1);
         else if (k == "picture_v") s.picture_v = i;
         else if (k == "theme") s.theme = std::clamp(i, 0, 1);
         else if (k == "covers") s.covers = std::clamp(i, 0, 1);
@@ -247,6 +248,7 @@ void save_settings(const Settings &s)
     t += "fullscreen_integer_scale=" + std::to_string(s.fullscreen_integer_scale) + "\n";
     t += "picture_width=" + std::to_string(s.picture_width) + "\n";
     t += "sides=" + std::to_string(s.sides) + "\n";
+    t += "wide_hud=" + std::to_string(s.wide_hud) + "\n";
     t += "picture_v=" + std::to_string(s.picture_v) + "\ntheme=" + std::to_string(s.theme) + "\ncovers=" + std::to_string(s.covers) + "\nnet_door=" + std::to_string(s.net_door) + "\n";
     t += "net_name=" + s.net_name + "\nnet_tag=" + s.net_tag + "\nnet_players=" + std::to_string(s.net_players) + "\n";
     t += "frame_rate=" + std::to_string(s.frame_rate) + "\n";

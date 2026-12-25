@@ -1568,6 +1568,9 @@ void settings_page()
         rows.push_back(neoui::choice("SIDES OF THE SCREEN", { "BLACK", "GLOW" }, []() { return g_cfg.sides; },
                                      [](int v) { g_cfg.sides = v; save_settings(); },
                                      "a 4:3 game on a wide screen leaves the sides empty: black, or a soft glow of the game's own colours (nothing is stretched)"));
+        rows.push_back(neoui::choice("LIFE BARS ON A WIDE SCREEN", { "IN THE MIDDLE", "AT THE EDGES" }, []() { return g_cfg.wide_hud; },
+                                     [](int v) { g_cfg.wide_hud = v; save_settings(); },
+                                     "16:9 more of the stage: life bars, portraits and power bars at the edges of the screen, whatever its shape, or in the middle as on a 4:3 screen"));
         rows.push_back(neoui::choice("SIZE", { "AS BIG AS FITS", "WHOLE STEPS ONLY" }, []() { return g_cfg.scale_mode; },
                                      [](int v) { g_cfg.scale_mode = v; save_settings(); },
                                      "whole steps: every game pixel is the same size on screen (cleanest with sharp pixels)"));

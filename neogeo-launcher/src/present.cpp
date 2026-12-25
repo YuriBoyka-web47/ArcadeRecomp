@@ -91,6 +91,7 @@ void present_game_settings(const char *game_path, int *region, int dip[10], int 
 const NglInputMap *present_input_map(void);
 int present_frame_rate_mode(void);
 int present_wide_margin(void);
+int present_wide_hud(void);
 double present_refresh_hz(void);
 bool present_set_vsync(bool on);
 const char *ngl_player_pad_name(int player);   /* main.c: the gamepad a player uses, NULL if none */
@@ -329,7 +330,7 @@ void save_all()
     disk.fullscreen = cfg.fullscreen;
     disk.exclusive_fullscreen = cfg.exclusive_fullscreen;
     disk.scale_mode = cfg.scale_mode; disk.aspect = cfg.aspect; disk.smooth = cfg.smooth; disk.volume = cfg.volume;
-    disk.sides = cfg.sides;
+    disk.sides = cfg.sides; disk.wide_hud = cfg.wide_hud;
     disk.fullscreen_integer_scale = cfg.fullscreen_integer_scale;
     disk.picture_width = cfg.picture_width;
     disk.shader_on = cfg.shader_on; disk.shader = cfg.shader; disk.shader_params = cfg.shader_params;
@@ -1082,6 +1083,9 @@ void display_page()
                                      "16:9 wide: fills a wide screen, the middle keeps its shape, the edges are stretched. 16:9 zoom: fills it and cuts the top and bottom"));
         rows.push_back(neoui::choice("SIDES OF THE SCREEN", { "BLACK", "GLOW" }, []() { return cfg.sides; },
                                      [](int v) { cfg.sides = v; menu_dirty = true; }, "beside a 4:3 picture on a wide screen: black bars, or a soft glow of the game's colours"));
+        rows.push_back(neoui::choice("LIFE BARS ON A WIDE SCREEN", { "IN THE MIDDLE", "AT THE EDGES" }, []() { return cfg.wide_hud; },
+                                     [](int v) { cfg.wide_hud = v; menu_dirty = true; },
+                                     "16:9 more of the stage: life bars, portraits and power bars at the edges of the screen, whatever its shape, or in the middle as on a 4:3 screen"));
         rows.push_back(neoui::choice("FILTER", { "SHARP", "SMOOTH" }, []() { return cfg.smooth ? 1 : 0; },
                                      [](int v) { cfg.smooth = v != 0; menu_dirty = true; }, "used when no shader is active"));
         rows.push_back(neoui::choice("FULLSCREEN", { "OFF", "ON" },
@@ -1642,6 +1646,7 @@ double present_refresh_hz(void)
 /* AUTO (experimental): whether a screen has VRR cannot be asked through SDL; screens from 100 Hz up usually
    have it, so they get ORIGINAL, everything else 60 Hz */
 int present_wide_margin(void) { return wide_margin_for_window(); }
+int present_wide_hud(void) { return cfg.wide_hud; }
 
 int present_frame_rate_mode(void)
 {
