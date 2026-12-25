@@ -4,6 +4,8 @@
 # Only the files named in pilot_package_files.txt go in, with the notices and the source of the commit the pilot
 # was built from. The ZIP made is unpacked again and checked there. The ZIPs are only read, for the 600-frame tests.
 # The package is for the testers: it never goes into Git and is not a release.
+# AG_ONLINE_SERVICE=/absolute/online_service.txt: the match service's address goes in too (short codes, 3 and 4 players online).
+# That file is never in Git.
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
 [[ ${MSYSTEM:-} == UCRT64 ]] || die "Use MSYS2 UCRT64."
@@ -74,6 +76,12 @@ while IFS='|' read -r kind from to; do
     mkdir -p "$(dirname "$root/$to")"
     cp "$from" "$root/$to"
 done < scripts/pilot_package_files.txt
+
+if [[ -n ${AG_ONLINE_SERVICE:-} ]]; then
+    [[ -f $AG_ONLINE_SERVICE && $(grep -vcE '^[[:space:]]*(#|$)' "$AG_ONLINE_SERVICE") == 1 ]] && grep -Eq '^https://[A-Za-z0-9.-]+/?[[:space:]]*$' "$AG_ONLINE_SERVICE" ||
+        die "AG_ONLINE_SERVICE is not a file with one https address."
+    cp "$AG_ONLINE_SERVICE" "$root/online_service.txt"
+fi
 
 for f in python/python.exe tcc/tcc.exe tcc/libtcc.dll src/recomp_rt.h; do [[ -s "$root/$f" ]] || die "Missing file: $f"; done
 

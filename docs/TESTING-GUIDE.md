@@ -38,19 +38,19 @@ Note pass, fail or not tested for each.
 
 ## Online, with two PCs
 
-This has only been tested on one PC, with several launchers. A test between two PCs on two networks is the one we miss
-most.
+2, 3 and 4 players work online in our tests, through the real match service and its relay on the internet, but every
+launcher was on one PC. A test between two homes is the one we miss most.
 
 1. Both PCs use the same package and the same game file.
-2. On one PC choose the game and press "Host match". Send the code it makes to the other person.
-3. On the other PC open "Private match" and paste the code. The launcher makes a reply code: send that back.
-4. The first PC pastes the reply code, the other presses start. On one home network no reply code is needed.
+2. On one PC choose the game and press "Host match". Send the short code it shows. For 3 or 4 players, set the number
+   first.
+3. On the other PCs open "Private match", paste the code and press Join.
 
 - Capcom games that can host: `dino` (2 to 4 players), `ffight`, `punisher`, `sfa` and `sfa3` (2). For all others it is
   switched off until they are tested.
-- The package has no `online_service.txt`, so it uses these direct codes, between two people. Short codes, and matches of
-  3 or 4, need a match service; we tested those with one running on our own PC. If two networks cannot reach each other
-  with direct codes, note it: that is a result too.
+- The package has the address of a match service in `online_service.txt`: cps2recomp's own, run by its author. It gives
+  the short codes and helps when two networks cannot reach each other. The file is not in Git. Without it the launcher
+  uses direct codes, for two people.
 
 ## What to send back
 

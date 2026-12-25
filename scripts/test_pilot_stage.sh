@@ -61,6 +61,14 @@ assert have == want, (have - want, want - have)
 PY
 run && [[ $(find "$root" -name 'ArcadeLauncher-*.zip' -exec sha256sum {} + | cut -d' ' -f1) == "${first%% *}" ]] || { echo "not the same ZIP twice"; exit 1; }
 
+# The match service: only when asked for, and only an address
+printf '%s\n' '# ours' 'https://a-b.example.invalid' > "$t/service.txt"; export AG_ONLINE_SERVICE="$t/service.txt"
+run || { cat "$t/out"; exit 1; }
+python3 -c 'import sys, zipfile; assert b"https://a-b.example.invalid" in zipfile.ZipFile(sys.argv[1]).read("ArcadeLauncher/online_service.txt")' "$(find "$root" -name 'ArcadeLauncher-*.zip')"
+echo 'my password' >> "$t/service.txt"; stops 'not a file with one https address'
+echo 'http://a-b.example.invalid' > "$t/service.txt"; stops 'not a file with one https address'
+AG_ONLINE_SERVICE="$t/none.txt"; stops 'not a file with one https address'; unset AG_ONLINE_SERVICE
+
 echo new > "$pilot/runtime/extra-1.dll"; stops 'extra-1.dll is needed but not in pilot_package_files.txt'; rm "$pilot/runtime/extra-1.dll"
 mv "$pilot/runtime/ag-ffight-v1.dll" "$t/"; stops 'Missing file:'; mv "$t/ag-ffight-v1.dll" "$pilot/runtime/"
 mv "$pilot/python" "$t/"; stops 'Missing folder:'; mv "$t/python" "$pilot/"

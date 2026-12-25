@@ -217,8 +217,9 @@ version, revision and protocol: the game's own handshake checks that.
 each with the ZIP in "games", one code, then play. It uses a match service on
 this PC. **Not a live test:** two PCs on two networks are still to do (plan, 07).
 
-**Short codes need `online_service.txt`** beside the launcher. It is not in the
-package. Without it the launcher uses its longer direct codes.
+**Short codes, and 3 or 4 players, need `online_service.txt`** beside the
+launcher. It is never in Git. `AG_ONLINE_SERVICE=<that file>` puts it in the
+package when packing. Without it the launcher uses direct codes, for two.
 
 **Two at one keyboard.** Player 2 has keys now: I J K L, F G H, V B N, 2 start,
 6 coin. Players 3 and 4 need controllers. Cadillacs seats three as it is;

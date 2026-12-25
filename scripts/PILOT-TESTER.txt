@@ -1,7 +1,7 @@
 ARCADE GAMES - INTERNAL TEST PACKAGE (tasks 04A.1-B, C, F and H)
 
 Not a release: please do not pass it on. It plays, from your own files:
-  Capcom CPS-1 and CPS-2: 62 games, straight from their ZIP, offline
+  Capcom CPS-1 and CPS-2: 63 games, straight from their ZIP
   Neo Geo and Neo Geo CD: prepared once on your PC, then played
 No game is included. Nothing is installed, and nothing else is needed:
 no compiler, no Python, no separate game program.
@@ -27,6 +27,17 @@ PLAY
     where you were: "Continue" goes on from there, "Play" starts it anew.
  5. Close the launcher, open the same arcade-launcher.exe again and press
     Play. It must work without adding the game again. Do this twice.
+
+PLAY ONLINE (a first test: please tell us how it goes)
+ Both PCs need this same package and the same game file.
+ 1. Choose the game and press "Host match". Send the short code it shows.
+ 2. The others open "Private match", paste the code and press Join.
+ Capcom: Cadillacs and Dinosaurs for 2, 3 or 4; Final Fight, The Punisher,
+ Street Fighter Alpha and Alpha 3 for 2. The others stay on one PC until
+ they are tested. Neo Geo games: 2.
+ For 3 or 4, set the number of players before you host.
+ A match service on the internet gives the code (online_service.txt).
+ The others in a match can see your internet address, as in most games.
 
 IF A GAME IS NOT READY
  The tab "Missing" says what it needs. The two usual reasons:

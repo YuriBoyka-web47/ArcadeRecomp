@@ -3,8 +3,9 @@
 # test copy of it, on this PC only (needs Node). No router is asked; the game asks a STUN server for its address, as always.
 #   online_launchers_test.ps1 -Package <unpacked package> -Zip <game ZIP> -Set <game id> [-Players 2..4] [-Out <empty folder>]
 #   -Neo: a Neo Geo game (Set is then only its name here). Its launchers get it ready first; -Ready <user\cache folder>: made earlier
+#   -Service <online_service.txt>: through the real match service whose address is in that file, instead of the test copy
 param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Set, [ValidateRange(2, 4)][int]$Players = 2,
-      [string]$Out = "$env:TEMP\ag-online", [int]$ServicePort = 8795, [int]$Seconds = 20, [switch]$Neo, [string]$Ready = '')
+      [string]$Out = "$env:TEMP\ag-online", [int]$ServicePort = 8795, [int]$Seconds = 20, [switch]$Neo, [string]$Ready = '', [string]$Service = '')
 $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Drawing
 $src = Get-Content -LiteralPath "$PSScriptRoot\pilot_play_test.ps1" -Raw
 foreach ($m in "Add-Type -ReferencedAssemblies|`n'@|3", "function EnvBlock|`n}|2") { $x = $m.Split('|'); $a = $src.IndexOf($x[0]); $b = $src.IndexOf($x[1], $a); Invoke-Expression ($src.Substring($a, $b - $a + [int]$x[2])) }
@@ -12,7 +13,7 @@ $script:bad = 0; $script:n = 0
 function Check([bool]$ok, [string]$what, [string]$more = '') { $script:n++; if (!$ok) { $script:bad++ }; "$(if ($ok) { 'pass' } else { 'FAIL' })  ${Set}, ${Players}: $what$(if ($more) { " | $more" })" }
 function Lines([string]$f) { if (Test-Path -LiteralPath $f) { $s = [IO.FileStream]::new($f, 'Open', 'Read', 'ReadWrite,Delete'); $t = [IO.StreamReader]::new($s); $r = $t.ReadToEnd() -split "`r?`n"; $t.Dispose(); $r } else { @() } }
 $env:PORT = "$ServicePort"; $svc = Start-Process node -ArgumentList 'dev-service.mjs' -WorkingDirectory "$PSScriptRoot\..\cps2recomp\online" -PassThru -WindowStyle Hidden; Remove-Item env:PORT
-$url = "http://127.0.0.1:$ServicePort"; $runs = @(); $clock = [Diagnostics.Stopwatch]::StartNew()
+$url = "http://127.0.0.1:$ServicePort"; if ($Service) { $url = (Select-String -LiteralPath $Service -Pattern '^\s*(https?://\S+)' | Select-Object -First 1).Matches[0].Groups[1].Value }; $runs = @(); $clock = [Diagnostics.Stopwatch]::StartNew()
 function Pump([int]$ms) { $c = [Diagnostics.Stopwatch]::StartNew(); do { foreach ($r in $runs) { $r.Look() }; Start-Sleep -Milliseconds 20 } while ($c.ElapsedMilliseconds -lt $ms) }
 function Until([int]$s, [scriptblock]$is) { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.Elapsed.TotalSeconds -lt $s) { if (& $is) { return $true }; Pump 200 }; return $false }
 function Game($r) { foreach ($p in $r.Pids()) { if ($p -ne $r.Pid -and $r.Exit($p) -lt 0) { return $p } }; return 0 }

@@ -319,8 +319,8 @@ function Test-Play([string]$Zip) {
             Result "02 ${id}, ${say}: sound" ($s -match 'not silent ([1-9]\d*)%') $s
             $other = & $foreign $r
             Result "02 ${id}, ${say}: only the launcher itself runs" ($other.Count -eq 0) $(if ($other) { ($other | ForEach-Object { Split-Path -Leaf $_ }) -join ', ' } else { "$(@($r.Programs() | Where-Object { $_ -like '*\arcade-launcher.exe' }).Count) x arcade-launcher.exe" })
-            # The heart, and Settings > Text size > Large (the places are those of the 1280x800 window the launcher opens with)
-            if ($turn -eq 1) { $r.Click($lib, 432, 299); $r.Click($lib, 85, 658); $r.Click($lib, 1186, 259); [void]$r.Picture($lib, "${pic}_settings.png") }
+            # The heart (after Play, Continue and Host match), and Settings > Text size > Large (the places are those of the 1280x800 window the launcher opens with)
+            if ($turn -eq 1) { $r.Click($lib, 704, 301); $r.Click($lib, 85, 658); $r.Click($lib, 1186, 259); [void]$r.Picture($lib, "${pic}_settings.png") }
             $r.Close($lib); $code = $r.WaitExit($r.Pid, 10000); Result "02 ${id}, ${say}: the launcher closes normally" ($code -eq 0) "exit $code"
             $fav = @(Get-ChildItem -LiteralPath "$dir\user\config\neogeo-launcher\games" -File -ErrorAction SilentlyContinue | Where-Object { (Lines $_.FullName) -contains 'favourite=1' }).Count; $size = @(Lines $ini | Where-Object { $_ -like 'text_size=*' })
             Result "02 ${id}, ${say}: favorite and setting $(if ($turn -eq 1) { 'saved' } else { 'kept' })" ($fav -eq 1 -and $size -contains 'text_size=2') "favorites $fav, $size"

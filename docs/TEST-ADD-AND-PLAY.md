@@ -32,6 +32,8 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 | Replay, restore, rollback: dino, ffight, punisher, sfa, sfa3 | pass, every frame |
 | Restore and rollback: KOF '97 | pass, every frame |
 | Launcher to launcher with a code: ffight, punisher, sfa, sfa3, kof97, E-SRG (2), dino (3 and 4); one leaves, the host goes on | pass |
+| The same through the real match service on the internet: dino (3 and 4) | pass |
+| Every packet through that service's relay on the internet: sfa3 (2), dino (3 and 4) | pass, the same game on every frame |
 
 ## Found and fixed
 
@@ -47,4 +49,4 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 - Warrior Man's other file, WarriorMan_Darksoft.zip, is made for a flash cartridge and does not play. The launcher needs the .neo file.
 - 1ST Defence comes as a ZIP in a ZIP in a .7z. The launcher opens one layer less: unpack the .7z once.
 - Sea Fighter (free, for Neo Geo) starts with a black picture. Its author's page says it does not work any more.
-- **Not tested:** two PCs on two networks, the public match service, controllers, sound from speakers.
+- **Not tested:** two PCs on two networks, controllers, sound from speakers.
