@@ -1498,6 +1498,7 @@ bool Port::Init(std::string &error) {
 #ifndef __ANDROID__
     menu.scenesPage = !PlayerFolder().empty();
 #endif
+    menu.title = PlayedName();
     menu.onOpen = [this] {
         if (menu.replaysTab) {
             MatchMenuRows();
@@ -7137,8 +7138,9 @@ static LONG WINAPI SayCrash(EXCEPTION_POINTERS *e) {
 #endif
 
 #ifdef AG_CPS_MODULE
+// The entry AG_CPS_MODULE is ag_<game>_run_v<interface> (scripts/pilot_titles.txt).
 // Called once in a fresh launcher worker, before the parent UI's SDL2 is initialized here.
-extern "C" __declspec(dllexport) int ag_dino_run_v1(int argc, char **argv) {
+extern "C" __declspec(dllexport) int AG_CPS_MODULE(int argc, char **argv) {
     SDL_SetMainReady();
 #else
 int main(int argc, char **argv) {

@@ -67,6 +67,8 @@ Row choice(const std::string &label, std::vector<std::string> names, std::functi
     Row r; r.kind = ROW_CHOICE; r.label = label; r.desc = desc;
     auto n = std::make_shared<std::vector<std::string>>(std::move(names));
     r.value = [n, get]() { int v = get(); return v >= 0 && v < (int)n->size() ? (*n)[(size_t)v] : std::string("?"); };
+    r.names = n;
+    r.index = get;
     r.change = [n, get, set](int d) { int c = (int)n->size(); if (c) set(((get() + d) % c + c) % c); };
     return r;
 }
@@ -156,16 +158,74 @@ static void field(ImDrawList *dl, float x, float y, float sz, ImU32 col, const s
     dl->PopClipRect();
 }
 
+void Menu::show_tab(int tab)
+{
+    if (tabs.empty()) return;
+    tab_sel_.resize(tabs.size(), -1);
+    if (!pages.empty()) tab_sel_[(size_t)tab_] = pages.front().sel;
+    tab_ = std::clamp(tab, 0, (int)tabs.size() - 1);
+    pages.clear();
+    push(upper(tabs[(size_t)tab_].name), tabs[(size_t)tab_].build);
+    pages.back().sel = tab_sel_[(size_t)tab_];
+    zone_ = ROWS;
+    armed_ = -1;
+    ++revision_;
+}
+
+void Menu::run_command(int i, int d)
+{
+    const Command c = commands[(size_t)i];      /* (a copy: it may close the menu) */
+    zone_ = BAR; bar_at_ = i;
+    if (c.twice && armed_ != i) { armed_ = i; say("Choose " + c.label + " again. " + c.desc, 6000); return; }
+    armed_ = -1;
+    if (c.run) c.run(c.value && !d ? 1 : d);
+}
+
 void Menu::input(int key)
 {
     if (pages.empty()) return;
     ++revision_;
+    if (!tabs.empty()) {                        /* the menu over a game: its commands, categories and rows */
+        const int asked = armed_;
+        if (key != K_OK) { armed_ = -1; if (asked >= 0) note_.clear(); }
+        const bool root = pages.size() == 1;
+        if (root && (key == K_PGUP || key == K_PGDN)) {
+            const int n = (int)tabs.size();
+            show_tab((tab_ + (key == K_PGUP ? n - 1 : 1)) % n);
+            return;
+        }
+        if (zone_ == BAR && key != K_BACK) {
+            if (key == K_LEFT || key == K_RIGHT) bar_at_ = std::clamp(bar_at_ + (key == K_LEFT ? -1 : 1), 0, (int)commands.size() - 1);
+            else if (key == K_DOWN) zone_ = ROWS;
+            else if (key == K_OK) run_command(bar_at_, 0);
+            return;
+        }
+        if (zone_ == RAIL && key != K_BACK) {
+            if (key == K_UP && tab_ == 0) zone_ = BAR;
+            else if (key == K_UP || key == K_DOWN) { if (tab_ + 1 < (int)tabs.size() || key == K_UP) { show_tab(tab_ + (key == K_UP ? -1 : 1)); zone_ = RAIL; } }
+            else if (key == K_RIGHT || key == K_OK) zone_ = ROWS;
+            return;
+        }
+        if (key == K_UP || (key == K_LEFT && root)) {
+            Page &at = pages.back();
+            const std::vector<Row> rows = at.build();
+            fix_sel(at, rows);
+            bool above = false;
+            for (int i = 0; i < at.sel; i++) above |= selectable(rows[(size_t)i]);
+            if (key == K_UP && !above) { zone_ = BAR; return; }
+            if (key == K_LEFT && (at.sel < 0 || !rows[(size_t)at.sel].change)) { zone_ = RAIL; return; }
+        }
+    }
     size_t depth = pages.size();
     Page &pg = pages.back();
     std::vector<Row> rows = pg.build();
     fix_sel(pg, rows);
     if (pg.on_key && pg.on_key(key, pg.sel)) return;
     if (pages.size() != depth) return;
+    if (pg.tabs > 1) {   /* a page shown by category: PgUp and PgDn change it, and a row that is not shown is not used */
+        if (key == K_PGUP || key == K_PGDN) { pg.tab_step += key == K_PGUP ? -1 : 1; return; }
+        if ((key == K_OK || key == K_RIGHT) && (pg.sel < pg.tab_first || pg.sel >= pg.tab_end)) return;
+    }
     switch (key) {
     case K_UP: move_sel(pg, rows, -1); break;
     case K_DOWN: move_sel(pg, rows, 1); break;
@@ -220,6 +280,10 @@ bool Menu::key_event(const SDL_Event *e)
     case SDL_SCANCODE_PAGEDOWN: input(K_PGDN); return true;
     case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: if (!rep) input(K_OK); return true;
     case SDL_SCANCODE_BACKSPACE: case SDL_SCANCODE_ESCAPE: if (!rep) input(K_BACK); return true;
+    case SDL_SCANCODE_Q: case SDL_SCANCODE_E:   /* (as in the CPS games' menu) */
+        if (tabs.empty()) return false;
+        if (!rep) input(e->key.keysym.scancode == SDL_SCANCODE_Q ? K_PGUP : K_PGDN);
+        return true;
     case SDL_SCANCODE_TAB: if (!rep) input(K_SELECT); return true;
     case SDL_SCANCODE_F2: if (!rep) input(K_Y); return true;
     default: return false;
@@ -569,6 +633,343 @@ void Menu::draw_modern(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st,
         else if (io.MouseClicked[1] && can_back) pending = K_BACK;
     }
     for (int i = 0; pending && i < times; i++) input(pending);   /* may change the pages: nothing of them is used after */
+}
+
+/* ---- the launcher's pages in the design of its Settings page (gui.cpp, draw_shell) --------------------------------
+   A title with Back at the right, headings with a red mark, rows across the page with their control at the right, and
+   what the chosen row does at the foot. A long page with headings shows them as categories at the left. The wheel and
+   the bar move the view only: what is chosen changes with a click or the keys. (The menu over a game is draw_modern.) */
+static std::string key_hint(const std::string &help)   /* "A:OK  B:BACK" -> "Enter / A: OK     Esc / B: back" */
+{
+    std::string out;
+    for (size_t i = 0; i < help.size();) {
+        size_t e = help.find("  ", i);
+        if (e == std::string::npos) e = help.size();
+        const std::string t = trim(help.substr(i, e - i));
+        i = help.find_first_not_of(' ', e);
+        if (i == std::string::npos) i = help.size();
+        const size_t c = t.find(':');
+        if (c == std::string::npos) { if (!t.empty()) out += (out.empty() ? "" : "     ") + arcade::nice(t); continue; }
+        std::string k = t.substr(0, c), what = arcade::nice(upper(t.substr(c + 1)));
+        if (what != "OK" && !what.empty()) what[0] = (char)tolower((unsigned char)what[0]);
+        k = k == "A" ? "Enter / A" : k == "B" ? "Esc / B" : k == "X" ? "Tab / X" : k == "Y" ? "F2 / Y" : k == "<>" ? "Left / Right" : arcade::nice(k);
+        out += (out.empty() ? "" : "     ") + k + ": " + what;
+    }
+    return out;
+}
+
+void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, float s, Uint32 *redraw_in_ms)
+{
+    using namespace arcade;
+    if (pages.empty()) return;
+    Page &pg = pages.back();
+    const std::vector<Row> rows = pg.build();
+    fix_sel(pg, rows);
+    const Uint32 now = SDL_GetTicks();
+    if (redraw_in_ms && capture_ && !SDL_TICKS_PASSED(now, capture_until_))
+        *redraw_in_ms = std::min(*redraw_in_ms, (capture_until_ - now - 1) % 1000 + 1);
+    ImGuiIO &io = ImGui::GetIO();
+    ImFont *fr = regular(), *fb = semibold();
+    const bool mouse = !capture_;
+    const int n = (int)rows.size();
+    const float w = size.x / s, h = size.y / s, X = 20, R = w - 20, W = R - X;
+    auto p = [&](float x, float y) { return ImVec2(pos.x + x * s, pos.y + y * s); };
+    auto box = [&](float x, float y, float bw, float bh, ImU32 c, float r = 0) { dl->AddRectFilled(p(x, y), p(x + bw, y + bh), c, r * s); };
+    auto type = [&](float fs) { return fs * s * (st.inside ? 1.15f : 1.f); };   /* (over a game the letters are a little larger) */
+    auto label = [&](float x, float y, float fs, ImU32 c, const std::string &t, bool bold = false) {
+        arcade::text(dl, bold ? fb : fr, type(fs), pos.x + x * s, pos.y + y * s - (type(fs) - fs * s) / 2, c, t);
+    };
+    auto hit = [&](float x, float y, float bw, float bh) { return mouse && over(p(x, y), p(x + bw, y + bh)); };
+    const bool click = mouse && io.MouseClicked[0];
+    int pending = 0;                    /* a menu key, run when the drawing is done */
+    std::function<void()> act;          /* or a value set directly */
+
+    /* title, what it is about, Back */
+    const bool can_back = pages.size() > 1 || (bool)on_close, in_card = st.inside;
+    float edge = R;
+    if (in_card ? pages.size() > 1 : can_back) {
+        const float by = in_card ? 12.f : 17.f;
+        const bool hot = hit(R - 70, by, 70, 32);
+        box(R - 70, by, 70, 32, hot ? SURFACE_HI : SURFACE, 4);
+        dl->AddRect(p(R - 70, by), p(R, by + 32), hot ? TEXT : IM_COL32(128, 148, 137, 210), 4 * s);
+        label(R - 35 - text_w(fb, type(14), "Back") / (2 * s), by + 16 - text_h(fb, type(14)) / (2 * s), 14, TEXT, "Back", true);
+        if (hot && click) pending = K_BACK;
+        edge = R - 86;
+    }
+    const float title_size = in_card ? 18.f : 26.f;
+    const std::string title = fit_end(fb, type(title_size), (in_card && pages.size() > 1 ? tabs[(size_t)tab_].name + " / " : "") + nice(pg.title), (edge - X) * s);
+    label(X, in_card ? 28 - text_h(fb, type(title_size)) / (2 * s) : 18, title_size, TEXT, title, true);
+    std::string sub = pg.subtitle ? nice(pg.subtitle()) : "";
+    if (!sub.empty()) {
+        const float room = edge - X - text_w(fb, type(title_size), title) / s - 24;
+        sub = sub.find('/') != std::string::npos ? fit_start(fr, type(14), sub, room * s) : fit_end(fr, type(14), sub, room * s);
+        if (room > 40) label(edge - text_w(fr, type(14), sub) / s, in_card ? 18 : 25, 14, SECOND, sub);
+    }
+    if (!in_card) box(X, 65, W, 1, LINE);
+
+    /* the categories: the headings, and what stands before the first one */
+    struct Part { std::string name; int first, end; };
+    std::vector<Part> parts;
+    const float row_h = in_card ? 44.f : 52.f, head_h = in_card ? 42.f : 44.f, field = in_card ? 30.f : 32.f;
+    float all = 0;
+    for (int i = 0; i < n; i++) {
+        const bool head = rows[(size_t)i].kind == ROW_HEADER;
+        all += head ? head_h : row_h;
+        if (head) parts.push_back({ nice(upper(rows[(size_t)i].label)), i + 1, n });
+        else if (parts.empty()) parts.push_back({ pg.title.rfind("GAME", 0) == 0 ? "Game" : "General", i, n });
+        if (head && parts.size() > 1) parts[parts.size() - 2].end = i;
+    }
+    bool tabbed = !in_card && parts.size() > 1 && all > h - 82 - 105;
+    for (auto &t : parts) if (t.first >= t.end) tabbed = false;      /* (a heading that is a message) */
+    const bool sel_moved = pg.sel != pg.seen;
+    int first = 0, end = n;
+    float left = X, top = in_card ? 56.f : 80.f;
+    pg.tabs = tabbed ? (int)parts.size() : 0;
+    if (tabbed) {
+        auto choose = [&](int t) {
+            pg.tab = t; pg.scroll = 0;
+            for (int i = parts[(size_t)t].first; i < parts[(size_t)t].end; i++) if (selectable(rows[(size_t)i])) { pg.sel = pg.seen = i; break; }
+        };
+        if (pg.tab_step) { choose(((pg.tab + pg.tab_step) % pg.tabs + pg.tabs) % pg.tabs); pg.tab_step = 0; }
+        else if (sel_moved || pg.tab < 0 || pg.tab >= pg.tabs) {
+            int t = 0;
+            for (int k = 0; k < pg.tabs; k++) if (pg.sel >= parts[(size_t)k].first) t = k;
+            if (t != pg.tab) pg.scroll = 0;
+            pg.tab = t;
+        }
+        const float nav = std::clamp(W * .19f, 135.f, 200.f);
+        left = X + nav + 28;
+        box(left - 16, 81, 1, h - 103, LINE);
+        for (int k = 0; k < pg.tabs; k++) {
+            const float y = 82 + k * 41.f;
+            const bool hot = hit(X, y, nav, 38), on = k == pg.tab;
+            if (hot || on) box(X, y, nav, 38, on ? SURFACE_HI : SURFACE, 3);
+            if (on) box(X, y, 3, 38, ACCENT);
+            label(X + 15, y + 9, 16, hot || on ? TEXT : SECOND, fit_end(on ? fb : fr, type(16), parts[(size_t)k].name, (nav - 24) * s), on);
+            if (hot && click) choose(k);
+        }
+        first = parts[(size_t)pg.tab].first; end = parts[(size_t)pg.tab].end;
+        label(left, 81, 23, TEXT, parts[(size_t)pg.tab].name, true);
+        top = 125;
+    } else pg.tab_step = 0;
+    pg.tab_first = first; pg.tab_end = end;
+
+    /* where every row is; the view follows the choice when that moves */
+    const float width = R - left, area = std::max(row_h, h - 105 - top);
+    std::vector<float> at((size_t)n + 1, 0);
+    float tall = 0;
+    for (int i = first; i < end; i++) { at[(size_t)i] = tall; tall += rows[(size_t)i].kind == ROW_HEADER ? head_h : row_h; }
+    const float extent = std::max(0.f, tall - area);
+    if (pg.sel != pg.seen && pg.sel >= first && pg.sel < end) {
+        float a = at[(size_t)pg.sel], b = a + row_h;
+        if (pg.sel > first && rows[(size_t)pg.sel - 1].kind == ROW_HEADER) a = at[(size_t)pg.sel - 1];
+        bool above = false, below = false;
+        for (int i = first; i < pg.sel; i++) above |= selectable(rows[(size_t)i]);
+        for (int i = pg.sel + 1; i < end; i++) below |= selectable(rows[(size_t)i]);
+        if (!above && b <= area) a = 0;                      /* (lines that only inform stay in reach of the keys) */
+        if (!below) b = std::min(tall, a + area);
+        pg.scroll = std::clamp(pg.scroll, b - area, std::max(a, b - area));
+    }
+    pg.seen = pg.sel;
+    if (extent > 0) {                                        /* the bar: wide enough to take hold of */
+        const float thumb = std::max(28.f, area * area / tall), run = area - thumb, bx = R + 5;
+        const bool grab = hit(R + 1, top, 16, area);
+        if (grab && click) pg.drag = true;
+        if (!io.MouseDown[0] || !mouse) pg.drag = false;
+        if (pg.drag) pg.scroll = ((io.MousePos.y - pos.y) / s - top - thumb / 2) / run * extent;
+        if (io.MouseWheel != 0 && hit(left, top, R + 18 - left, area)) pg.scroll -= io.MouseWheel * row_h * 1.5f;
+        pg.scroll = std::clamp(pg.scroll, 0.f, extent);
+        box(bx, top, 5, area, CONTROL, 2.5f);
+        box(bx, top + run * pg.scroll / extent, 5, thumb, grab || pg.drag ? TEXT : SECOND, 2.5f);
+    } else { pg.scroll = 0; pg.drag = false; }
+    pg.visible = std::max(1, (int)(area / row_h));
+
+    dl->PushClipRect(p(left - 2, top), p(R + 1, top + area), true);
+    for (int i = first; i < end; i++) {
+        const Row &r = rows[(size_t)i];
+        const float y = top + at[(size_t)i] - pg.scroll, bh = row_h - 5, cy = y + bh / 2;
+        if (y > top + area || y + row_h < top) continue;
+        if (r.kind == ROW_HEADER) {
+            box(left, y + 15, 3, 16, ACCENT);
+            label(left + 12, y + 10, 18, TEXT, fit_end(fb, type(18), nice(upper(r.label)), (width - 14) * s), true);
+            continue;
+        }
+        const bool can = selectable(r), in = hit(left, top, width, area), hot = in && !pg.drag && can && hit(left, y, width, bh), sel = i == pg.sel && (!in_card || zone_ == ROWS);
+        auto pressed = [&](float x, float bw) { return hot && click && hit(x, y, bw, bh); };
+        auto key = [&](int k) { pg.sel = pg.seen = i; zone_ = ROWS; pending = k; };
+        if (sel || hot) box(left, y, width, bh, hot ? SURFACE_HI : SURFACE, 4);
+        box(left, y + bh + 1, width, 1, LINE);
+        if (sel) box(left, y + 8, 3, bh - 16, ACCENT, 1);
+        const std::string value = r.value ? nice(r.value()) : "";
+        const ImU32 dim = r.enabled || r.kind == ROW_INFO ? TEXT : SECOND;
+        const ImU32 vc = r.value_col == COL_GREEN ? SUCCESS : r.value_col == COL_RED ? DANGER
+                       : r.value_col == COL_ORANGE || r.value_col == COL_YELLOW ? WARN
+                       : r.kind == ROW_INFO && r.value_col != COL_GREY ? TEXT : SECOND;
+        const bool stepper = r.change && (r.kind == ROW_CHOICE || r.kind == ROW_NUMBER || r.kind == ROW_PAGE);
+        const int count = r.names ? (int)r.names->size() : 0;
+        auto pair = [&](const char *a, const char *b) { return count == 2 && (((*r.names)[0] == a && (*r.names)[1] == b) || ((*r.names)[0] == b && (*r.names)[1] == a)); };
+        const bool toggle = stepper && (pair("OFF", "ON") || pair("NO", "YES"));
+        float right = R - 16, seg = 0;
+        if (stepper && !toggle && count >= 2 && count <= 3) {   /* a few short words: all of them side by side */
+            for (auto &x : *r.names) seg = std::max(seg, text_w(fb, type(14), nice(x)) / s + 26);
+            seg = std::max(seg, 80.f);
+            if (seg * count > width * .5f) seg = 0;
+        }
+        if (toggle) {
+            const bool on = value == "On" || value == "Yes";
+            box(right - 42, cy - 11, 42, 22, on ? ACCENT : CONTROL, 11);
+            dl->AddCircleFilled(p(right - (on ? 11 : 31), cy), 8 * s, on ? IM_COL32_WHITE : SECOND, 24);
+            label(right - 52 - text_w(fb, type(14), value) / s, cy - 9, 14, TEXT, value, true);
+            right -= 90;
+            if (pressed(left, width)) key(K_OK);
+        } else if (seg > 0) {
+            right -= seg * count;
+            box(right, cy - field / 2, seg * count, field, CONTROL, 5);
+            const int cur = r.index();
+            for (int j = 0; j < count; j++) {
+                const float x = right + seg * j;
+                const bool over_it = hot && hit(x, cy - 16, seg, 32);
+                if (cur == j || over_it) box(x + 2, cy - field / 2 + 2, seg - 4, field - 4, cur == j ? ACCENT : LINE, 4);
+                const std::string word = nice((*r.names)[(size_t)j]);
+                label(x + seg / 2 - text_w(fb, type(14), word) / (2 * s), cy - 9, 14, cur == j ? ON_ACCENT : TEXT, word, true);
+                if (over_it && click) { pg.sel = pg.seen = i; if (j != cur) act = [f = r.change, d = j - cur]() { f(d); }; }
+            }
+            if (pressed(left, right - left)) pg.sel = pg.seen = i;
+        } else if (stepper) {
+            const float bw = std::min(in_card ? 236.f : 258.f, width * .46f);
+            right -= bw;
+            box(right, cy - field / 2, bw, field, CONTROL, 5);
+            for (int d : { -1, 1 }) {
+                const float x = d < 0 ? right : right + bw - 32;
+                const bool over_it = hot && hit(x, cy - 16, 32, 32);
+                if (over_it) box(x, cy - 16, 32, 32, LINE, 4);
+                label(x + 11, cy - 11, 17, TEXT, d < 0 ? "<" : ">", true);
+                if (over_it && click) key(d < 0 ? K_LEFT : K_RIGHT);
+            }
+            const std::string v = fit_end(fb, type(14), value, (bw - 70) * s);
+            label(right + bw / 2 - text_w(fb, type(14), v) / (2 * s), cy - 9, 14, TEXT, v, true);
+            if (hot && click && hit(right + 32, cy - 16, bw - 64, 32)) key(K_OK);
+            else if (pressed(left, right - left)) { if (r.kind == ROW_PAGE) key(K_OK); else pg.sel = pg.seen = i; }
+        } else {
+            if (r.kind == ROW_PAGE) { label(right - 10, cy - 12, 18, SECOND, ">", true); right -= 26; }
+            if (!value.empty()) {
+                const bool asks = capture_ && sel;              /* waiting for the new key or button */
+                const std::string v = value.find('/') != std::string::npos ? fit_start(fr, type(14), value, width * .55f * s) : fit_end(asks ? fb : fr, type(14), value, width * .55f * s);
+                const float vw = text_w(asks ? fb : fr, type(14), v) / s;
+                right -= vw;
+                if (asks) { box(right - 14, cy - 15, vw + 26, 30, ACCENT, 5); label(right - 1, cy - 9, 14, ON_ACCENT, v, true); right -= 14; }
+                else label(right, cy - 9, 14, vc, v);
+            }
+            if (pressed(left, width)) key(K_OK);
+        }
+        label(left + 13, cy - 10, 16, r.kind == ROW_INFO ? SECOND : dim,
+              fit_end(sel ? fb : fr, type(16), nice(r.label), (right - left - 28) * s), sel);
+    }
+    dl->PopClipRect();
+
+    /* the foot: a message, or what the chosen row does; then the keys */
+    box(left, h - 93, width, 1, LINE);
+    std::string foot;
+    ImU32 colour = SECOND;
+    if (note(&foot)) {
+        foot = message(foot);
+        colour = TEXT;
+        box(left, h - 82, 3, 16, ACCENT);
+        if (redraw_in_ms) *redraw_in_ms = std::min(*redraw_in_ms, note_until_ - now);
+    } else if (in_card && zone_ != ROWS) {
+        if (zone_ == BAR) foot = commands[(size_t)bar_at_].desc;
+    } else if (pg.sel >= first && pg.sel < end) {
+        foot = rows[(size_t)pg.sel].desc;
+        bool sentence = false;                               /* (one written as a sentence keeps its capitals) */
+        for (unsigned char c : foot) sentence |= isupper(c) != 0;
+        if (!sentence) foot = nice(upper(foot));
+        for (size_t i = 0; i < foot.size(); i++) if (!i || (i > 1 && foot[i - 1] == ' ' && foot[i - 2] == '.')) foot[i] = (char)toupper((unsigned char)foot[i]);
+    }
+    if (!foot.empty()) {
+        const float in = colour == TEXT ? 12.f : 0.f;
+        dl->PushClipRect(p(left, h - 88), p(R, h - 32), true);
+        dl->AddText(fr, type(14), p(left + in, h - 84), colour, foot.c_str(), foot.c_str() + foot.size(), (width - in) * s);
+        dl->PopClipRect();
+    }
+    float status_w = 0;
+    if (!st.status.empty()) {
+        const std::string status = nice(upper(st.status));
+        status_w = text_w(fr, type(13), status) / s;
+        if (status_w < width * .5f) label(R - status_w, h - 26, 13, SECOND, status); else status_w = 0;
+    }
+    std::string help = !pg.help.empty() ? key_hint(pg.help) : st.help;
+    if (tabbed) help = "PgUp / PgDn: category     " + help;
+    if (in_card && pages.size() == 1) help = "Q/E or LB/RB: category     " + help;
+    label(left, h - 26, 13, SECOND, fit_end(fr, type(13), help, (width - status_w - 20) * s));
+
+    if (mouse && !pending && !act && io.MouseClicked[1] && can_back && over(pos, ImVec2(pos.x + size.x, pos.y + size.y))) pending = K_BACK;
+    if (act) { act(); ++revision_; }
+    else if (pending) input(pending);   /* may change the pages: nothing of them is used after */
+}
+
+void Menu::draw_game(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, Uint32 *redraw_in_ms)
+{
+    using namespace arcade;
+    if (pages.empty()) show_tab(tab_);
+    if (pages.empty()) return;
+    static const float larger[] = { .9f, 1.f, 1.12f };
+    const float u = std::max(std::min(size.y / 720, size.x / 860), .5f) * larger[std::clamp(st.text_size, 0, 2)];
+    ImFont *fr = regular(), *fb = semibold();
+    const bool mouse = !capture_, click = mouse && ImGui::GetIO().MouseClicked[0];
+    const float hair = std::max(1.f, std::round(u));
+    dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), IM_COL32(4, 8, 6, 170));
+    const float pw = std::round(std::min(size.x - 40 * u, 1180 * u)), ph = std::round(std::min(size.y - 40 * u, 780 * u));
+    const float px = pos.x + std::round((size.x - pw) / 2), py = pos.y + std::round((size.y - ph) / 2);
+    const ImVec2 end(px + pw, py + ph);
+    dl->AddRectFilled(ImVec2(px - hair, py - hair), ImVec2(end.x + hair, end.y + hair), LINE, 9 * u);
+    dl->AddRectFilled(ImVec2(px, py), end, BG, 8 * u);
+    auto middle = [&](ImFont *f, float fs, float y, float h) { return y + (h - text_h(f, fs)) / 2; };
+    std::function<void()> act;
+
+    /* the top: the game's name, and the commands from the right */
+    const float bar = std::round(66 * u), ih = std::round(36 * u), iy = std::round(py + (bar - ih) / 2), fs = std::max(16 * u, 12.f);
+    float right = end.x - 20 * u;
+    for (int i = (int)commands.size() - 1; i >= 0; i--) {
+        const Command &c = commands[(size_t)i];
+        const std::string label = c.value ? c.value() : c.label;
+        const float arrow = c.value ? 26 * u : 0, w = std::round(text_w(fb, fs, label) + 28 * u + (arrow ? 2 * arrow - 16 * u : 0));
+        right -= w;
+        const ImVec2 a(right, iy), b(right + w, iy + ih);
+        const bool on = zone_ == BAR && bar_at_ == i, hot = mouse && over(a, b), armed = armed_ == i;
+        const ImU32 fill = armed ? IM_COL32(122, 22, 34, 255) : c.primary ? (hot ? ACCENT_HOVER : ACCENT) : c.value ? CONTROL : hot || on ? SURFACE_HI : SURFACE;
+        dl->AddRectFilled(a, b, fill, 4 * u);
+        dl->AddRect(a, b, on ? (c.primary ? IM_COL32_WHITE : ACCENT) : c.primary ? fill : LINE, 4 * u, 0, on ? 2 * u : hair);
+        arcade::text(dl, fb, fs, right + (w - text_w(fb, fs, label)) / 2, middle(fb, fs, iy, ih), armed ? IM_COL32_WHITE : c.primary ? ON_ACCENT : TEXT, label);
+        if (arrow) {
+            arcade::text(dl, fb, fs, right + 10 * u, middle(fb, fs, iy, ih), SECOND, "<");
+            arcade::text(dl, fb, fs, b.x - 10 * u - text_w(fb, fs, ">"), middle(fb, fs, iy, ih), SECOND, ">");
+        }
+        if (hot && click) act = [this, i, d = c.value ? (ImGui::GetIO().MousePos.x < right + w / 2 ? -1 : 1) : 0]() { run_command(i, d); };
+        right -= 8 * u;
+    }
+    if (right - px - 36 * u > 60 * u)
+        arcade::text(dl, fb, 25 * u, px + 24 * u, middle(fb, 25 * u, py, bar), TEXT, fit_end(fb, 25 * u, st.heading, right - px - 36 * u));
+
+    /* the categories */
+    const float top = py + bar, rail = std::round(176 * u), rs = std::max(18.4f * u, 12.f);
+    dl->AddRectFilled(ImVec2(px, top), ImVec2(px + rail, end.y), SURFACE, 8 * u, ImDrawFlags_RoundCornersBottomLeft);
+    dl->AddRectFilled(ImVec2(px, top), ImVec2(end.x, top + hair), LINE);
+    dl->AddRectFilled(ImVec2(px + rail, top), ImVec2(px + rail + hair, end.y), LINE);
+    for (int i = 0; i < (int)tabs.size(); i++) {
+        const ImVec2 a(px + 8 * u, std::round(top + 14 * u + i * 46 * u)), b(px + rail - 8 * u, a.y + 42 * u);
+        const bool on = i == tab_, hot = mouse && over(a, b);
+        if (on || hot) dl->AddRectFilled(a, b, SURFACE_HI, 3 * u);
+        if (on) dl->AddRectFilled(a, ImVec2(a.x + std::round((zone_ == RAIL ? 6 : 3) * u), b.y), ACCENT);
+        ImFont *f = on ? fb : fr;
+        arcade::text(dl, f, rs, a.x + 16 * u, middle(f, rs, a.y, b.y - a.y), on || hot ? TEXT : SECOND, fit_end(f, rs, tabs[(size_t)i].name, b.x - a.x - 24 * u));
+        if (hot && click) act = [this, i]() { show_tab(i); };
+    }
+
+    /* the rows, as on a page of the launcher */
+    Style in = st;
+    in.inside = true;
+    draw_page(dl, ImVec2(px + rail + 4 * u, top), ImVec2(pw - rail - 12 * u, end.y - top), in, u, redraw_in_ms);
+    if (act) { act(); ++revision_; }
 }
 
 } // namespace neoui

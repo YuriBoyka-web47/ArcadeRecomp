@@ -692,6 +692,7 @@ void present_toggle_menu(void);
 void present_toggle_fullscreen(void);
 int  present_frame(const uint32_t *fb, int w, int h);
 int  present_wide_margin(void);   /* ArcadeRecomp: columns more at each side that the window can show (0: none) */
+int  present_wide_hud(void);      /* ArcadeRecomp: the setting, see video_wide_hud */
 int  present_volume(void);
 void present_close(void);
 void present_game_settings(const char *game_path, int *region, int dip[10], int count[2], int *mvs, int *free_play,
@@ -721,6 +722,7 @@ int main(int argc, char **argv)
     SDL_SetMainReady();
     bool restarting = getenv("NGL_GAME_RESTART") != NULL;
     if (getenv("NGL_WIDE")) { video_wide_margin = atoi(getenv("NGL_WIDE")); video_wide_always = true; }   /* test: the wider view, columns more at each side */
+    if (getenv("NGL_WIDE_HUD")) video_wide_hud = atoi(getenv("NGL_WIDE_HUD"));   /* test, with NGL_WIDE: 0 keeps the game's display in the middle */
     if (restarting) plat_unsetenv("NGL_GAME_RESTART");
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--gui"))) {
         return gui_main(argv[0]);
@@ -1435,7 +1437,7 @@ int main(int argc, char **argv)
                 }
                 if ((sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_F1) && !menu_was_open) present_toggle_menu();
                 if (sc == SDL_SCANCODE_F11) present_toggle_fullscreen();
-                if (sc == SDL_SCANCODE_F12) save_ppm("neogeo-launcher_screenshot.ppm");
+                if (sc == SDL_SCANCODE_F12) save_ppm("arcade-games_screenshot.ppm");
                 if (!present_menu_active()) {
                     if (sc == SDL_SCANCODE_F5) state_action = 3;
                     if (sc == SDL_SCANCODE_F8) state_action = 4;
@@ -1604,7 +1606,7 @@ int main(int argc, char **argv)
         }
 
         int act = present_frame(framebuf, SCREEN_W, SCREEN_H);
-        if (!video_wide_always) video_wide_margin = present_wide_margin();   /* for the next frame */
+        if (!video_wide_always) { video_wide_margin = present_wide_margin(); video_wide_hud = present_wide_hud(); }   /* for the next frame */
         if (act == 3 || act == 4) state_action = act;
         if (net_on && state_action) { state_action = 0; present_notify("NO SAVE STATES IN A MATCH"); }
         if (state_action) {

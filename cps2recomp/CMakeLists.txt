@@ -35,19 +35,29 @@ set(WORK_ROOT "${CMAKE_SOURCE_DIR}/work" CACHE PATH "With GAMES: where their gen
 
 # (macOS: 3.4.16 or later. 3.4.14's Metal GPU device takes a frame's fence still being worked on for one signalled, so
 # after the first frames every picture is skipped and the window stays black while the game runs and sounds)
-option(AG_CPS_PILOT "Build the standalone Arcade Games interpreter module (Windows dino pilot)" OFF)
+option(AG_CPS_PILOT "Build the standalone Arcade Games interpreter modules (Windows ZIP-only pilot)" OFF)
 if (AG_CPS_PILOT)
-    if (NOT WIN32 OR NOT "${GAMES}" STREQUAL "dino")
-        message(FATAL_ERROR "The Arcade Games pilot requires Windows and -DGAMES=dino")
+    if (NOT WIN32 OR NOT GAMES)
+        message(FATAL_ERROR "The Arcade Games pilot requires Windows and -DGAMES=<ids of scripts/pilot_titles.txt>")
     endif ()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Isolated from any developer work/ directory containing translated game code.
     set(WORK_ROOT "${CMAKE_CURRENT_BINARY_DIR}/ag-interpreter")
-    file(MAKE_DIRECTORY "${WORK_ROOT}/dino/gen")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS games/dino/game.cfg tools/gamecfg.py)
-    execute_process(COMMAND "${Python3_EXECUTABLE}" -B tools/gamecfg.py --header
-                    "${WORK_ROOT}/dino/gen/game_info.h" dino
-                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+    set(AG_TITLES "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/pilot_titles.txt")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${AG_TITLES}" tools/gamecfg.py)
+    foreach (game ${GAMES})
+        # (only a reviewed title gets a module; its interface version is the list's)
+        file(STRINGS "${AG_TITLES}" line REGEX "^${game} *[|]")
+        if (NOT line MATCHES "^${game} *[|][^|]+[|][^|]+[|] *([0-9]+) *[|]")
+            message(FATAL_ERROR "${game} is not in scripts/pilot_titles.txt")
+        endif ()
+        set(AG_VERSION_${game} "${CMAKE_MATCH_1}")
+        file(MAKE_DIRECTORY "${WORK_ROOT}/${game}/gen")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS games/${game}/game.cfg)
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -B tools/gamecfg.py --header
+                        "${WORK_ROOT}/${game}/gen/game_info.h" ${game}
+                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+    endforeach ()
 endif ()
 
 if (APPLE)
@@ -196,8 +206,8 @@ function(cps2recomp_game GAME GAME_DIR WORK_DIR)
             message(FATAL_ERROR "Unexpected generated code in interpreter-only pilot")
         endif ()
         add_library(${GAME} MODULE ${OWN} $<TARGET_OBJECTS:cps2recomp_toolkit>)
-        target_compile_definitions(${GAME} PRIVATE AG_CPS_MODULE SDL_MAIN_HANDLED)
-        set_target_properties(${GAME} PROPERTIES PREFIX "" OUTPUT_NAME "ag-dino-v1")
+        target_compile_definitions(${GAME} PRIVATE AG_CPS_MODULE=ag_${GAME}_run_v${AG_VERSION_${GAME}} SDL_MAIN_HANDLED)
+        set_target_properties(${GAME} PROPERTIES PREFIX "" OUTPUT_NAME "ag-${GAME}-v${AG_VERSION_${GAME}}")
     elseif (ANDROID)
         add_library(${GAME} SHARED ${OWN} $<TARGET_OBJECTS:cps2recomp_toolkit>)
     else ()
