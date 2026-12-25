@@ -11,8 +11,8 @@ arcade-launcher.exe, as a whole: GNU General Public License version 3 (GPL-3.0.t
   neogeorecomp, Musashi, chips, ymfm, Dear ImGui, dr_mp3, libchdr (with LZMA SDK, zstd, miniz)
                                                                the files of those names here
 
-runtime\ag-dino-v1.dll, as a whole: GPL-3.0 (cps2recomp-LICENSE-GPL-3.0.txt)
-  cps2recomp, by tmcleroy, built as an interpreter without any game's code
+runtime\ag-dino-v1.dll and runtime\ag-ffight-v1.dll, each as a whole: GPL-3.0 (cps2recomp-LICENSE-GPL-3.0.txt)
+  cps2recomp, by tmcleroy, built as interpreters without any game's code
       https://github.com/tmcleroy/cps2recomp                   its parts: cps2recomp-THIRD_PARTY_NOTICES.md
   Switchres 2.2.2, by Antonio Giner and others                 GPL-2.0-or-later   source\switchres-2.2.2.tar.gz
   FAAC 2.2                                                     LGPL-2.1           source\faac-2.2.tar.gz

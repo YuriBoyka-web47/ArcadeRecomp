@@ -30,24 +30,36 @@ int main(int argc, char **argv)
     assert(mz_zip_writer_finalize_archive(&z));
     assert(mz_zip_writer_end(&z));
     Part expected[] = {part(other, sizeof other), part(data, sizeof data)};
-    assert(validate(file, expected) == Result::ready);
-    assert(need(validate(file, dino)) == "complete World 930201 ZIP");
+    // Each title by itself: a good ZIP of other files is not a complete set of either
+    const Title fixture{"fixture", "Test 1", 1, expected, 2};
+    assert(validate(file, fixture) == Result::ready);
+    const auto *dino = find("dino"), *ffight = find("ffight");
+    assert(dino && ffight && dino->count == 16 && ffight->count == 12);
+    assert(!find("ffightj") && !find("") && !find("../dino") && !find("fixture"));
+    assert(need(*dino, validate(file, *dino)) == "complete World 930201 ZIP");
+    assert(need(*ffight, validate(file, *ffight)) == "complete World, set 1 ZIP");
+    assert(need(*ffight, Result::unavailable) == "accessible ffight.zip" && need(*dino, Result::corrupt) == "undamaged dino.zip");
+    assert(entry(*dino) == "ag_dino_run_v1" && entry(*ffight) == "ag_ffight_run_v1");
     assert(!fs::exists(root + "/dino.exe"));
     ++expected[1].size;
-    assert(validate(file, expected) == Result::incomplete);
+    assert(validate(file, expected, 2) == Result::incomplete);
     --expected[1].size;
     expected[1].crc ^= 1;
-    assert(validate(file, expected) == Result::incomplete);
+    assert(validate(file, expected, 2) == Result::incomplete);
     expected[1].crc ^= 1;
-    assert(validate(root + "/missing.zip", expected) == Result::unavailable);
-    assert(validate(root + "/version 2/blocked.zip", expected) == Result::unavailable);
-    assert(module().empty());
+    assert(validate(root + "/missing.zip", expected, 2) == Result::unavailable);
+    assert(validate(root + "/version 2/blocked.zip", expected, 2) == Result::unavailable);
+    assert(module(*dino).empty() && module(*ffight).empty());
+    assert(need(*ffight, Result::ready) == "Arcade Games runtime");
     fs::create_directory(root + "/runtime");
     std::ofstream(root + "/runtime/ag-dino-v1.dll") << "presence test only";
-    assert(!module().empty());
+    // One title's module does not make the other one ready
+    assert(!module(*dino).empty() && module(*ffight).empty());
+    std::ofstream(root + "/runtime/ag-ffight-v1.dll") << "presence test only";
+    assert(need(*ffight, Result::ready).empty());
 #ifndef _WIN32
     fs::create_symlink(file, root + "/alias.zip");
-    assert(validate(root + "/alias.zip", expected) == Result::unavailable);
+    assert(validate(root + "/alias.zip", expected, 2) == Result::unavailable);
 #endif
     // Preserve the directory checksum and change the stored payload.
     std::ifstream in(file, std::ios::binary);
@@ -57,8 +69,8 @@ int main(int argc, char **argv)
     assert(at != std::string::npos);
     bytes[at] ^= 1;
     std::ofstream(file, std::ios::binary) << bytes;
-    assert(validate(file, expected) == Result::corrupt);
+    assert(validate(file, expected, 2) == Result::corrupt);
     std::ofstream(file) << "not an archive";
-    assert(validate(file, expected) == Result::corrupt);
-    std::cout << "PASS: ZIP content, completeness, corruption, module path, isolation\n";
+    assert(validate(file, expected, 2) == Result::corrupt);
+    std::cout << "PASS: ZIP content, completeness, corruption, two titles, module paths, isolation\n";
 }

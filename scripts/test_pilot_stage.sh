@@ -8,7 +8,7 @@ trap 'rm -rf -- "$t"' EXIT
 root="$t/version 3"; src="$root/Source"; pilot="$root/Pilot-04A1-Ab3dE6"; notices="$t/notices"
 mkdir -p "$src/scripts" "$t/tools" "$t/windows/System32" "$pilot/games" "$pilot/user/config"
 sed "s|^notices=.*|notices=\"$notices\"|" stage_pilot.sh > "$src/scripts/stage_pilot.sh"
-cp pilot_package_files.txt "$src/scripts/"
+cp pilot_package_files.txt pilot_titles.txt "$src/scripts/"
 printf '%s\n' '#!/bin/bash' 'echo "$2"' > "$t/tools/cygpath"
 printf '%s\n' '#!/bin/bash' > "$t/tools/objdump"
 command -v python3 >/dev/null || { echo "python3 is needed"; exit 1; }
@@ -28,8 +28,8 @@ g init -q -b yuri/alpha-4 && g add -A && g commit -q -m source
 printf '%s\n' "commit=$(g rev-parse HEAD)" source=clean compiler=1 > "$pilot/build.txt"
 cat > "$pilot/arcade-launcher.exe" <<'FAKE'
 #!/bin/bash
-[[ $PATH == *System32* && $PATH != *tools* && -s runtime/ag-dino-v1.dll ]] || exit 9
-[[ $2 == check ]] && echo 'Arcade Games: interpreter module loaded (dino v1)' || echo "${FRAMES:-600} frames in 1.00 s: 600 a second (cpu: interp)"
+[[ $PATH == *System32* && $PATH != *tools* && -s runtime/ag-$3-v1.dll ]] || exit 9
+[[ $2 == check ]] && echo "Arcade Games: interpreter module loaded ($3 v1)" || echo "${FRAMES:-600} frames in 1.00 s: 600 a second (cpu: interp)"
 FAKE
 chmod +x "$pilot/arcade-launcher.exe"
 # What must never go along: a player's ZIP, settings and logs in the pilot folder
@@ -38,8 +38,8 @@ echo game > "$pilot/games/dino.zip"; echo mine > "$pilot/user/config/launcher.in
 run() { rm -rf "$root"/Package-04A1-*; bash "$src/scripts/stage_pilot.sh" Pilot-04A1-Ab3dE6 "$@" > "$t/out" 2>&1; }
 stops() { local why=$1; shift; if run "$@"; then echo "not stopped: $why"; exit 1; fi; grep -Fq "$why" "$t/out" || { cat "$t/out"; echo "expected: $why"; exit 1; }; [[ -z $(find "$root" -name 'ArcadeLauncher-*.zip') ]] || { echo "a ZIP was left: $why"; exit 1; }; }
 
-run '/some where/dino.zip' || { cat "$t/out"; exit 1; }
-grep -q 'PASS: 600 offline interpreter frames from the package' "$t/out"
+run '/some where/dino.zip' '/some where/ffight.zip' || { cat "$t/out"; exit 1; }
+for game in dino ffight; do grep -q "PASS: $game, 600 offline interpreter frames from the package" "$t/out"; done
 made=$(find "$root" -name 'ArcadeLauncher-*.zip'); first=$(sha256sum < "$made")
 (cd "$(dirname "$made")" && sha256sum -c --quiet ./*.sha256)
 python3 - "$made" pilot_package_files.txt <<'PY'
@@ -55,9 +55,11 @@ echo new > "$pilot/runtime/extra-1.dll"; stops 'extra-1.dll is needed but not in
 mv "$pilot/SDL3.dll" "$t/"; stops 'Missing file:'; mv "$t/SDL3.dll" "$pilot/"
 cp "$pilot/runtime/ag-dino-v1.dll" "$t/module"; echo "built in $HOME/work" >> "$pilot/runtime/ag-dino-v1.dll"; stops 'A private path is in'; cp "$t/module" "$pilot/runtime/ag-dino-v1.dll"
 echo changed >> "$src/cps2recomp/main.cpp"; stops 'The source changed since'; g checkout -q -- cps2recomp
+echo "other | World | 1 | 1 | offline" >> "$src/scripts/pilot_titles.txt"; stops 'The source changed since'; g checkout -q -- scripts
 sed -i 's/source=clean/source=changed/' "$pilot/build.txt"; stops 'built from changed source'; sed -i 's/source=changed/source=clean/' "$pilot/build.txt"
 mv "$pilot/build.txt" "$t/"; stops 'has no build.txt'; mv "$t/build.txt" "$pilot/"
 g checkout -q -b other; stops 'Expected yuri/alpha-4'; g checkout -q yuri/alpha-4
 if bash "$src/scripts/stage_pilot.sh" '../Pilot-04A1-Ab3dE6' > "$t/out" 2>&1; then echo "a path was taken as a pilot name"; exit 1; fi
-export FRAMES=599; stops '600 interpreter frames not confirmed' '/some where/dino.zip'
+stops 'Supply absolute UCRT64 paths' '/some where/ffightj.zip'
+export FRAMES=599; stops '600 interpreter frames not confirmed' '/some where/ffight.zip'
 echo "PASS: explicit file list, nothing private, same ZIP twice, and every stop"

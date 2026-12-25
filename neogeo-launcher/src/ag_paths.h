@@ -58,7 +58,7 @@ inline std::string package() { return plat_exe_dir(); }
 inline std::string games() { return package() + "/games"; }
 inline std::string roms() { return package() + "/roms"; }
 inline std::string cps() { return package() + "/cps"; }
-inline std::string dino_module() { return package() + "/runtime/ag-dino-v1.dll"; }
+inline std::string runtime() { return package() + "/runtime"; }
 inline std::string service() { return package() + "/online_service.txt"; }
 inline std::string python() { return package() + AG_PYTHON; }
 inline std::string updater() {

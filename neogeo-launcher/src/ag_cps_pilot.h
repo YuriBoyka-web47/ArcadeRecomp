@@ -4,24 +4,40 @@
 #include "ag_cps_zip.h"
 
 namespace ag::pilot {
-inline constexpr Part dino[] = {
-#include "ag_dino.inc"
+// A reviewed game (scripts/pilot_titles.txt). Module and entry names are made from
+// this list only, never from a ZIP, a setting or an argument.
+struct Title {
+    const char *id, *revision;
+    int version;
+    const Part *parts;
+    size_t count;
 };
+#include "ag_cps_titles.inc"
 
-inline std::string module()
+inline const Title *find(const std::string &id)
 {
-    auto file = discovery::checked(paths::dino_module());
+    for (const auto &t : titles) if (id == t.id) return &t;
+    return nullptr;
+}
+
+inline Result validate(const std::string &path, const Title &t) { return validate(path, t.parts, t.count); }
+
+inline std::string module(const Title &t)
+{
+    auto file = discovery::checked(paths::runtime() + "/ag-" + t.id + "-v" + std::to_string(t.version) + ".dll");
     std::error_code ec;
     return !file.empty() && std::filesystem::is_regular_file(std::filesystem::u8path(file), ec) ? file : "";
 }
+inline std::string entry(const Title &t) { return std::string("ag_") + t.id + "_run_v" + std::to_string(t.version); }
 
-inline std::string need(Result result)
+inline std::string need(const Title &t, Result result)
 {
+    const std::string zip = std::string(t.id) + ".zip";
     switch (result) {
-    case Result::ready: return module().empty() ? "Arcade Games runtime" : "";
-    case Result::incomplete: return "complete World 930201 ZIP";
-    case Result::unavailable: return "accessible dino.zip";
-    default: return "undamaged dino.zip";
+    case Result::ready: return module(t).empty() ? "Arcade Games runtime" : "";
+    case Result::incomplete: return std::string("complete ") + t.revision + " ZIP";
+    case Result::unavailable: return "accessible " + zip;
+    default: return "undamaged " + zip;
     }
 }
 }

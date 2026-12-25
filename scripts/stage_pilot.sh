@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Makes the internal Windows test package from a pilot built by pilot_04a1.sh:
-#   bash scripts/stage_pilot.sh Pilot-04A1-XXXXXX ["/absolute/path/to/dino.zip"]
+#   bash scripts/stage_pilot.sh Pilot-04A1-XXXXXX ["/absolute/dino.zip"] ["/absolute/ffight.zip"]
 # Only the files named in pilot_package_files.txt go in, with the notices and the source of the commit the pilot
-# was built from. The ZIP made is unpacked again and checked there. A dino.zip is only read, for the 600-frame test.
+# was built from. The ZIP made is unpacked again and checked there. The ZIPs are only read, for the 600-frame tests.
 # The package is for the testers: it never goes into Git and is not a release.
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -17,21 +17,28 @@ project=$(cd -P .. && pwd)
 notices=/ucrt64/share/licenses
 windows=$(cygpath -u "${SYSTEMROOT:-C:/Windows}")
 [[ ${1:-} =~ ^Pilot-04A1-[[:alnum:]]{6}$ ]] || die "Name the pilot folder: Pilot-04A1-XXXXXX (folder name only)."
-pilot="$project/$1"
+name=$1
+pilot="$project/$name"
 [[ -d $pilot && ! -L $pilot ]] || die "No such pilot folder: $pilot"
-zip=
-if (( $# > 1 )); then
-    [[ $# == 2 && $2 == /* && ${2,,} == */dino.zip ]] || die "Supply an absolute UCRT64 path to dino.zip."
-    zip=$(cygpath -am "$2")
-fi
+shift
+# The reviewed games: "<id> <interface version>" a line
+titles=$(sed -nE 's/^([a-z0-9]+) *\|[^|]*\|[^|]*\| *([0-9]+) *\|.*/\1 \2/p' scripts/pilot_titles.txt)
+[[ -n $titles ]] || die "No games in scripts/pilot_titles.txt."
+zips=() # "<id> <ZIP>": each named after its set
+for arg in "$@"; do
+    id=${arg##*/}; id=${id,,}; id=${id%.zip}
+    [[ $arg == /* && ${arg,,} == */"$id".zip && $'\n'"$titles" == *$'\n'"$id "* ]] ||
+        die "Supply absolute UCRT64 paths to the games' ZIPs: $(sed 's/ .*/.zip/' <<< "$titles" | xargs)."
+    zips+=("$id $(cygpath -am "$arg")")
+done
 
 # The programs must come from the source that is packed with them.
-[[ -s "$pilot/build.txt" ]] || die "$1 has no build.txt: make a new pilot with pilot_04a1.sh."
+[[ -s "$pilot/build.txt" ]] || die "$name has no build.txt: make a new pilot with pilot_04a1.sh."
 commit=$(sed -n 's/^commit=//p' "$pilot/build.txt")
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "build.txt names no commit."
-grep -qx 'source=clean' "$pilot/build.txt" || die "$1 was built from changed source: commit, then build again."
+grep -qx 'source=clean' "$pilot/build.txt" || die "$name was built from changed source: commit, then build again."
 git cat-file -e "$commit^{commit}" || die "Commit $commit is not in this checkout."
-git diff --quiet "$commit" -- cps2recomp neogeo-launcher || die "The source changed since $1 was built."
+git diff --quiet "$commit" -- cps2recomp neogeo-launcher scripts/pilot_catalog.py scripts/pilot_titles.txt || die "The source changed since $name was built."
 
 out=$(mktemp -d "$project/Package-04A1-XXXXXX")
 root="$out/ArcadeLauncher"
@@ -93,14 +100,18 @@ python3 -m zipfile -e "$out/$name.unchecked" "$try"
 cd "$try/ArcadeLauncher"
 chmod +x arcade-launcher.exe
 run() { PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
-run check > "$out/check.log" 2>&1 || die "The packed module does not load. See $out/check.log"
-grep -Fq 'Arcade Games: interpreter module loaded (dino v1)' "$out/check.log" || die "No module startup confirmation. See $out/check.log"
-echo "PASS: the packed module loads."
-if [[ -n $zip ]]; then
-    run test "$zip" > "$out/smoke.log" 2>&1 || die "ZIP or interpreter test failed. See $out/smoke.log"
-    grep -Eq '^600 frames in .*\(cpu: interp\)' "$out/smoke.log" || die "600 interpreter frames not confirmed."
-    echo "PASS: 600 offline interpreter frames from the package."
-fi
+while read -r id version; do
+    log="$out/check-$id.log"
+    run check "$id" < /dev/null > "$log" 2>&1 || die "The packed module does not load. See $log"
+    grep -Fq "Arcade Games: interpreter module loaded ($id v$version)" "$log" || die "No module startup confirmation. See $log"
+    echo "PASS: the packed $id module loads."
+done <<< "$titles"
+for pair in ${zips[@]+"${zips[@]}"}; do
+    id=${pair%% *}; log="$out/smoke-$id.log"
+    run test "$id" "${pair#* }" > "$log" 2>&1 || die "ZIP or interpreter test failed. See $log"
+    grep -Eq '^600 frames in .*\(cpu: interp\)' "$log" || die "600 interpreter frames not confirmed."
+    echo "PASS: $id, 600 offline interpreter frames from the package."
+done
 cd "$out"
 rm -r -- "$try"
 mv "$name.unchecked" "$name.zip"

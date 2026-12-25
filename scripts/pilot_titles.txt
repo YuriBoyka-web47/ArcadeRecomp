@@ -1,0 +1,8 @@
+# The games the ZIP-only pilot plays: the one reviewed list, read by both CMake builds, the launcher (through
+# pilot_catalog.py) and the pilot scripts. A game is added here only after its exact set was checked and tested.
+# id: the set in cps2recomp/dat/cps2recomp.dat, the folder below cps2recomp/games and the name of its settings: never
+#     changed for a game that is out. The module is runtime/ag-<id>-v<interface>.dll, its entry ag_<id>_run_v<interface>.
+# play: what the launcher offers. Only "offline" exists.
+# id | set revision, as the catalog says it | required parts | interface | play
+dino | World 930201 | 16 | 1 | offline
+ffight | World, set 1 | 12 | 1 | offline

@@ -539,32 +539,39 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     all.programs.insert(all.programs.end(), walked.programs.begin(), walked.programs.end());
     all.zips.insert(all.zips.end(), walked.zips.begin(), walked.zips.end());
 #ifdef AG_CPS_PILOT
-    const auto *pilot = cps_name("dino");
-    if (!pilot) { note = "Missing pilot catalog entry."; return; }
-    // Prefer a complete copy over an earlier broken one. Never pair dino with
+    // A ZIP belongs to the reviewed title whose program files it holds, else to the one it is named after.
+    auto title_of = [](const std::string &zip) -> const ag::pilot::Title * {
+        for (const auto &t : ag::pilot::titles)
+            if (const auto *n = cps_name(t.id)) if (zip_has_game(zip, *n)) return &t;
+        return ag::pilot::find(lower(stem_of(zip)));
+    };
+    // Prefer a complete copy over an earlier broken one. Never pair a pilot title with
     // a saved game EXE, even if the runtime is missing or the ZIP is corrupt.
-    Game picked;
+    std::map<std::string, Game> picks;
     std::vector<std::string> legacy;
     for (const auto &zip : all.zips) {
         if (g_scan_stop) return;
-        if (lower(stem_of(zip)) != "dino" && !zip_has_game(zip, *pilot)) {
+        const auto *title = title_of(zip);
+        const auto *name = title ? cps_name(title->id) : nullptr;
+        if (!name) {
             legacy.push_back(zip);
             continue;
         }
+        Game &picked = picks[title->id];
         if (!picked.path.empty() && picked.need.empty()) continue;
-        const auto result = ag::pilot::validate(zip, ag::pilot::dino);
+        const auto result = ag::pilot::validate(zip, *title);
         if (!picked.path.empty() && result != ag::pilot::Result::ready) continue;
-        const auto need = ag::pilot::need(result);
+        const auto need = ag::pilot::need(*title, result);
         picked.standalone = true;
         picked.sys = Sys::CPS;
         picked.path = zip;
-        picked.set = pilot->program;
+        picked.set = name->program;
         picked.id = "cps-" + picked.set;
-        picked.title = pilot->title;
+        picked.title = name->title;
         picked.need = need;
         picked.status = need.empty() ? Status::Native : Status::Missing;
     }
-    if (!picked.path.empty()) {
+    for (auto &[id, picked] : picks) {
         struct stat st;
         if (!stat(picked.path.c_str(), &st)) { picked.size = st.st_size; picked.mtime = st.st_mtime; }
         out.push_back(picked);
@@ -580,7 +587,7 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     for (auto &p : all.programs) {
         const std::string name = lower(stem_of(p)), dir = parent_of(p);
 #ifdef AG_CPS_PILOT
-        if (name == "dino") continue;
+        if (ag::pilot::find(name)) continue;
 #endif
         const CpsName *n = cps_name(name);
         if (!n) {   /* a game cps2recomp got later: only beside its ROM set or in the launcher's own folders, by its own name */
@@ -635,7 +642,7 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     int nr = 0, np = 0;
     for (auto &n : CPS_NAMES) {
 #ifdef AG_CPS_PILOT
-        if (&n == pilot) continue;
+        if (ag::pilot::find(n.program)) continue;
 #endif
         const bool has = programs.count(n.program) != 0;
         if (has && !listed.count(n.program)) {
@@ -1197,7 +1204,7 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
         mkdirs(keep);
         if (g.standalone) {
             if (!extra.empty()) return;  // offline pilot only
-            args = { g_exe, "--ag-cps", "play", g.path };
+            args = { g_exe, "--ag-cps", "play", g.set, g.path };
         } else args = { g.program, "--rom", g.path, "--eeprom", keep + "/eeprom.bin", "--settings", keep + "/settings.ini" };
         log = keep + "/game.log";
     }
@@ -4900,6 +4907,7 @@ int gui_main(const char *argv0)
                       "Paste your game files here, as they are (do not unpack them):\r\n"
 #ifdef AG_CPS_PILOT
                       "  - Cadillacs and Dinosaurs: complete World 930201 dino.zip (offline pilot)\r\n"
+                      "  - Final Fight: complete World, set 1 ffight.zip (offline pilot)\r\n"
 #endif
                       "  - Neo Geo games: the game's .zip (for example kof97.zip) and the Neo Geo system file neogeo.zip\r\n"
                       "  - Neo Geo CD games: the game's folder or disc image\r\n\r\n"

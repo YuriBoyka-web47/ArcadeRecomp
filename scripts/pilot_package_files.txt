@@ -3,12 +3,13 @@
 #   pilot | file in the Pilot-04A1-* folder        | place in the package
 #   repo  | file in this checkout                  | place in the package
 #   ucrt  | file below /ucrt64/share/licenses      | place in the package
-# The program, its interpreter module and the Windows libraries both load
+# The program, its interpreter modules (a game of pilot_titles.txt each) and the Windows libraries they load
 pilot | arcade-launcher.exe | arcade-launcher.exe
 pilot | SDL2.dll | SDL2.dll
 pilot | SDL3.dll | SDL3.dll
 pilot | libiconv-2.dll | libiconv-2.dll
 pilot | runtime/ag-dino-v1.dll | runtime/ag-dino-v1.dll
+pilot | runtime/ag-ffight-v1.dll | runtime/ag-ffight-v1.dll
 pilot | runtime/SDL3.dll | runtime/SDL3.dll
 pilot | runtime/zlib1.dll | runtime/zlib1.dll
 pilot | runtime/libiconv-2.dll | runtime/libiconv-2.dll
@@ -42,7 +43,7 @@ ucrt | zlib/LICENSE | licenses/zlib-LICENSE.txt
 ucrt | libiconv/COPYING.LIB | licenses/libiconv-COPYING.LIB.txt
 ucrt | libgcc/COPYING.RUNTIME | licenses/gcc-RUNTIME-EXCEPTION.txt
 ucrt | libwinpthread/COPYING | licenses/libwinpthread-COPYING.txt
-# Source of the two libraries the module has linked in (the source of everything else: source/ArcadeRecomp-source.zip,
+# Source of the two libraries the modules have linked in (the source of everything else: source/ArcadeRecomp-source.zip,
 # made from the commit in build.txt)
 pilot | source-deps/faac-2.2.tar.gz | source/faac-2.2.tar.gz
 pilot | source-deps/switchres-2.2.2.tar.gz | source/switchres-2.2.2.tar.gz
@@ -50,3 +51,4 @@ pilot | source-deps/switchres-2.2.2.tar.gz | source/switchres-2.2.2.tar.gz
 repo | scripts/pilot_04a1.sh | source/packaging/pilot_04a1.sh
 repo | scripts/stage_pilot.sh | source/packaging/stage_pilot.sh
 repo | scripts/pilot_package_files.txt | source/packaging/pilot_package_files.txt
+repo | scripts/pilot_titles.txt | source/packaging/pilot_titles.txt
