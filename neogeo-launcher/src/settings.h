@@ -59,6 +59,10 @@ struct Settings {
     int net_players = 2;          /* ArcadeRecomp: how many people a match this player hosts is for (2 to 4: a CPS game
                                      made for three or four, Cadillacs and Dinosaurs; other games stay at two) */
     std::string net_name, net_tag;
+    int thumb_style = 0;          /* the library's cards: 0 the whole picture, 1 filled, 2 whole before its own colours */
+    int thumb_size = 1;           /* 0 small, 1 medium, 2 large */
+    int banner_style = 0;         /* the banner: 0 the artwork across it, 1 the whole cover beside the title */
+    bool library_list = false;    /* the library as a list */
     int covers = 0;               /* ArcadeRecomp: a game's picture: 0 its official cover (fetched), 1 its last screen */
     int sides = 1;                /* ArcadeRecomp: beside a 4:3 picture on a wide screen: 0 black, 1 the picture's own glow */
     int wide_hud = 1;             /* ArcadeRecomp, 16:9 MORE OF THE STAGE: the game's own display (life bars, portraits, power bars):

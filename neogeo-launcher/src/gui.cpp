@@ -1355,7 +1355,7 @@ bool search_input(const SDL_Event &e){
     ui.pages.back().sel=-1;ui.pages.back().top=0;
     return true;
 }
-static bool lib_focus=false, lib_desc=false, lib_list=false;
+static bool lib_focus=false, lib_desc=false;
 static int cps_family(const Game &g)
 {
     if(g.sys!=Sys::CPS)return 0;
@@ -1427,6 +1427,7 @@ void online_host(const std::string &path);
 void online_join();
 void online_pick_host_page();
 void choose_missing(const Game &g);
+void library_view_rows(std::vector<Row> &rows);
 enum class Lack { none, incomplete, unsupported, runtime };
 Lack lack_of(const Game &g);
 std::string lack_text(const Game &g), status_words(const Game &g);
@@ -1509,6 +1510,7 @@ void settings_page()
                                      [](int v) { g_cfg.covers = v; save_settings(); pictures_look_again(); },
                                      "OFFICIAL COVERS: EACH GAME'S ARCADE FLYER, FETCHED FROM THE INTERNET ONCE (ONLY THE GAME'S NAME IS ASKED FOR). "
                                      "YOUR OWN PICTURE ALWAYS WINS: PUT <GAME>.PNG IN THE COVERS FOLDER"));
+        library_view_rows(rows);
         rows.push_back(neoui::action("OPEN THE GAMES FOLDER", []() { SDL_OpenURL(("file:///" + games_folder()).c_str()); },
                                      "PASTE GAME .ZIP FILES THERE: THEY SHOW UP IN THE LIBRARY BY THEMSELVES"));
         rows.push_back(neoui::action("OPEN THE COVERS FOLDER", []() {
@@ -3358,14 +3360,14 @@ void draw_soft(ImDrawList *dl, const Pic &p, ImVec2 a, ImVec2 b, float rounding,
     const float u = std::min(1.0f, ta / p.shape) * 0.94f, v = std::min(1.0f, p.shape / ta) * 0.94f;
     dl->AddImageRounded((ImTextureID)(intptr_t)p.soft, a, b, ImVec2((1 - u) / 2, (1 - v) / 2), ImVec2((1 + u) / 2, (1 + v) / 2), tint, rounding, corners);
 }
-void draw_pic(ImDrawList *dl, const Game &g, ImVec2 a, ImVec2 b, float rounding, ImDrawFlags corners, bool usable, bool whole = false)
+void draw_pic(ImDrawList *dl, const Game &g, ImVec2 a, ImVec2 b, float rounding, ImDrawFlags corners, bool usable, bool whole = false, bool soft = true)
 {
     const float bw = b.x - a.x, bh = std::max(1.0f, b.y - a.y);
     if (const Pic *p = picture_for(g)) {
         const float ia = p->shape, ta = bw / bh;
         const ImU32 tint = IM_COL32(255, 255, 255, usable ? 255 : 120);
         if (whole && std::max(ia / ta, ta / ia) < 1.2f) whole = false;   /* (nearly the shape of the box: it fills it) */
-        else if (whole) draw_soft(dl, *p, a, b, rounding, IM_COL32(150, 150, 150, usable ? 255 : 120));
+        else if (whole && soft) draw_soft(dl, *p, a, b, rounding, IM_COL32(150, 150, 150, usable ? 255 : 120));
         if (whole || ia > ta * 1.45f || ia < ta / 1.45f) {
             if (!whole) dl->AddRectFilled(a, b, game_colour(g, usable), rounding, corners);
             float w = bw, h = bw / ia;
@@ -3724,6 +3726,30 @@ void choose_art(int slot,bool reset,bool adjust=false){
     });
 }
 
+/* how the library shows its games: on its own page (the button View) and in Settings > Game library */
+void library_view_rows(std::vector<Row> &rows)
+{
+    auto kept=[](int &value){return [&value](int v){value=v;save_settings();g_home_seen_sel=-2;};};
+    rows.push_back(neoui::choice("Thumbnail style",{"Whole picture","Fill the card","Soft background"},[](){return g_cfg.thumb_style;},kept(g_cfg.thumb_style),
+        "Whole picture: all of the cover on a plain card. Fill the card: the cover as large as the card, cut where it does not fit. Soft background: all of the cover before its own colours."));
+    rows.push_back(neoui::choice("Thumbnail size",{"Small","Medium","Large"},[](){return g_cfg.thumb_size;},kept(g_cfg.thumb_size),"How many games fit in a row."));
+    rows.push_back(neoui::choice("Banner",{"Artwork","Whole cover"},[](){return g_cfg.banner_style;},kept(g_cfg.banner_style),
+        "Artwork: the picture across the banner behind the title. Whole cover: the cover beside the title. A banner of your own is always shown across it."));
+    rows.push_back(neoui::choice("Layout",{"Grid","List"},[](){return g_cfg.library_list?1:0;},[](int v){g_cfg.library_list=v!=0;save_settings();g_home_seen_sel=-2;}));
+}
+void game_art_page(const Game &g);
+void library_view_page(const Game &g)
+{
+    ui.push("LIBRARY VIEW",[g](){
+        std::vector<Row> rows;
+        library_view_rows(rows);
+        if(!g.path.empty())rows.push_back(neoui::page_row("Own pictures for "+g.title,[g](){game_art_page(g);},
+            "Choose your own cover and wide banner for this game. For another game, select it in the library first."));
+        rows.push_back(neoui::action("Open the covers folder",[](){mkdirs(ag::paths::covers());SDL_OpenURL(("file:///"+ag::paths::covers()).c_str());},
+            "For many games at once: save each picture there under the name of its game file, for example kof97.png."));
+        return rows;
+    });
+}
 Game artworkGame;
 void set_game_picture(const Game &g,bool banner,bool reset)
 {
@@ -4192,7 +4218,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         bool dedicated=pic!=nullptr;
         if(!pic)pic=picture_for(g);
         if(!pic)return false;
-        if(!dedicated&&bh>=100&&pic->soft){   /* a cover in a large banner: whole, before its own colours */
+        if(g_cfg.banner_style==1&&!dedicated&&bh>=100&&pic->soft){   /* a cover in a large banner: whole, before its own colours */
             draw_soft(dl,*pic,p(x,y),p(x+bw,y+bh),6*s,IM_COL32(150,150,150,255));
             float ch=bh-20,cw=ch*pic->shape;
             if(cw>bw-20){cw=bw-20;ch=cw/pic->shape;}
@@ -4201,7 +4227,8 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             return true;
         }
         float ratio=bw/bh;
-        float u=std::min(1.f,ratio/pic->shape),v=std::min(1.f,pic->shape/ratio);
+        const float in=dedicated?1.f:.90f;   /* (a flyer has a frame round it: left out) */
+        float u=in*std::min(1.f,ratio/pic->shape),v=in*std::min(1.f,pic->shape/ratio);
         float y0=(1-v)*(dedicated?.5f:.30f);
         dl->AddImageRounded((ImTextureID)(intptr_t)pic->tex,p(x,y),p(x+bw,y+bh),
             ImVec2((1-u)/2,y0),ImVec2((1+u)/2,y0+v),IM_COL32_WHITE,6*s);
@@ -4329,7 +4356,7 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 box(bx,107,R-bx,ph+134,shade,8);
                 section(X+16,122,"Game cover");
                 section(bx+16,122,"Widescreen banner");
-                draw_pic(dl,g,p(X+16,161),p(X+bw-16,161+ph),5*s,0,true,true);
+                draw_pic(dl,g,p(X+16,161),p(X+bw-16,161+ph),5*s,0,true,true,g_cfg.thumb_style==2);
                 float bh=std::min(ph,(R-bx-32)*std::clamp(h*.31f,160.f,250.f)/(W*.56f));
                 if(!gameBanner(g,bx+16,161+(ph-bh)/2,R-bx-32,bh))
                     label(bx+16,151+ph/2,15,muted,"Choose a landscape image");
@@ -4698,12 +4725,17 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
             auto snap=[&](float x,float y){ImVec2 v=p(x,y);return ImVec2(std::floor(v.x),v.y);};   /* (whole points: two fades meet without a line) */
             auto fade=[&](float x0,float x1,int a0,int a1){
                 const ImU32 c0=(shade&0xffffff)|(ImU32)a0<<24,c1=(shade&0xffffff)|(ImU32)a1<<24;
-                dl->AddRectFilledMultiColor(snap(x0,top),snap(x1,top+hero),c0,c1,c1,c0);
+                const ImVec2 foot=snap(x1,top+hero);   /* (a point further: no light seam under it) */
+                dl->AddRectFilledMultiColor(snap(x0,top-.5f),ImVec2(foot.x,std::ceil(foot.y)+1),c0,c1,c1,c0);
             };
-            if(wide){
+            if(wide||(cover&&g_cfg.banner_style==0)){   /* the artwork across it, out of the dark behind the title */
                 const float ax=X+W*.30f;
                 gameBanner(g,ax,top,R-ax,hero);
-                fade(ax-3,X+W*.43f,255,184);fade(X+W*.43f,X+W*.62f,184,0);
+                /* one long fade without a corner in it: the picture comes out of the dark with no edge of its own */
+                const float to=X+W*.80f;
+                auto veil=[](float t){t=1-t*t*(3-2*t);return int(255*std::pow(t,1.35f)+.5f);};
+                fade(ax-3,ax+1,255,255);
+                for(int i=0;i<32;i++)fade(ax+1+(to-ax-1)*i/32,ax+1+(to-ax-1)*(i+1)/32,veil(i/32.f),veil((i+1)/32.f));
             }else if(cover){
                 /* a cover: its colours over the whole banner, and the cover itself, whole and sharp, at the right */
                 const int from=dl->VtxBuffer.Size;
@@ -4882,17 +4914,20 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         if(g_filter==F_CD||g_filter==F_AES||g_filter==F_CPS||g_filter==F_NATIVE||g_filter==F_NOT_NATIVE)
             tab(g_filter,nice(filter_names[g_filter]));
     }
+    if(btn(R-232,ty,54,28,"View"))after=[selected_game=n?gs[pg.sel]:Game()](){library_view_page(selected_game);};
     if(btn(R-170,ty,94,28,lib_desc?"Title Z-A":"Title A-Z"))
         after=[](){lib_desc=!lib_desc;library_reset();};
     for(int mode=0;mode<2;++mode){
         float x=R-68+mode*36;
-        bool selected=lib_list==bool(mode),hot=hit(x,ty,32,28);
+        bool selected=g_cfg.library_list==bool(mode),hot=hit(x,ty,32,28);
         if(selected||hot)box(x,ty,32,28,hot?active:rail,4);
         shell_icon(dl,p(x+16,ty+14),s,16+mode,selected?ACCENT:ink);
-        if(hot&&io.MouseClicked[0])after=[mode](){lib_list=mode!=0;g_home_seen_sel=-2;};
+        if(hot&&io.MouseClicked[0])after=[mode](){g_cfg.library_list=mode!=0;save_settings();g_home_seen_sel=-2;};
     }
     const float y=ty+50,bottom=h-28,area=bottom-y,gap=10;
-    int cols=lib_list?1:std::clamp(int((W+gap)/(136+gap)),4,6);
+    const bool lib_list=g_cfg.library_list;
+    const int size_=g_cfg.thumb_size;
+    int cols=lib_list?1:size_==0?std::clamp(int((W+gap)/(104+gap)),5,12):size_==2?std::clamp(int((W+gap)/(176+gap)),3,6):std::clamp(int((W+gap)/(136+gap)),4,6);
     float cw=(W+gap)/cols-gap,ph=std::min(cw*1.42f,area-49),step=lib_list?65:ph+58;
     g_home.lines.clear();
     for(int i=0;i<n;i++){
@@ -4917,7 +4952,13 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
         if(lib_list)box(x,cy,cw,bh,sel||hot?active:rail,3);
         else box(x,cy,pw,bh,shade,3);
         if(!lib_list||!gameBanner(g,x,cy,pw,bh))
-            draw_pic(dl,g,p(x,cy),p(x+pw,cy+bh),3*s,0,g.need.empty(),true);
+        {
+            const Pic *cover=!lib_list&&g_cfg.thumb_style==1?picture_for(g):nullptr;
+            if(cover){   /* filled: cut at the sides or at the foot, never squeezed */
+                const float ratio=pw/bh,u=.92f*std::min(1.f,ratio/cover->shape),v=.92f*std::min(1.f,cover->shape/ratio),y0=(1-v)*.3f;
+                dl->AddImageRounded((ImTextureID)(intptr_t)cover->tex,p(x,cy),p(x+pw,cy+bh),ImVec2((1-u)/2,y0),ImVec2((1+u)/2,y0+v),IM_COL32(255,255,255,g.need.empty()?255:120),3*s);
+            }else draw_pic(dl,g,p(x,cy),p(x+pw,cy+bh),3*s,0,g.need.empty(),true,g_cfg.thumb_style==2);
+        }
         if(sel||hot)dl->AddRect(p(x-1,cy-1),p(x+cw+1,cy+bh+1),sel?ruby:muted,3*s,0,2*s);
         float lx=lib_list?x+pw+15:x+3,ly=lib_list?cy+7:cy+ph+6;
         bool heart=g.favourite||hot;

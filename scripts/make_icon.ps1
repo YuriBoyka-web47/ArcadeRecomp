@@ -11,8 +11,8 @@ function New-Logo([int]$size) {
     $tile = New-Object Drawing.Drawing2D.GraphicsPath
     $tile.AddArc(0, 0, $d, $d, 180, 90); $tile.AddArc($e, 0, $d, $d, 270, 90); $tile.AddArc($e, $e, $d, $d, 0, 90); $tile.AddArc(0, $e, $d, $d, 90, 90); $tile.CloseFigure()
     $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(255, 14, 23, 19))), $tile)
-    # The mark's own points (x 18 to 65, y 22 to 49), as wide as the tile allows; in the small sizes a little wider and taller
-    $wide = $(if ($size -le 32) { 0.88 } else { 0.78 }) * $size; $k = $wide / 47; $tall = $k * $(if ($size -le 32) { 1.2 } else { 1.1 })
+    # The mark's own points (x 18 to 65, y 22 to 49), in their own proportions; in the small sizes a little larger
+    $wide = $(if ($size -le 32) { 0.88 } else { 0.78 }) * $size; $k = $wide / 47; $tall = $k
     $x0 = $size / 2 - 41.5 * $k; $y0 = $size / 2 - 35.5 * $tall
     $red = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(255, 243, 51, 64)); $all = New-Object Drawing.Drawing2D.GraphicsPath; $all.FillMode = 'Winding'
     $quad = { param($p) $pts = New-Object 'Drawing.PointF[]' 4; for ($i = 0; $i -lt 4; $i++) { $pts[$i] = New-Object Drawing.PointF ([single]($x0 + $p[2 * $i] * $k)), ([single]($y0 + $p[2 * $i + 1] * $tall)) }; $all.AddPolygon($pts) }
@@ -53,7 +53,7 @@ foreach ($x in $parts) { & $tag $x[0]; & $be (8 + $x[1].Length); $m.Write($x[1],
 [IO.File]::WriteAllBytes("$Root\cps2recomp\assets\icon\icon.icns", $m.ToArray())
 [IO.File]::WriteAllText("$Root\cps2recomp\assets\icon\icon.svg", @'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect width="256" height="256" rx="46" fill="#0e1713"/>
-<g fill="#f33340" transform="translate(-48.3 -37.9) scale(4.248 4.673)"><path d="M18 49 34 22h7L25 49zM36 22h6l-5.4 27h-6zM29 38h9l-1 5h-9zM45 22h20l-1.2 6h-20zM45 22h6l-5.4 27h-6zM41 43h19l-1.2 6h-19zM51 33h11l-1 5H50zM56 33h6l-3.2 16h-6z"/></g></svg>
+<g fill="#f33340" transform="translate(-48.3 -22.8) scale(4.248)"><path d="M18 49 34 22h7L25 49zM36 22h6l-5.4 27h-6zM29 38h9l-1 5h-9zM45 22h20l-1.2 6h-20zM45 22h6l-5.4 27h-6zM41 43h19l-1.2 6h-19zM51 33h11l-1 5H50zM56 33h6l-3.2 16h-6z"/></g></svg>
 '@.Replace("`r", '') + "`n")
 # The picture inside each game's program: its window's icon
 $t = New-Object Text.StringBuilder
