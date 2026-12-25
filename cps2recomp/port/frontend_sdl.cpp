@@ -722,7 +722,7 @@ int RunWindowed(Port &port) {
         if (!buttonSetup.IsOpen()) {
             return false;
         }
-        buttonSetup.Draw(pixels, w, h, SDL_GetTicks(), port.menu.Compact());
+        buttonSetup.Draw(pixels, w, h, SDL_GetTicks(), port.menu.Compact(), port.menu.Font());
         return true;
     };
     struct PanelGone { // (it draws what is this function's own: gone with it)
@@ -1434,7 +1434,7 @@ int RunWindowed(Port &port) {
             if (arcadeScreen && wantHeight == Video::kHeight) {
                 wantWidth = std::min(wantWidth, port.ShownWidth());
             }
-            const bool own = wantHeight >= Video::kHeight && wantHeight < 3 * Video::kHeight;
+            const bool own = wantHeight >= Video::kHeight && (wantHeight < 3 * Video::kHeight || port.menu.Font());
             if ((own ? wantWidth : 0) != menuWantWidth || (own ? wantHeight : 0) != menuWantHeight) {
                 menuWantWidth = own ? wantWidth : 0;
                 menuWantHeight = own ? wantHeight : 0;
@@ -1561,7 +1561,7 @@ int RunWindowed(Port &port) {
             if (buttonSetup.IsOpen()) {
                 // (drawn each frame: what is held lights up, the button asked for blinks)
                 menuPicture = menuBase;
-                buttonSetup.Draw(menuPicture.data(), static_cast<int>(menuWidth), static_cast<int>(menuHeight), SDL_GetTicks(), port.menu.Compact());
+                buttonSetup.Draw(menuPicture.data(), static_cast<int>(menuWidth), static_cast<int>(menuHeight), SDL_GetTicks(), port.menu.Compact(), port.menu.Font());
                 menuDirty = true; // (the menu again once it closes)
             } else if (menuDirty) {
                 menuDirty = false;

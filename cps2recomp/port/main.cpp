@@ -1498,6 +1498,7 @@ bool Port::Init(std::string &error) {
 #ifndef __ANDROID__
     menu.scenesPage = !PlayerFolder().empty();
 #endif
+    menu.title = PlayedName();
     menu.onOpen = [this] {
         if (menu.replaysTab) {
             MatchMenuRows();
