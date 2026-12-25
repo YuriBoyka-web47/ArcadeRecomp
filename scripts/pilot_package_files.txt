@@ -1,0 +1,52 @@
+# Every file of the internal test package (stage_pilot.sh), and nothing else. A file that is not named here does not
+# go in; a file named here that is missing stops the packaging.
+#   pilot | file in the Pilot-04A1-* folder        | place in the package
+#   repo  | file in this checkout                  | place in the package
+#   ucrt  | file below /ucrt64/share/licenses      | place in the package
+# The program, its interpreter module and the Windows libraries both load
+pilot | arcade-launcher.exe | arcade-launcher.exe
+pilot | SDL2.dll | SDL2.dll
+pilot | SDL3.dll | SDL3.dll
+pilot | libiconv-2.dll | libiconv-2.dll
+pilot | runtime/ag-dino-v1.dll | runtime/ag-dino-v1.dll
+pilot | runtime/SDL3.dll | runtime/SDL3.dll
+pilot | runtime/zlib1.dll | runtime/zlib1.dll
+pilot | runtime/libiconv-2.dll | runtime/libiconv-2.dll
+pilot | runtime/libgcc_s_seh-1.dll | runtime/libgcc_s_seh-1.dll
+pilot | runtime/libstdc++-6.dll | runtime/libstdc++-6.dll
+pilot | runtime/libwinpthread-1.dll | runtime/libwinpthread-1.dll
+pilot | fonts/PressStart2P-Regular.ttf | fonts/PressStart2P-Regular.ttf
+pilot | fonts/OFL.txt | fonts/OFL.txt
+pilot | build.txt | build.txt
+# For the tester
+repo | scripts/PILOT-TESTER.txt | READ ME FIRST.txt
+repo | scripts/pilot_play_test.ps1 | test/pilot_play_test.ps1
+# Notices
+repo | LICENSE | licenses/ArcadeRecomp-LICENSE.txt
+repo | neogeo-launcher/src/net/LICENSE | licenses/GPL-3.0.txt
+repo | neogeo-launcher/LICENSE | licenses/neogeo-launcher-LICENSE-MIT.txt
+repo | neogeo-launcher/third_party/neogeorecomp/LICENSE | licenses/neogeorecomp-LICENSE.txt
+repo | neogeo-launcher/third_party/musashi/readme.txt | licenses/musashi-readme.txt
+repo | neogeo-launcher/third_party/chips/LICENSE | licenses/chips-LICENSE.txt
+repo | neogeo-launcher/third_party/ymfm/LICENSE | licenses/ymfm-LICENSE.txt
+repo | neogeo-launcher/third_party/libchdr/LICENSE.txt | licenses/libchdr-LICENSE.txt
+repo | neogeo-launcher/third_party/libchdr/deps/lzma-26.02/LICENSE | licenses/lzma-LICENSE.txt
+repo | neogeo-launcher/third_party/imgui/LICENSE.txt | licenses/imgui-LICENSE.txt
+repo | neogeo-launcher/third_party/dr_libs/LICENSE | licenses/dr_libs-LICENSE.txt
+repo | cps2recomp/LICENSE | licenses/cps2recomp-LICENSE-GPL-3.0.txt
+repo | cps2recomp/THIRD_PARTY_NOTICES.md | licenses/cps2recomp-THIRD_PARTY_NOTICES.md
+repo | scripts/PILOT-NOTICES.txt | licenses/README-licences.txt
+ucrt | SDL2/LICENSE.txt | licenses/SDL2-LICENSE.txt
+ucrt | SDL3/LICENSE.txt | licenses/SDL3-LICENSE.txt
+ucrt | zlib/LICENSE | licenses/zlib-LICENSE.txt
+ucrt | libiconv/COPYING.LIB | licenses/libiconv-COPYING.LIB.txt
+ucrt | libgcc/COPYING.RUNTIME | licenses/gcc-RUNTIME-EXCEPTION.txt
+ucrt | libwinpthread/COPYING | licenses/libwinpthread-COPYING.txt
+# Source of the two libraries the module has linked in (the source of everything else: source/ArcadeRecomp-source.zip,
+# made from the commit in build.txt)
+pilot | source-deps/faac-2.2.tar.gz | source/faac-2.2.tar.gz
+pilot | source-deps/switchres-2.2.2.tar.gz | source/switchres-2.2.2.tar.gz
+# How this package was made
+repo | scripts/pilot_04a1.sh | source/packaging/pilot_04a1.sh
+repo | scripts/stage_pilot.sh | source/packaging/stage_pilot.sh
+repo | scripts/pilot_package_files.txt | source/packaging/pilot_package_files.txt

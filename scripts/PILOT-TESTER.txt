@@ -1,0 +1,38 @@
+ARCADE GAMES - INTERNAL TEST PACKAGE (task 04A.1-B)
+
+Not a release: please do not pass it on. It plays one game, offline:
+Cadillacs and Dinosaurs (World 930201), from your own complete dino.zip.
+No game is included. Nothing is installed, and nothing else is needed:
+no compiler, no Python, no separate game program.
+
+PLAY
+ 1. Extract the whole ZIP once into a folder you can write to
+    (not Program Files). Keep all files together.
+ 2. Open arcade-launcher.exe. Windows may warn about an unknown program:
+    it is not signed. Only go on if you got this ZIP from Yuri or the team
+    and its SHA-256 is the one you were given.
+ 3. Press "+ Add games" and choose your dino.zip. Leave it zipped.
+ 4. Choose the one ready entry and press Play.
+    Keys: arrows move, A attack, S jump, 5 coin, 1 start, F1 menu,
+    F5 save, F9 load. To leave: close the window, or F1, Quit, then Enter.
+ 5. Close the launcher, open the same arcade-launcher.exe again and press
+    Play. It must work without adding the game again. Do this twice.
+
+PLEASE CHECK, AND NOTE pass / fail / not tested
+ - one ready entry, no question about an EXE
+ - picture, sound from the speakers, keyboard, a controller
+ - F1 opens the menu, Resume goes on
+ - save and load, in a slot you do not need
+ - normal exit, two restarts, play history, a favorite and a setting kept
+
+AUTOMATIC CHECK (optional, about three minutes, nothing appears on screen)
+ In this folder, with the folder's address bar: type powershell, Enter, then
+   powershell -ExecutionPolicy Bypass -File test\pilot_play_test.ps1 -Package . -Zip "C:\path\to\dino.zip" -Out "$HOME\Desktop\pilot test"
+ Send back only results.md. The other files there hold copies of your game.
+
+IF SOMETHING FAILS
+ Note what you did and what the message said. If there is one, look at
+   user\config\neogeo-launcher\cps\dino\game.log
+ and take out your name and folder names before you send lines from it.
+
+To remove everything: delete this folder. Licences: licenses\README-licences.txt
