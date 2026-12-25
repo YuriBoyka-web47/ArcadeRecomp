@@ -307,12 +307,12 @@ function Test-Play([string]$Zip) {
                 Result "02 ${id}: save and load (F5, F9)" ($state.Count -eq 1 -and $moved -gt 0 -and $back -eq 0) "$(if ($state) { $state[0].Name + ', ' + $state[0].Length + ' bytes' }); played on: $moved% differs; loaded: $back% differs from the saved moment"
             }
             $r.Key($w, $VK.F1, 60); $r.Wait(800); if ($turn -eq 3) { $menu = $r.Picture($w, "${pic}_menu.png") }; $a = Shot $r $w $keep; $b = Shot $r $w $keep
-            if ($turn -eq 3) { $r.Click($w, 822, 50) } else { $r.Key($w, $VK.F1, 60) }; $r.Wait(700); $r.Key($w, $VK.Right, 800)   # (the menu's own Resume, in the 896x672 window; then a walk: someone standing still can look the same)
+            if ($turn -eq 3) { $r.Click($w, 839, 75) } else { $r.Key($w, $VK.F1, 60) }; $r.Wait(700); $r.Key($w, $VK.Right, 800)   # (the menu's own Resume, in the 896x672 window; then a walk: someone standing still can look the same)
             $c = Shot $r $w $keep
             $still = if ($a -and $b) { [Compare]::Pictures($a, $b) } else { -1 }; $on = if ($b -and $c) { [Compare]::Pictures($b, $c) } else { -1 }
             Result "02 ${id}, ${say}: F1 stops the game, $(if ($turn -eq 3) { 'Resume' } else { 'F1 again' }) goes on" ($r.Exit($game) -lt 0 -and $still -eq 0 -and $on -gt 0) "with the menu open $still% changed, after it $on%"
             if ($turn -eq 3) { Result "02 ${id}: the window shows the game and the F1 menu (without Vulkan)" ($seen -gt 20 -and $menu -gt 20) "$seen and $menu colours: play3_playing.png, play3_menu.png" }
-            if ($turn -eq 3) { $r.Key($w, $VK.F1, 60); $r.Wait(800); $r.Click($w, 760, 50); [void]$r.Picture($w, "${pic}_quit.png"); $r.Click($w, 760, 50) }   # (asked twice. Not Enter: the real pointer may be over the hidden menu and choose another row)
+            if ($turn -eq 3) { $r.Key($w, $VK.F1, 60); $r.Wait(800); $r.Click($w, 726, 75); [void]$r.Picture($w, "${pic}_quit.png"); $r.Click($w, 726, 75) }   # (asked twice. Not Enter: the real pointer may be over the hidden menu and choose another row)
             else { $r.Close($w) }; $sw = [Diagnostics.Stopwatch]::StartNew(); $code = $r.WaitExit($game, 10000); $left = $sw.ElapsedMilliseconds; $r.Wait(500); $back = $r.Answers($lib, 20000); $r.Wait(1500); [void]$r.Picture($lib, "${pic}_after.png")
             Result "02 ${id}, ${say}: the game ends normally ($(if ($turn -eq 3) { 'F1, Quit, Quit' } else { 'window closed' })), the launcher is still there" ($code -eq 0 -and $r.Exit($r.Pid) -lt 0 -and $back -ge 0 -and $back -lt 3000) "game exit $code after $left ms; the library answers in $back ms"
             $s = if (Test-Path -LiteralPath $snd) { [Compare]::Sound($snd) } else { 'no sound file' }

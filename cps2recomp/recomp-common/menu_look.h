@@ -261,7 +261,7 @@ inline Look WindowLook(int width, int height) {
     look.tabsHeight = 48 * u;
     look.footHeight = 40 * u;
     // (ArcadeRecomp: Arcade Launcher's jade and red, neogeo-launcher/src/gui.cpp, draw_shell)
-    look.shade = {4, 8, 6, 170};
+    look.shade = {4, 8, 6, 110};
     look.panel = {14, 23, 19, 250};
     look.strip = {21, 34, 28, 255};
     look.line = {55, 74, 65, 255};

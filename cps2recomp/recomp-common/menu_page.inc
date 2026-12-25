@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // ArcadeRecomp's own look of the tabbed menu (Menu::DrawPage), included by menu.cpp: the launcher's Settings page, over the
 // game. The game's name and the commands at the top, the tabs as categories at the left, the rows with their switches and
-// choices, what the row chosen does under them. Neo Geo games have the same (neogeo-launcher/src/game_menu.h): a change of
+// choices, what the row chosen does under them. Neo Geo games have the same (neogeo-launcher/src/neoui.cpp, Menu::draw_game): a change of
 // a size or colour here belongs there as well. For the window look with a smooth font; the CRT look and the dot font keep
 // DrawTabbed's own.
 
@@ -16,26 +16,30 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
     const float hair = std::max(1.0f, std::round(u)), title = dot(22), head = dot(18), body = dot(16), strong = dot(14), small = dot(13.5f);
     const Color rail = look.strip, active = look.focusFill, field{8, 16, 12, 255}, white{255, 255, 255, 255};
 
-    const float pw = std::round(std::min(width - 40 * u, 1180 * u)), ph = std::round(std::min(height - 40 * u, 780 * u));
-    const float px = std::round((width - pw) / 2), py = std::round((height - ph) / 2);
+    // Docked at the left, from top to bottom, all edges straight; on a wide screen the game stays in sight beside it
+    const float pw = std::round(std::min(static_cast<float>(width), 960 * u)), ph = static_cast<float>(height), px = 0, py = 0;
     canvas.Fill(0, 0, static_cast<float>(width), static_cast<float>(height), look.shade);
-    FillRound(canvas, px - hair, py - hair, pw + 2 * hair, ph + 2 * hair, 9 * u, look.line);
-    FillRound(canvas, px, py, pw, ph, 8 * u, look.panel);
+    canvas.Fill(px, py, pw, ph, look.panel);
+    canvas.Fill(px + pw, py, hair, ph, look.line);
 
     // One of the page's buttons: label, plain or filled, with a ring when it is chosen
     const auto button = [&](int index, float x, float y, float w, float h, const std::string &label, bool primary) {
         const bool focused = m_zone == kZoneBar && m_barAt == index, armed = m_armed == index;
         const float ring = std::max(1.0f, std::round((focused ? 2 : 1) * u));
-        FillRound(canvas, x, y, w, h, 4 * u, focused ? (primary ? white : look.accent) : primary ? look.accent : look.line);
-        FillRound(canvas, x + ring, y + ring, w - 2 * ring, h - 2 * ring, 3 * u, armed ? look.dangerFill : primary ? look.accent : focused ? active : rail);
+        canvas.Fill(x, y, w, h, focused ? (primary ? white : look.accent) : primary ? look.accent : look.line);
+        canvas.Fill(x + ring, y + ring, w - 2 * ring, h - 2 * ring, armed ? look.dangerFill : primary ? look.accent : focused ? active : rail);
         bold.Draw(std::round(x + (w - bold.Width(label, strong)) / 2), middle(y, h, strong), strong, armed ? white : primary ? look.onAccent : look.textColor, label);
         m_hits.push_back({kHitBar, index, x, y, w, h});
     };
 
-    // The top: the game's name, and the commands from the right
-    const float barH = std::round(66 * u), itemH = std::round(36 * u), itemY = std::round(py + (barH - itemH) / 2);
-    float right = px + pw - 20 * u;
-    for (int i = static_cast<int>(m_bar.size()) - 1; i > 0; i--) {
+    // The top: the game's name, and under it the commands as one bar, without gaps
+    const float barH = std::round(58 * u), itemH = std::round(44 * u), itemY = py + barH + hair, bottom = py + ph;
+    const float railW = m_tabsShown.empty() ? 0 : std::round(180 * u), side = px + railW + (railW > 0 ? hair : 0);
+    float parts_ = 0, reached = 0;
+    for (size_t i = 1; i < m_bar.size(); i++) {
+        parts_ += m_bar[i].kind == kRowSlot ? 1.4f : 1.0f;
+    }
+    for (int i = 1; i < static_cast<int>(m_bar.size()); i++) {
         const BarItem &item = m_bar[static_cast<size_t>(i)];
         std::string label;
         switch (item.kind) {
@@ -50,45 +54,50 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
         case kRowAction: label = Tr(m_first[item.index].title); break;
         default: break;
         }
-        const float arrow = item.kind == kRowSlot ? 26 * u : 0;
-        const float w = std::round(bold.Width(label, strong) + 28 * u + (arrow ? 2 * arrow - 16 * u : 0));
-        right -= w;
-        if (item.kind != kRowSlot) {
-            button(i, right, itemY, w, itemH, label, item.kind == kRowResume);
-        } else {
-            const bool focused = m_zone == kZoneBar && m_barAt == i;
-            const float ring = std::max(1.0f, std::round((focused ? 2 : 1) * u));
-            FillRound(canvas, right, itemY, w, itemH, 4 * u, focused ? look.accent : look.line);
-            FillRound(canvas, right + ring, itemY + ring, w - 2 * ring, itemH - 2 * ring, 3 * u, focused && m_slotEdit ? active : field);
-            bold.Draw(std::round(right + (w - bold.Width(label, strong)) / 2), middle(itemY, itemH, strong), strong, look.textColor, label);
-            const Color ink = focused && m_slotEdit ? look.accent : look.dim;
-            bold.Draw(right + 10 * u, middle(itemY, itemH, strong), strong, ink, "<");
-            bold.Draw(right + w - 10 * u - bold.Width(">", strong), middle(itemY, itemH, strong), strong, ink, ">");
-            m_hits.push_back({kHitBar, i, right, itemY, w, itemH});
-            m_hits.push_back({kHitSlotPrev, i, right, itemY, arrow + 4 * u, itemH});
-            m_hits.push_back({kHitSlotNext, i, right + w - arrow - 4 * u, itemY, arrow + 4 * u, itemH});
+        const bool slot = item.kind == kRowSlot, primary = item.kind == kRowResume, focused = m_zone == kZoneBar && m_barAt == i, armed = m_armed == i;
+        const float x = side + std::round((px + pw - side) * reached / parts_);
+        reached += slot ? 1.4f : 1.0f;
+        const float w = side + std::round((px + pw - side) * reached / parts_) - x;
+        canvas.Fill(x, itemY, w, itemH, armed ? look.dangerFill : primary ? look.accent : focused && (!slot || m_slotEdit) ? active : slot ? field : rail);
+        if (i > 1) {
+            canvas.Fill(x, itemY, hair, itemH, look.line);
         }
-        right -= 8 * u;
+        if (focused) {
+            canvas.Fill(x, itemY + itemH - std::round(3 * u), w, std::round(3 * u), primary || armed ? white : look.accent);
+        }
+        const std::string fit = bold.Fit(label, strong, w - (slot ? 44 : 12) * u);
+        bold.Draw(std::round(x + (w - bold.Width(fit, strong)) / 2), middle(itemY, itemH, strong), strong, armed ? white : primary ? look.onAccent : look.textColor, fit);
+        m_hits.push_back({kHitBar, i, x, itemY, w, itemH});
+        if (slot) {
+            const Color ink = focused && m_slotEdit ? look.accent : look.dim;
+            bold.Draw(x + 14 * u, middle(itemY, itemH, strong), strong, ink, "<");
+            bold.Draw(x + w - 14 * u - bold.Width(">", strong), middle(itemY, itemH, strong), strong, ink, ">");
+            m_hits.push_back({kHitSlotPrev, i, x, itemY, 32 * u, itemH});
+            m_hits.push_back({kHitSlotNext, i, x + w - 32 * u, itemY, 32 * u, itemH});
+        }
     }
-    if (const float room = right - px - 36 * u; room > 60 * u) {
-        bold.Draw(px + 24 * u, middle(py, barH, title), title, look.textColor, bold.Fit(m_config.title.empty() ? Tr("Menu") : m_config.title, title, room));
-    }
+    canvas.Fill(side, itemY + itemH, px + pw - side, hair, look.line);
+    bold.Draw(side + 20 * u, middle(py, barH, title), title, look.textColor, bold.Fit(m_config.title.empty() ? Tr("Menu") : m_config.title, title, px + pw - side - 40 * u));
 
     // The categories
-    const float top = py + barH, bottom = py + ph, railW = m_tabsShown.empty() ? 0 : std::round(176 * u);
-    canvas.Fill(px, top, pw, hair, look.line);
+    const float top = itemY + itemH + hair;
+    canvas.Fill(px, py + barH, pw, hair, look.line);
     if (railW > 0) {
-        FillRound(canvas, px, top + hair, railW, bottom - top - hair, 8 * u, rail);
-        canvas.Fill(px, top + hair, railW, 12 * u, rail);              // (its upper corners square, against the top)
-        canvas.Fill(px + railW - 12 * u, top + hair, 12 * u, bottom - top - hair, rail);
-        canvas.Fill(px + railW, top, hair, bottom - top, look.line);
-        const float step = std::min(46 * u, (bottom - top - 28 * u) / m_tabsShown.size()), h = step - 4 * u;
+        canvas.Fill(px, py, railW, barH, rail);
+        canvas.Fill(px, itemY, railW, bottom - itemY, rail);
+        canvas.Fill(px + railW, py, hair, ph, look.line);
+        canvas.Fill(px + std::round(18 * u), std::round(py + 20 * u), std::round(3 * u), barH - std::round(40 * u), look.accent);
+        bold.Draw(px + 31 * u, middle(py, barH, body), body, look.textColor, Tr("Paused"));
+        const float step = std::floor(std::min(45 * u, (bottom - itemY) / m_tabsShown.size())), h = step;
         for (size_t i = 0; i < m_tabsShown.size(); i++) {
             const MenuTab &tab = m_config.tabs[static_cast<size_t>(m_tabsShown[i])];
             const bool shown = static_cast<int>(i) == m_tab;
-            const float x = px + 8 * u, y = std::round(top + 14 * u + i * step), w = railW - 16 * u;
+            const float x = px, y = itemY + i * step, w = railW;
             if (shown) {
-                FillRound(canvas, x, y, w, h, 3 * u, active);
+                canvas.Fill(x, y, w, h, active);
+            }
+            canvas.Fill(x, y + h - hair, w, hair, look.line);
+            if (shown) {
                 canvas.Fill(x, y, std::round((m_zone == kZoneTabs ? 6 : 3) * u), h, look.accent);
             }
             int changes = 0;
@@ -104,18 +113,18 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
             if (changes) {
                 const std::string count = std::to_string(changes);
                 const float cw = std::max(type.Width(count, small) + 12 * u, 22 * u), ch = 20 * u, cx = x + w - cw - 8 * u, cy = std::round(y + (h - ch) / 2);
-                FillRound(canvas, cx, cy, cw, ch, 4 * u, shown ? rail : active);
+                canvas.Fill(cx, cy, cw, ch, shown ? rail : active);
                 type.Draw(std::round(cx + (cw - type.Width(count, small)) / 2), middle(cy, ch, small), small, look.textColor, count);
                 room -= cw;
             }
             const Type &hand = shown ? bold : type;
-            hand.Draw(x + 16 * u, middle(y, h, body), body, shown ? look.textColor : look.dim, hand.Fit(Tr(tab.name), body, room));
+            hand.Draw(x + 18 * u, middle(y, h, body), body, shown ? look.textColor : look.dim, hand.Fit(Tr(tab.name), body, room));
             m_hits.push_back({kHitTab, static_cast<int>(i), x, y, w, step});
         }
     }
 
     // What the thing chosen is
-    const float cx = px + railW + 24 * u, cw = pw - railW - 52 * u;
+    const float cx = side + 20 * u, cw = px + pw - side - 48 * u;
     std::string chosenTitle, value, said;
     int valueKind = kValuePlain;
     const std::string tabName = m_tabsShown.empty() ? "" : Tr(m_config.tabs[static_cast<size_t>(Tab())].name);
@@ -240,8 +249,8 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
         if ((feature && names->empty()) || row.kind == kRowMute) {
             const bool on = feature ? now != 0 : m_config.muted();
             const float w = std::round(40 * u), h = std::round(20 * u), x = edge - w, sy = std::round(at + (rowH - h) / 2), knob = h - std::round(6 * u);
-            FillRound(list, x, sy, w, h, h / 2, on ? look.accent : active);
-            FillRound(list, on ? x + w - knob - std::round(3 * u) : x + std::round(3 * u), sy + std::round(3 * u), knob, knob, knob / 2, on ? white : look.dim);
+            list.Fill(x, sy, w, h, on ? look.accent : active);
+            list.Fill(on ? x + w - knob - std::round(3 * u) : x + std::round(3 * u), sy + std::round(3 * u), knob, knob, on ? white : look.dim);
             const std::string word = Tr(on ? "On" : "Off");
             left = x - 10 * u - heavy.Width(word, small);
             heavy.Draw(left, middle(at, rowH, small), small, on ? look.textColor : look.dim, word);
@@ -261,12 +270,12 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
             if (few && parts <= 100 * u) {
                 parts = std::round(std::max(parts, 62 * u));
                 left = edge - parts * names->size();
-                FillRound(list, left, by, parts * names->size(), boxH, 4 * u, field);
+                list.Fill(left, by, parts * names->size(), boxH, field);
                 for (int c = 0; c < static_cast<int>(names->size()); c++) {
                     const float x = left + c * parts;
                     const std::string word = Tr((*names)[static_cast<size_t>(c)]);
                     if (c == now) {
-                        FillRound(list, x + 2 * u, by + 2 * u, parts - 4 * u, boxH - 4 * u, 3 * u, look.accent);
+                        list.Fill(x + 2 * u, by + 2 * u, parts - 4 * u, boxH - 4 * u, look.accent);
                     }
                     heavy.Draw(std::round(x + (parts - heavy.Width(word, small)) / 2), middle(by, boxH, small), small, c == now ? look.onAccent : look.textColor, word);
                     hit(kHitSegment, i * 16 + c, x, at, parts, rowH);
@@ -278,7 +287,7 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
             } else {
                 const float w = std::round(std::clamp(heavy.Width(shown, small) + 72 * u, 214 * u, cw * 0.55f));
                 left = edge - w;
-                FillRound(list, left, by, w, boxH, 4 * u, field);
+                list.Fill(left, by, w, boxH, field);
                 shown = heavy.Fit(shown, small, w - 60 * u);
                 heavy.Draw(std::round(left + (w - heavy.Width(shown, small)) / 2), middle(by, boxH, small), small, look.textColor, shown);
                 heavy.Draw(left + 12 * u, middle(by, boxH, small), small, selected ? look.accent : look.dim, "<");
@@ -303,7 +312,7 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
         if (const std::string key = feature && m_config.hotkey ? m_config.hotkey(row.index) : ""; !key.empty()) {
             const float w = plain.Width(key, small) + 14 * u, h = 22 * u, ky = std::round(at + (rowH - h) / 2);
             left -= 12 * u + w;
-            FillRound(list, left, ky, w, h, 4 * u, active);
+            list.Fill(left, ky, w, h, active);
             plain.Draw(left + 7 * u, middle(ky, h, small), small, look.dim, key);
         }
         const bool danger = row.kind == kRowResetOptions || row.kind == kRowQuit || row.kind == kRowYes || row.kind == kRowRestart || row.kind == kRowShutdown;
@@ -311,13 +320,13 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
         const std::string fit = hand.Fit(name, body, left - cx - 36 * u);
         hand.Draw(cx + 14 * u, middle(at, rowH, body), body, danger ? look.danger : look.textColor, fit);
         if (changed) {
-            FillRound(list, std::round(cx + 22 * u + hand.Width(fit, body)), std::round(at + rowH / 2 - 3 * u), 6 * u, 6 * u, 3 * u, look.accent);
+            list.Fill(std::round(cx + 22 * u + hand.Width(fit, body)), std::round(at + rowH / 2 - 3 * u), 6 * u, 6 * u, look.accent);
         }
     }
     if (total > listH) {
         const float x = cx + cw + 8 * u, w = std::round(5 * u), long_ = std::max(listH * listH / total, 30 * u);
-        FillRound(list, x, 0, w, listH, w / 2, field);
-        FillRound(list, x, std::round((listH - long_) * m_scroll * u / (total - listH)), w, long_, w / 2, look.dim);
+        list.Fill(x, 0, w, listH, field);
+        list.Fill(x, std::round((listH - long_) * m_scroll * u / (total - listH)), w, long_, look.dim);
         m_hits.push_back({kHitTrack, static_cast<int>((total - listH) / u), x - 6 * u, listTop, w + 14 * u, listH});
     }
 
@@ -333,19 +342,19 @@ void Menu::DrawPage(uint32_t *pixels, int width, int height) const {
     const std::string legend = Tr("changed");
     const float legendW = type.Width(legend, small);
     type.Draw(cx, middle(hintY, 28 * u, small), small, look.dim, type.Fit(hint, small, cw - legendW - 30 * u));
-    FillRound(canvas, cx + cw - legendW - 13 * u, std::round(hintY + 11 * u), 6 * u, 6 * u, 3 * u, look.accent);
+    canvas.Fill(cx + cw - legendW - 13 * u, std::round(hintY + 11 * u), 6 * u, 6 * u, look.accent);
     type.Draw(cx + cw - legendW, middle(hintY, 28 * u, small), small, look.dim, legend);
 
     // Asking for a hotkey: a box over the rest
     if (m_listen >= 0 && static_cast<size_t>(m_listen) < m_config.features.size()) {
-        FillRound(canvas, px, py, pw, ph, 8 * u, Color{4, 8, 6, 200});
+        canvas.Fill(px, py, pw, ph, Color{4, 8, 6, 200});
         const std::string asked = i18n::TrFormat("Press a key or button for {}", {Tr(m_config.features[static_cast<size_t>(m_listen)].title)});
         const std::string how = Tr("Esc: cancel   Backspace: no hotkey"), note = Tr(m_listenNote);
         const float bw = std::min(pw - 40 * u, std::max(bold.Width(asked, head), type.Width(how, small)) + 72 * u), bh = (note.empty() ? 108 : 134) * u;
         const float bx = std::round(px + (pw - bw) / 2);
         float by = std::round(py + (ph - bh) / 2);
-        FillRound(canvas, bx - hair, by - hair, bw + 2 * hair, bh + 2 * hair, 9 * u, look.line);
-        FillRound(canvas, bx, by, bw, bh, 8 * u, look.panel);
+        canvas.Fill(bx - hair, by - hair, bw + 2 * hair, bh + 2 * hair, look.line);
+        canvas.Fill(bx, by, bw, bh, look.panel);
         canvas.Fill(bx, by + 10 * u, std::round(3 * u), bh - 20 * u, look.accent);
         const auto centred = [&](const Type &hand, float d, Color ink, const std::string &s) {
             const std::string fit = hand.Fit(s, d, bw - 40 * u);

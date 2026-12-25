@@ -690,8 +690,8 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
     if (in_card ? pages.size() > 1 : can_back) {
         const float by = in_card ? 12.f : 17.f;
         const bool hot = hit(R - 70, by, 70, 32);
-        box(R - 70, by, 70, 32, hot ? SURFACE_HI : SURFACE, 4);
-        dl->AddRect(p(R - 70, by), p(R, by + 32), hot ? TEXT : IM_COL32(128, 148, 137, 210), 4 * s);
+        box(R - 70, by, 70, 32, hot ? SURFACE_HI : SURFACE);
+        dl->AddRect(p(R - 70, by), p(R, by + 32), hot ? TEXT : IM_COL32(128, 148, 137, 210));
         label(R - 35 - text_w(fb, type(14), "Back") / (2 * s), by + 16 - text_h(fb, type(14)) / (2 * s), 14, TEXT, "Back", true);
         if (hot && click) pending = K_BACK;
         edge = R - 86;
@@ -743,7 +743,7 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
         for (int k = 0; k < pg.tabs; k++) {
             const float y = 82 + k * 41.f;
             const bool hot = hit(X, y, nav, 38), on = k == pg.tab;
-            if (hot || on) box(X, y, nav, 38, on ? SURFACE_HI : SURFACE, 3);
+            if (hot || on) box(X, y, nav, 38, on ? SURFACE_HI : SURFACE);
             if (on) box(X, y, 3, 38, ACCENT);
             label(X + 15, y + 9, 16, hot || on ? TEXT : SECOND, fit_end(on ? fb : fr, type(16), parts[(size_t)k].name, (nav - 24) * s), on);
             if (hot && click) choose(k);
@@ -779,8 +779,8 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
         if (pg.drag) pg.scroll = ((io.MousePos.y - pos.y) / s - top - thumb / 2) / run * extent;
         if (io.MouseWheel != 0 && hit(left, top, R + 18 - left, area)) pg.scroll -= io.MouseWheel * row_h * 1.5f;
         pg.scroll = std::clamp(pg.scroll, 0.f, extent);
-        box(bx, top, 5, area, CONTROL, 2.5f);
-        box(bx, top + run * pg.scroll / extent, 5, thumb, grab || pg.drag ? TEXT : SECOND, 2.5f);
+        box(bx, top, 5, area, CONTROL);
+        box(bx, top + run * pg.scroll / extent, 5, thumb, grab || pg.drag ? TEXT : SECOND);
     } else { pg.scroll = 0; pg.drag = false; }
     pg.visible = std::max(1, (int)(area / row_h));
 
@@ -797,9 +797,9 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
         const bool can = selectable(r), in = hit(left, top, width, area), hot = in && !pg.drag && can && hit(left, y, width, bh), sel = i == pg.sel && (!in_card || zone_ == ROWS);
         auto pressed = [&](float x, float bw) { return hot && click && hit(x, y, bw, bh); };
         auto key = [&](int k) { pg.sel = pg.seen = i; zone_ = ROWS; pending = k; };
-        if (sel || hot) box(left, y, width, bh, hot ? SURFACE_HI : SURFACE, 4);
+        if (sel || hot) box(left, y, width, bh, hot ? SURFACE_HI : SURFACE);
         box(left, y + bh + 1, width, 1, LINE);
-        if (sel) box(left, y + 8, 3, bh - 16, ACCENT, 1);
+        if (sel) box(left, y + 8, 3, bh - 16, ACCENT);
         const std::string value = r.value ? nice(r.value()) : "";
         const ImU32 dim = r.enabled || r.kind == ROW_INFO ? TEXT : SECOND;
         const ImU32 vc = r.value_col == COL_GREEN ? SUCCESS : r.value_col == COL_RED ? DANGER
@@ -817,19 +817,19 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
         }
         if (toggle) {
             const bool on = value == "On" || value == "Yes";
-            box(right - 42, cy - 11, 42, 22, on ? ACCENT : CONTROL, 11);
-            dl->AddCircleFilled(p(right - (on ? 11 : 31), cy), 8 * s, on ? IM_COL32_WHITE : SECOND, 24);
+            box(right - 42, cy - 11, 42, 22, on ? ACCENT : CONTROL);
+            box(right - (on ? 20 : 39), cy - 8, 17, 16, on ? IM_COL32_WHITE : SECOND);
             label(right - 52 - text_w(fb, type(14), value) / s, cy - 9, 14, TEXT, value, true);
             right -= 90;
             if (pressed(left, width)) key(K_OK);
         } else if (seg > 0) {
             right -= seg * count;
-            box(right, cy - field / 2, seg * count, field, CONTROL, 5);
+            box(right, cy - field / 2, seg * count, field, CONTROL);
             const int cur = r.index();
             for (int j = 0; j < count; j++) {
                 const float x = right + seg * j;
                 const bool over_it = hot && hit(x, cy - 16, seg, 32);
-                if (cur == j || over_it) box(x + 2, cy - field / 2 + 2, seg - 4, field - 4, cur == j ? ACCENT : LINE, 4);
+                if (cur == j || over_it) box(x + 2, cy - field / 2 + 2, seg - 4, field - 4, cur == j ? ACCENT : LINE);
                 const std::string word = nice((*r.names)[(size_t)j]);
                 label(x + seg / 2 - text_w(fb, type(14), word) / (2 * s), cy - 9, 14, cur == j ? ON_ACCENT : TEXT, word, true);
                 if (over_it && click) { pg.sel = pg.seen = i; if (j != cur) act = [f = r.change, d = j - cur]() { f(d); }; }
@@ -838,11 +838,11 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
         } else if (stepper) {
             const float bw = std::min(in_card ? 236.f : 258.f, width * .46f);
             right -= bw;
-            box(right, cy - field / 2, bw, field, CONTROL, 5);
+            box(right, cy - field / 2, bw, field, CONTROL);
             for (int d : { -1, 1 }) {
                 const float x = d < 0 ? right : right + bw - 32;
                 const bool over_it = hot && hit(x, cy - 16, 32, 32);
-                if (over_it) box(x, cy - 16, 32, 32, LINE, 4);
+                if (over_it) box(x, cy - 16, 32, 32, LINE);
                 label(x + 11, cy - 11, 17, TEXT, d < 0 ? "<" : ">", true);
                 if (over_it && click) key(d < 0 ? K_LEFT : K_RIGHT);
             }
@@ -857,7 +857,7 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
                 const std::string v = value.find('/') != std::string::npos ? fit_start(fr, type(14), value, width * .55f * s) : fit_end(asks ? fb : fr, type(14), value, width * .55f * s);
                 const float vw = text_w(asks ? fb : fr, type(14), v) / s;
                 right -= vw;
-                if (asks) { box(right - 14, cy - 15, vw + 26, 30, ACCENT, 5); label(right - 1, cy - 9, 14, ON_ACCENT, v, true); right -= 14; }
+                if (asks) { box(right - 14, cy - 15, vw + 26, 30, ACCENT); label(right - 1, cy - 9, 14, ON_ACCENT, v, true); right -= 14; }
                 else label(right, cy - 9, 14, vc, v);
             }
             if (pressed(left, width)) key(K_OK);
@@ -917,58 +917,63 @@ void Menu::draw_game(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, U
     ImFont *fr = regular(), *fb = semibold();
     const bool mouse = !capture_, click = mouse && ImGui::GetIO().MouseClicked[0];
     const float hair = std::max(1.f, std::round(u));
-    dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), IM_COL32(4, 8, 6, 170));
-    const float pw = std::round(std::min(size.x - 40 * u, 1180 * u)), ph = std::round(std::min(size.y - 40 * u, 780 * u));
-    const float px = pos.x + std::round((size.x - pw) / 2), py = pos.y + std::round((size.y - ph) / 2);
-    const ImVec2 end(px + pw, py + ph);
-    dl->AddRectFilled(ImVec2(px - hair, py - hair), ImVec2(end.x + hair, end.y + hair), LINE, 9 * u);
-    dl->AddRectFilled(ImVec2(px, py), end, BG, 8 * u);
+    dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), IM_COL32(4, 8, 6, 110));
+    /* docked at the left, from top to bottom, all edges straight; on a wide screen the game stays in sight beside it */
+    const float pw = std::round(std::min(size.x, 960 * u)), px = pos.x, py = pos.y;
+    const ImVec2 end(px + pw, py + size.y);
+    dl->AddRectFilled(ImVec2(px, py), end, BG);
+    dl->AddRectFilled(ImVec2(end.x, py), ImVec2(end.x + hair, end.y), LINE);
     auto middle = [&](ImFont *f, float fs, float y, float h) { return y + (h - text_h(f, fs)) / 2; };
     std::function<void()> act;
 
-    /* the top: the game's name, and the commands from the right */
-    const float bar = std::round(66 * u), ih = std::round(36 * u), iy = std::round(py + (bar - ih) / 2), fs = std::max(16 * u, 12.f);
-    float right = end.x - 20 * u;
-    for (int i = (int)commands.size() - 1; i >= 0; i--) {
-        const Command &c = commands[(size_t)i];
-        const std::string label = c.value ? c.value() : c.label;
-        const float arrow = c.value ? 26 * u : 0, w = std::round(text_w(fb, fs, label) + 28 * u + (arrow ? 2 * arrow - 16 * u : 0));
-        right -= w;
-        const ImVec2 a(right, iy), b(right + w, iy + ih);
-        const bool on = zone_ == BAR && bar_at_ == i, hot = mouse && over(a, b), armed = armed_ == i;
-        const ImU32 fill = armed ? IM_COL32(122, 22, 34, 255) : c.primary ? (hot ? ACCENT_HOVER : ACCENT) : c.value ? CONTROL : hot || on ? SURFACE_HI : SURFACE;
-        dl->AddRectFilled(a, b, fill, 4 * u);
-        dl->AddRect(a, b, on ? (c.primary ? IM_COL32_WHITE : ACCENT) : c.primary ? fill : LINE, 4 * u, 0, on ? 2 * u : hair);
-        arcade::text(dl, fb, fs, right + (w - text_w(fb, fs, label)) / 2, middle(fb, fs, iy, ih), armed ? IM_COL32_WHITE : c.primary ? ON_ACCENT : TEXT, label);
-        if (arrow) {
-            arcade::text(dl, fb, fs, right + 10 * u, middle(fb, fs, iy, ih), SECOND, "<");
-            arcade::text(dl, fb, fs, b.x - 10 * u - text_w(fb, fs, ">"), middle(fb, fs, iy, ih), SECOND, ">");
-        }
-        if (hot && click) act = [this, i, d = c.value ? (ImGui::GetIO().MousePos.x < right + w / 2 ? -1 : 1) : 0]() { run_command(i, d); };
-        right -= 8 * u;
-    }
-    if (right - px - 36 * u > 60 * u)
-        arcade::text(dl, fb, 25 * u, px + 24 * u, middle(fb, 25 * u, py, bar), TEXT, fit_end(fb, 25 * u, st.heading, right - px - 36 * u));
-
-    /* the categories */
-    const float top = py + bar, rail = std::round(176 * u), rs = std::max(18.4f * u, 12.f);
-    dl->AddRectFilled(ImVec2(px, top), ImVec2(px + rail, end.y), SURFACE, 8 * u, ImDrawFlags_RoundCornersBottomLeft);
-    dl->AddRectFilled(ImVec2(px, top), ImVec2(end.x, top + hair), LINE);
-    dl->AddRectFilled(ImVec2(px + rail, top), ImVec2(px + rail + hair, end.y), LINE);
+    /* the left side: what this is, and the categories, each as wide as the side */
+    const float head = std::round(58 * u), rail = std::round(180 * u), rs = std::max(18.4f * u, 12.f), left = px + rail + hair;
+    dl->AddRectFilled(ImVec2(px, py), ImVec2(px + rail, end.y), SURFACE);
+    dl->AddRectFilled(ImVec2(px + rail, py), ImVec2(left, end.y), LINE);
+    dl->AddRectFilled(ImVec2(px, py + head), ImVec2(end.x, py + head + hair), LINE);
+    dl->AddRectFilled(ImVec2(px + 18 * u, py + 20 * u), ImVec2(px + 21 * u, py + head - 20 * u), ACCENT);
+    arcade::text(dl, fb, rs, px + 31 * u, middle(fb, rs, py, head), TEXT, "Paused");
+    const float th = std::round(45 * u);
     for (int i = 0; i < (int)tabs.size(); i++) {
-        const ImVec2 a(px + 8 * u, std::round(top + 14 * u + i * 46 * u)), b(px + rail - 8 * u, a.y + 42 * u);
+        const ImVec2 a(px, py + head + hair + i * th), b(px + rail, a.y + th);
         const bool on = i == tab_, hot = mouse && over(a, b);
-        if (on || hot) dl->AddRectFilled(a, b, SURFACE_HI, 3 * u);
+        if (on || hot) dl->AddRectFilled(a, b, SURFACE_HI);
+        dl->AddRectFilled(ImVec2(a.x, b.y - hair), b, LINE);
         if (on) dl->AddRectFilled(a, ImVec2(a.x + std::round((zone_ == RAIL ? 6 : 3) * u), b.y), ACCENT);
         ImFont *f = on ? fb : fr;
-        arcade::text(dl, f, rs, a.x + 16 * u, middle(f, rs, a.y, b.y - a.y), on || hot ? TEXT : SECOND, fit_end(f, rs, tabs[(size_t)i].name, b.x - a.x - 24 * u));
+        arcade::text(dl, f, rs, a.x + 18 * u, middle(f, rs, a.y, th), on || hot ? TEXT : SECOND, fit_end(f, rs, tabs[(size_t)i].name, rail - 30 * u));
         if (hot && click) act = [this, i]() { show_tab(i); };
     }
+
+    /* the top: the game's name, and under it the commands as one bar, without gaps */
+    arcade::text(dl, fb, 22 * u, left + 20 * u, middle(fb, 22 * u, py, head), TEXT, fit_end(fb, 22 * u, st.heading, end.x - left - 40 * u));
+    const float iy = py + head + hair, ih = std::round(44 * u), fs = std::max(16 * u, 12.f), top = iy + ih;
+    float parts = 0, at = 0;
+    for (auto &c : commands) parts += c.value ? 1.4f : 1.f;
+    for (int i = 0; i < (int)commands.size(); i++) {
+        const Command &c = commands[(size_t)i];
+        const std::string label = c.value ? c.value() : c.label;
+        const float x0 = left + std::round((end.x - left) * at / parts);
+        at += c.value ? 1.4f : 1.f;
+        const float x1 = left + std::round((end.x - left) * at / parts), w = x1 - x0;
+        const ImVec2 a(x0, iy), b(x1, top);
+        const bool on = zone_ == BAR && bar_at_ == i, hot = mouse && over(a, b), armed = armed_ == i;
+        dl->AddRectFilled(a, b, armed ? IM_COL32(122, 22, 34, 255) : c.primary ? (hot ? ACCENT_HOVER : ACCENT) : hot || on ? SURFACE_HI : c.value ? CONTROL : SURFACE);
+        if (i) dl->AddRectFilled(a, ImVec2(x0 + hair, top), LINE);
+        if (on) dl->AddRectFilled(ImVec2(x0, top - std::round(3 * u)), b, c.primary || armed ? IM_COL32_WHITE : ACCENT);
+        arcade::text(dl, fb, fs, x0 + (w - text_w(fb, fs, label)) / 2, middle(fb, fs, iy, ih), armed ? IM_COL32_WHITE : c.primary ? ON_ACCENT : TEXT, label);
+        if (c.value) {
+            arcade::text(dl, fb, fs, x0 + 14 * u, middle(fb, fs, iy, ih), SECOND, "<");
+            arcade::text(dl, fb, fs, x1 - 14 * u - text_w(fb, fs, ">"), middle(fb, fs, iy, ih), SECOND, ">");
+        }
+        if (hot && click) act = [this, i, d = c.value ? (ImGui::GetIO().MousePos.x < x0 + w / 2 ? -1 : 1) : 0]() { run_command(i, d); };
+    }
+    dl->AddRectFilled(ImVec2(left, top), ImVec2(end.x, top + hair), LINE);
 
     /* the rows, as on a page of the launcher */
     Style in = st;
     in.inside = true;
-    draw_page(dl, ImVec2(px + rail + 4 * u, top), ImVec2(pw - rail - 12 * u, end.y - top), in, u, redraw_in_ms);
+    draw_page(dl, ImVec2(left, top + hair), ImVec2(end.x - left, end.y - top - hair), in, u, redraw_in_ms);
     if (act) { act(); ++revision_; }
 }
 
