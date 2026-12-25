@@ -30,6 +30,7 @@ build/
 *.o
 *.a
 tcc/
+ps1core/
 __pycache__/
 node_modules/
 .wrangler/

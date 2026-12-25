@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Developer build only. Run with bash from the Version 3 Source checkout. Builds the games of pilot_titles.txt.
-# and what prepares Neo Geo games (Python from UCRT64, TinyCC from scripts/build_tcc.sh), so that both kinds play.
+# and what prepares Neo Geo games (Python from UCRT64, TinyCC from scripts/build_tcc.sh), so that both kinds play. What
+# plays PlayStation games goes in too (scripts/build_ps1.sh).
 # A first build of every game takes about an hour. --continue goes on in an earlier build folder: only what changed is
 # built again. --repack builds nothing.
 #   bash scripts/pilot_04a1.sh [--continue Build-04A1-XXXXXX | --repack Pilot-04A1-XXXXXX] ["/absolute/dino.zip"] ["/absolute/ffight.zip"] ["sfa3=/absolute/sfa3u.zip"]
@@ -20,6 +21,8 @@ system="$windows/System32"
 [[ -s "$bin/SDL2.dll" && -s "$bin/SDL3.dll" ]] || die "Missing UCRT64 SDL2.dll or SDL3.dll."
 neo=neogeo-launcher
 [[ -s $neo/tcc/tcc.exe && -s $neo/tcc/libtcc.dll && -s $neo/tcc/source.tar.gz ]] || die "No TinyCC yet: run bash scripts/build_tcc.sh once."
+ps1=$neo/ps1core
+[[ -s $ps1/pcsx_rearmed_libretro.dll && -s $ps1/source.tar.gz ]] || die "No PlayStation part yet: run bash scripts/build_ps1.sh once."
 python=
 for lib in "${bin%/bin}"/lib/python3.*; do [[ -s $bin/lib${lib##*/}.dll && -s $bin/python.exe ]] && python=$lib; done
 [[ -n $python ]] || die "Install mingw-w64-ucrt-x86_64-python in UCRT64."
@@ -118,6 +121,12 @@ cp -r "$neo/third_party/shaders" "$stage/shaders"
 cp "$neo/tcc/tcc.exe" "$neo/tcc/libtcc.dll" "$stage/tcc/"
 cp -r "$neo/tcc/include" "$neo/tcc/lib" "$stage/tcc/"
 mkdir "$stage/licenses"; cp "$neo/tcc/COPYING" "$stage/licenses/tinycc-COPYING.txt"
+# PlayStation games: the launcher loads this part itself, in the game's own window
+mkdir "$stage/cores"
+cp "$ps1/pcsx_rearmed_libretro.dll" "$stage/cores/"
+cp "$ps1/COPYING" "$stage/licenses/pcsx_rearmed-COPYING.txt"
+cp "$ps1/lightning-COPYING.LESSER" "$stage/licenses/lightning-COPYING.LESSER.txt"
+cp "$ps1/lightrec-COPYING" "$stage/licenses/lightrec-COPYING.txt"
 # Python: without its tests, tools and the modules that need more libraries; no compiled files, which hold paths
 v=${python##*/}
 cp "$bin/python.exe" "$bin/lib$v.dll" "$stage/python/"
@@ -131,6 +140,7 @@ if [[ -f $record && -d $deps ]]; then
     cp "$record" "$stage/build.txt"
     cp -r "$deps" "$stage/source-deps"
     cp "$neo/tcc/source.tar.gz" "$stage/source-deps/tinycc-79ba9908.tar.gz"
+    cp "$ps1/source.tar.gz" "$stage/source-deps/pcsx_rearmed-e18c5746.tar.gz"
 fi
 
 # sdl2-compat loads SDL3 dynamically during process startup, before the
@@ -167,6 +177,7 @@ bundle_imports() {
 bundle_imports "$stage" "$stage/arcade-launcher.exe" "$stage/SDL2.dll" "$stage/SDL3.dll"
 bundle_imports "$stage/runtime" "${built[@]}"
 bundle_imports "$stage" "$stage/m68krecomp.exe"
+bundle_imports "$stage/cores" "$stage/cores/pcsx_rearmed_libretro.dll"
 bundle_imports "$stage/tcc" "$stage/tcc/tcc.exe" "$stage/tcc/libtcc.dll"
 bundle_imports "$stage/python" "$stage/python/python.exe" "$stage/python/lib$v.dll" "$stage/python/lib/$v/lib-dynload/"*.pyd
 # What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.

@@ -80,6 +80,7 @@ target_compile_options(imgui PRIVATE -w)
 add_executable(neogeo-launcher
   src/main.c src/bus68k.c src/hle_bios.c src/video.c src/disc.c src/cart.c src/cart_prot.c src/sound.cpp
   src/recomp_rt.c src/savestate.c src/gui.cpp src/online_code.cpp src/datfile.cpp src/settings.cpp src/neoui.cpp src/arcade_look.cpp src/controls_ui.cpp src/present.cpp src/fullscreen.cpp
+  src/ag_engines.cpp src/ag_core.cpp
   src/platform.c third_party/neogeorecomp/src/cpu.c)
 target_compile_definitions(neogeo-launcher PRIVATE NGL_VERSION="${NGL_VERSION}")
 option(AG_CPS_PILOT "Enable the isolated Windows ZIP-only pilot" OFF)
@@ -134,7 +135,7 @@ else()
   target_link_libraries(neogeo-launcher PRIVATE musashi)
 endif()
 find_package(OpenGL REQUIRED)
-target_include_directories(neogeo-launcher PRIVATE src src/rt third_party/librashader ${CMAKE_SOURCE_DIR}/third_party/libchdr/deps/miniz-3.1.2 third_party/neogeorecomp/include third_party/dr_libs ${SDL2_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR}/third_party/chips/chips)
+target_include_directories(neogeo-launcher PRIVATE src src/rt third_party/librashader ${CMAKE_SOURCE_DIR}/third_party/libchdr/deps/miniz-3.1.2 third_party/neogeorecomp/include third_party/dr_libs third_party/libretro ${SDL2_INCLUDE_DIRS} ${CMAKE_SOURCE_DIR}/third_party/chips/chips)
 if(WIN32)
   # no console window; UTF-8 code page and icon from the resource file; runtime DLLs of MinGW linked in
   target_sources(neogeo-launcher PRIVATE packaging/windows/neogeo-launcher.rc)

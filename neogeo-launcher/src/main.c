@@ -722,6 +722,7 @@ int  present_frame_rate_mode(void);   /* 0 original, 1 60 Hz (AUTO resolved) */
 double present_refresh_hz(void);      /* refresh rate of the window's display, 0 = unknown */
 bool present_set_vsync(bool on);      /* true if vsync is active */
 
+#include "ag_core.h"
 int main(int argc, char **argv)
 {
     plat_init();
@@ -732,6 +733,7 @@ int main(int argc, char **argv)
     }
 #endif
     SDL_SetMainReady();
+    if (argc >= 2 && !strcmp(argv[1], "--ag-core")) return ag_core_main(argc, argv);
     bool restarting = getenv("NGL_GAME_RESTART") != NULL, go_on = false;
     if (getenv("NGL_WIDE")) { video_wide_margin = atoi(getenv("NGL_WIDE")); video_wide_always = true; }   /* test: the wider view, columns more at each side */
     if (getenv("NGL_WIDE_HUD")) video_wide_hud = atoi(getenv("NGL_WIDE_HUD"));   /* test, with NGL_WIDE: 0 keeps the game's display in the middle */

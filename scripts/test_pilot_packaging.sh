@@ -13,8 +13,8 @@ sed 's|^bin=/ucrt64/bin$|bin="$TEST_BIN"|' pilot_04a1.sh > "$src/scripts/pilot.s
 grep -E '^(dino|ffight) ' pilot_titles.txt > "$src/scripts/pilot_titles.txt"
 # Stand-ins for the Neo Geo tools: Python and TinyCC of the PC, the translator of the earlier pilot, the launcher's scripts
 neo="$src/neogeo-launcher"
-mkdir -p "$neo/"{tools,src/rt,tcc/include,tcc/lib,third_party/neogeorecomp/include,third_party/shaders} "$t/tools/lib/python3.14/"{lib-dynload,test,__pycache__}
-for f in tools/recomp_ngcd.py tools/recomp_z80.py src/recomp_rt.h src/z80_game.h src/rt/a.h tcc/libtcc.dll tcc/source.tar.gz tcc/COPYING tcc/include/a.h tcc/lib/a.def third_party/neogeorecomp/include/a.h third_party/shaders/a.glsl; do echo "$f" > "$neo/$f"; done
+mkdir -p "$neo/"{tools,src/rt,tcc/include,tcc/lib,ps1core,third_party/neogeorecomp/include,third_party/shaders} "$t/tools/lib/python3.14/"{lib-dynload,test,__pycache__}
+for f in tools/recomp_ngcd.py tools/recomp_z80.py src/recomp_rt.h src/z80_game.h src/rt/a.h tcc/libtcc.dll tcc/source.tar.gz tcc/COPYING tcc/include/a.h tcc/lib/a.def ps1core/{pcsx_rearmed_libretro.dll,source.tar.gz,COPYING,lightning-COPYING.LESSER,lightrec-COPYING} third_party/neogeorecomp/include/a.h third_party/shaders/a.glsl; do echo "$f" > "$neo/$f"; done
 for f in os.py test/a.py __pycache__/os.pyc lib-dynload/zlib.pyd lib-dynload/_ssl.pyd; do echo "$f" > "$t/tools/lib/python3.14/$f"; done
 echo fixture > "$t/tools/libpython3.14.dll"; echo fixture > "$t/tools/zlib1.dll"
 starts() { printf '%s\n' '#!/bin/bash' '[[ $PATH == "$SYSTEMROOT/System32:$SYSTEMROOT" ]] || exit 126' "exit \${$1:-$2}" > "$3"; chmod +x "$3"; }
@@ -81,7 +81,7 @@ grep -q 'The games: dino ffight' "$t/out"
 "${base[@]}" "${old##*/}" 'ffight=/fixture games/ffight.zip' > "$t/out"
 grep -q 'PASS: ffight, 600' "$t/out"
 made=$(sed -n 's/^Test folder: //p' "$t/out")
-for f in m68krecomp.exe tools/recomp_ngcd.py src/rt/a.h third_party/neogeorecomp/include/a.h shaders/a.glsl tcc/lib/a.def python/python.exe python/zlib1.dll python/lib/python3.14/os.py; do
+for f in m68krecomp.exe tools/recomp_ngcd.py src/rt/a.h third_party/neogeorecomp/include/a.h shaders/a.glsl tcc/lib/a.def cores/pcsx_rearmed_libretro.dll licenses/pcsx_rearmed-COPYING.txt python/python.exe python/zlib1.dll python/lib/python3.14/os.py; do
     [[ -s $made/$f ]] || { echo "not staged: $f"; exit 1; }
 done
 [[ ! -e $made/python/lib/python3.14/test && ! -e $made/python/lib/python3.14/__pycache__ && ! -e $made/python/lib/python3.14/lib-dynload/_ssl.pyd ]]
@@ -93,6 +93,10 @@ mv "$neo/tcc" "$t/tcc"
 if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
 grep -q 'No TinyCC yet' "$t/out"
 mv "$t/tcc" "$neo/tcc"
+mv "$neo/ps1core" "$t/ps1core"
+if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+grep -q 'No PlayStation part yet' "$t/out"
+mv "$t/ps1core" "$neo/ps1core"
 mv "$old/runtime/ag-ffight-v1.dll" "$t/"
 if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
 grep -q 'Missing compiled files in .*ag-ffight-v1.dll' "$t/out"

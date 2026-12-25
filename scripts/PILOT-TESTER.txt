@@ -3,8 +3,11 @@ ARCADE GAMES - INTERNAL TEST PACKAGE (tasks 04A.1-B, C, F and H)
 Not a release: please do not pass it on. It plays, from your own files:
   Capcom CPS-1 and CPS-2: 63 games, straight from their ZIP
   Neo Geo and Neo Geo CD: prepared once on your PC, then played
-No game is included. Nothing is installed, and nothing else is needed:
-no compiler, no Python, no separate game program.
+  PlayStation: straight from the disc image
+  Other arcade games: with MAME, which the launcher fetches once (84 MB)
+  Wii and GameCube: with Dolphin, which it fetches once (20 MB)
+No game is included. Nothing is installed: no compiler, no Python.
+MAME and Dolphin are only fetched when you press the button for them.
 
 PLAY
  1. Extract the whole ZIP once into a new folder you can write to
@@ -28,6 +31,17 @@ PLAY
     where you were: "Continue" goes on from there, "Play" starts it anew.
  5. Close the launcher, open the same arcade-launcher.exe again and press
     Play. It must work without adding the game again. Do this twice.
+
+GAMES OF OTHER MACHINES (new, please try them)
+ "+ Add games" also has a button "Add the whole folder".
+ Arcade (MAME): the ZIP as MAME names it, for MAME 0.289. The launcher asks
+ once to get MAME. MAME may show a short notice the first time: press a key.
+ Not every game can be saved with F5; the game's page says so.
+ PlayStation: .cue with its .bin, .chd, .pbp or .iso. No BIOS is needed.
+ Wii and GameCube: .iso, .rvz, .wbfs, .gcm, .wia, .ciso, or .dol.
+ In Dolphin: Shift+F1 saves, F1 loads, Esc ends the game.
+ These games are for one PC: nothing here plays them online.
+ To remove MAME or Dolphin: Settings, "Games of other machines".
 
 PLAY ONLINE (a first test: please tell us how it goes)
  Both PCs need this same package and the same game file.
@@ -55,6 +69,8 @@ PLEASE CHECK FOR EACH GAME, AND NOTE pass / fail / not tested
  - save and load, in a slot you do not need
  - close a game in the middle of play, then press Continue
  - normal exit, two restarts, play history, a favorite and a setting kept
+ Other machines, played by us: Penguin Brothers (MAME) and four free games
+ (two PlayStation, two GameCube). No disc of a Wii game was tried.
  Played by us from their ZIP: Cadillacs and Dinosaurs, Final Fight, The
  Punisher (USA), Street Fighter Alpha, Street Fighter Alpha 3 (USA), and The
  King of Fighters '97 and '97 Plus. Of all other games we have no copy: we

@@ -19,6 +19,18 @@
 | Bubble Open, demo (free, its maker's page) | the ZIP as downloaded | + Add games | pass | not tested | 2: pass (without the launchers) |
 | Blue And Red (free, its maker's page) | the ZIP as downloaded, .chd, .cue | + Add games | pass after fixes | not tested | 2: pass (without the launchers) |
 
+Games of other machines (26 December, launcher built from this change):
+
+| Game | Machine, played by | File | Result |
+|---|---|---|---|
+| Penguin Brothers (2000) | arcade, MAME 0.289 | penbros.zip, a player's own copy | added, MAME fetched by the launcher, played, its picture kept. MAME cannot save this game |
+| Gridlee (free for non-commercial use) | arcade, MAME 0.289 | gridlee.zip | added with its folder, runs, closes, Continue is offered |
+| Robby Roto, Star Fire (same) | arcade, MAME 0.289 | robby.zip, starfire.zip | added with their folder; not played |
+| Tetrade (free, MIT) | PlayStation, PCSX ReARMed | .cue and .bin | added, runs at 60 pictures a second; closing, Continue and the F1 menu work |
+| Trogdor: Reburninated, SuDokuL (free, MIT) | GameCube, Dolphin 2612 | .dol | added, Dolphin fetched by the launcher at Play, run to their title screens, close normally |
+
+No Wii game and no real GameCube or PlayStation disc was tried: we have none.
+
 The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
 
 ## What was checked
@@ -26,6 +38,7 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 | Case | Result |
 |---|---|
 | A game split over two folders is joined, and still there after a restart | pass |
+| "+ Add games", "Add the whole folder": games in it and in folders inside it are added | pass |
 | A part is missing: the ZIP that has it is named; adding it makes the game ready | pass |
 | A `.rar` made by WinRAR | pass |
 | Added games are still there after a restart, also in a folder with accents in its name | pass |

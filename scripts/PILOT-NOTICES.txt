@@ -25,6 +25,18 @@ What prepares Neo Geo games on your PC:
   python\  Python 3.14 as built by MSYS2, without some modules  PSF       python-LICENSE.txt
       with bzip2, expat, libffi, mpdecimal, xz (0BSD), zstd    the files of those names here
 
+What plays PlayStation games, loaded by the launcher in the window of such a game:
+  cores\pcsx_rearmed_libretro.dll  PCSX ReARMed, by notaz, the PCSX team and the libretro team, commit e18c5746,
+      built unchanged                                          GPL-2.0-or-later  pcsx_rearmed-COPYING-GPL-2.0.txt
+      https://github.com/libretro/pcsx_rearmed                 source\pcsx_rearmed-e18c5746.tar.gz
+      with GNU lightning, Lightrec, libchdr                    lightning- and lightrec-COPYING-LGPL-*.txt, libchdr-LICENSE.txt
+  libretro.h, the way it is spoken to, by the RetroArch team   MIT, as that file says (in the source)
+
+NOT in this package. The launcher fetches these two unchanged from their makers, only when you say yes, and checks them:
+  MAME 0.289, by the MAMEdev team                              GPL-2.0-or-later  https://www.mamedev.org
+  Dolphin 2612, by the Dolphin Emulator Project                GPL-2.0-or-later  https://dolphin-emu.org
+  Each runs as a program of its own; its licence is in its folder.
+
 Libraries beside them, as built by the MSYS2 project (UCRT64), unchanged. MSYS2 has the build files and sources of
 each package at https://packages.msys2.org (search the package name); the versions are in build.txt.
   SDL2.dll, SDL3.dll                                           zlib      SDL2-LICENSE.txt, SDL3-LICENSE.txt
@@ -38,5 +50,5 @@ fonts\  Press Start 2P                                         SIL Open Font Lic
 
 SOURCE
   source\ArcadeRecomp-source.zip   the whole source at the commit named in build.txt
-  source\*.tar.gz                  the two libraries downloaded while building and linked in
+  source\*.tar.gz                  what was downloaded while building: TinyCC, PCSX ReARMed and two linked libraries
   source\packaging\                the scripts that made this package

@@ -29,6 +29,8 @@ tree | third_party/neogeorecomp/include | third_party/neogeorecomp/include
 tree | shaders | shaders
 tree | tcc | tcc
 tree | python | python
+# What plays PlayStation games: a library the launcher loads itself
+pilot | cores/pcsx_rearmed_libretro.dll | cores/pcsx_rearmed_libretro.dll
 # For the tester
 repo | scripts/PILOT-TESTER.txt | READ ME FIRST.txt
 repo | scripts/pilot_play_test.ps1 | test/pilot_play_test.ps1
@@ -62,10 +64,14 @@ ucrt | xz/COPYING | licenses/xz-COPYING.txt
 ucrt | xz/COPYING.0BSD | licenses/xz-COPYING.0BSD.txt
 ucrt | zstd/LICENSE | licenses/zstd-LICENSE.txt
 pilot | licenses/tinycc-COPYING.txt | licenses/tinycc-COPYING-LGPL-2.1.txt
+pilot | licenses/pcsx_rearmed-COPYING.txt | licenses/pcsx_rearmed-COPYING-GPL-2.0.txt
+pilot | licenses/lightning-COPYING.LESSER.txt | licenses/lightning-COPYING-LGPL-3.0.txt
+pilot | licenses/lightrec-COPYING.txt | licenses/lightrec-COPYING-LGPL-2.1.txt
 # Source of the two libraries the modules have linked in (the source of everything else: source/ArcadeRecomp-source.zip,
 # made from the commit in build.txt)
 pilot | source-deps/faac-2.2.tar.gz | source/faac-2.2.tar.gz
 pilot | source-deps/tinycc-79ba9908.tar.gz | source/tinycc-79ba9908.tar.gz
+pilot | source-deps/pcsx_rearmed-e18c5746.tar.gz | source/pcsx_rearmed-e18c5746.tar.gz
 pilot | source-deps/switchres-2.2.2.tar.gz | source/switchres-2.2.2.tar.gz
 # How this package was made
 repo | scripts/pilot_04a1.sh | source/packaging/pilot_04a1.sh

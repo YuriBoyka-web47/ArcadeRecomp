@@ -19,8 +19,17 @@ Their own makers give these away. We added and played each one with this launche
 
 On itch.io, "No thanks, just take me to the downloads" gives the file without paying.
 
-All are Neo Geo games. A new game is prepared once, by itself, right after you add it (up to three at a time; more are
+These seven are Neo Geo games. A new one is prepared once, by itself, right after you add it (up to three at a time; more are
 prepared at their first Play). That took under a minute here. After that a game starts at once.
+
+**Games of other machines.** These are free too, and we played them:
+
+| Game | Where | Which file |
+|---|---|---|
+| Gridlee, Robby Roto, Star Fire (arcade, 1979 to 1983) | https://www.mamedev.org/roms/ | the ZIP of each game. Free for non-commercial use: the page asks you to agree |
+| Tetrade (PlayStation) | https://github.com/Logan-Campbell/Tetrade/releases/tag/v1.0 | `TETRADE_PSX.cue` and `TETRADE_PSX.bin`, in one folder |
+| Trogdor: Reburninated (GameCube) | https://github.com/Mode8fx/Trogdor-Reburninated/releases | the `gamecube` ZIP, unpacked; add its `.dol` |
+| SuDokuL (GameCube) | https://github.com/Mode8fx/SuDokuL/releases | the `gamecube` ZIP, unpacked; add its `.dol` |
 
 **Capcom games:** we know of no free ones. Please test with the ZIPs you already own. We played `dino`, `ffight`, `sfa`,
 `sfa3u` and `punisheru`. The other 58 Capcom games in the package were only built and loaded, so your copies of those
@@ -30,7 +39,8 @@ tell us most. Please do not put game files in Git, issues or pull requests.
 
 Note pass, fail or not tested for each.
 
-1. **Add:** press "+ Add games", or put the file in the folder `games`. The game appears with the right name.
+1. **Add:** press "+ Add games", or put the file in the folder `games`. The game appears with the right name. The same
+   window has "Add the whole folder": it adds every game in it, also from folders inside it (three deep).
 2. **Play:** double-click the game, or press Play. Picture, sound, keyboard and a controller. Coin is 5, start is 1, F1 opens the menu.
 3. **Keep:** close the launcher and open it again. The game is still there and does not need adding again.
 4. **Save:** F5 saves, F9 loads, F6 and F7 change the slot.
@@ -39,6 +49,19 @@ Note pass, fail or not tested for each.
    to attack).
 7. **Three or four at one PC:** players 3 and 4 need controllers. Cadillacs seats three; for four, set Players on its
    board page (F1).
+
+## Games of other machines
+
+This part is new and stands apart from the rest. Say so if you want it in a review of its own.
+
+- **Arcade games of other makers** are played by MAME. When you add the first one, the launcher asks once and then
+  fetches MAME 0.289 (84 MB) from its makers and checks it. The ZIP must be the one MAME 0.289 expects.
+  MAME may show a short notice the first time: press a key. Some games cannot be saved with F5; the game's page says so.
+- **Wii and GameCube** games are played by Dolphin (20 MB), fetched the same way at the first Play. In it Shift+F1
+  saves, F1 loads and Esc ends the game.
+- **PlayStation** games need nothing more: that part is in the package, and no BIOS is needed. F1, F5 and F9 are the same
+  as in our own games.
+- None of these is online here. MAME and Dolphin can be removed in Settings, "Games of other machines"; saved games stay.
 
 ## Online, with two PCs
 
