@@ -3,13 +3,14 @@
 #   pilot | file in the Pilot-04A1-* folder        | place in the package
 #   repo  | file in this checkout                  | place in the package
 #   ucrt  | file below /ucrt64/share/licenses      | place in the package
-# The program, its interpreter modules (a game of pilot_titles.txt each) and the Windows libraries they load
+#   module | folder in the pilot                    | folder in the package: ag-<id>-v<interface>.dll of every game
+#   tree  | folder in the pilot                    | folder in the package, whole
+# The program, its interpreter modules (every game of pilot_titles.txt) and the Windows libraries they load
 pilot | arcade-launcher.exe | arcade-launcher.exe
 pilot | SDL2.dll | SDL2.dll
 pilot | SDL3.dll | SDL3.dll
 pilot | libiconv-2.dll | libiconv-2.dll
-pilot | runtime/ag-dino-v1.dll | runtime/ag-dino-v1.dll
-pilot | runtime/ag-ffight-v1.dll | runtime/ag-ffight-v1.dll
+module | runtime | runtime
 pilot | runtime/SDL3.dll | runtime/SDL3.dll
 pilot | runtime/zlib1.dll | runtime/zlib1.dll
 pilot | runtime/libiconv-2.dll | runtime/libiconv-2.dll
@@ -19,6 +20,15 @@ pilot | runtime/libwinpthread-1.dll | runtime/libwinpthread-1.dll
 pilot | fonts/PressStart2P-Regular.ttf | fonts/PressStart2P-Regular.ttf
 pilot | fonts/OFL.txt | fonts/OFL.txt
 pilot | build.txt | build.txt
+# What prepares a Neo Geo game on the PC it is played on: without any of it such a game says "Runtime missing"
+pilot | m68krecomp.exe | m68krecomp.exe
+pilot | tools/recomp_ngcd.py | tools/recomp_ngcd.py
+pilot | tools/recomp_z80.py | tools/recomp_z80.py
+tree | src | src
+tree | third_party/neogeorecomp/include | third_party/neogeorecomp/include
+tree | shaders | shaders
+tree | tcc | tcc
+tree | python | python
 # For the tester
 repo | scripts/PILOT-TESTER.txt | READ ME FIRST.txt
 repo | scripts/pilot_play_test.ps1 | test/pilot_play_test.ps1
@@ -43,9 +53,19 @@ ucrt | zlib/LICENSE | licenses/zlib-LICENSE.txt
 ucrt | libiconv/COPYING.LIB | licenses/libiconv-COPYING.LIB.txt
 ucrt | libgcc/COPYING.RUNTIME | licenses/gcc-RUNTIME-EXCEPTION.txt
 ucrt | libwinpthread/COPYING | licenses/libwinpthread-COPYING.txt
+ucrt | python3.14/LICENSE.txt | licenses/python-LICENSE.txt
+ucrt | bzip2/LICENSE | licenses/bzip2-LICENSE.txt
+ucrt | expat/COPYING | licenses/expat-COPYING.txt
+ucrt | libffi/LICENSE | licenses/libffi-LICENSE.txt
+ucrt | mpdecimal/LICENSE | licenses/mpdecimal-LICENSE.txt
+ucrt | xz/COPYING | licenses/xz-COPYING.txt
+ucrt | xz/COPYING.0BSD | licenses/xz-COPYING.0BSD.txt
+ucrt | zstd/LICENSE | licenses/zstd-LICENSE.txt
+pilot | licenses/tinycc-COPYING.txt | licenses/tinycc-COPYING-LGPL-2.1.txt
 # Source of the two libraries the modules have linked in (the source of everything else: source/ArcadeRecomp-source.zip,
 # made from the commit in build.txt)
 pilot | source-deps/faac-2.2.tar.gz | source/faac-2.2.tar.gz
+pilot | source-deps/tinycc-79ba9908.tar.gz | source/tinycc-79ba9908.tar.gz
 pilot | source-deps/switchres-2.2.2.tar.gz | source/switchres-2.2.2.tar.gz
 # How this package was made
 repo | scripts/pilot_04a1.sh | source/packaging/pilot_04a1.sh

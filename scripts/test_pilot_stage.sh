@@ -8,7 +8,8 @@ trap 'rm -rf -- "$t"' EXIT
 root="$t/version 3"; src="$root/Source"; pilot="$root/Pilot-04A1-Ab3dE6"; notices="$t/notices"
 mkdir -p "$src/scripts" "$t/tools" "$t/windows/System32" "$pilot/games" "$pilot/user/config"
 sed "s|^notices=.*|notices=\"$notices\"|" stage_pilot.sh > "$src/scripts/stage_pilot.sh"
-cp pilot_package_files.txt pilot_titles.txt "$src/scripts/"
+cp pilot_package_files.txt "$src/scripts/"
+grep -E '^(dino|ffight) ' pilot_titles.txt > "$src/scripts/pilot_titles.txt"
 printf '%s\n' '#!/bin/bash' 'echo "$2"' > "$t/tools/cygpath"
 printf '%s\n' '#!/bin/bash' > "$t/tools/objdump"
 command -v python3 >/dev/null || { echo "python3 is needed"; exit 1; }
@@ -19,7 +20,9 @@ mkdir -p "$HOME"
 # Every file on the list, as a stand-in; the source ones in a small repository
 while IFS='|' read -r kind from _; do
     kind=$(xargs <<< "$kind"); from=$(sed 's/^ *//; s/ *$//' <<< "$from")
-    case $kind in pilot) f="$pilot/$from";; repo) f="$src/$from";; ucrt) f="$notices/$from";; *) continue;; esac
+    case $kind in pilot) f="$pilot/$from";; repo) f="$src/$from";; ucrt) f="$notices/$from";;
+        module) mkdir -p "$pilot/$from"; for game in dino ffight; do echo "module $game" > "$pilot/$from/ag-$game-v1.dll"; done; continue;;
+        tree) f="$pilot/$from/inside/file.txt";; *) continue;; esac
     mkdir -p "$(dirname "$f")"; [[ -e $f ]] || echo "stand-in $from" > "$f"
 done < pilot_package_files.txt
 echo code > "$src/cps2recomp/main.cpp"
@@ -31,7 +34,9 @@ cat > "$pilot/arcade-launcher.exe" <<'FAKE'
 [[ $PATH == *System32* && $PATH != *tools* && -s runtime/ag-$3-v1.dll ]] || exit 9
 [[ $2 == check ]] && echo "Arcade Games: interpreter module loaded ($3 v1)" || echo "${FRAMES:-600} frames in 1.00 s: 600 a second (cpu: interp)"
 FAKE
-chmod +x "$pilot/arcade-launcher.exe"
+for f in m68krecomp.exe python/python.exe tcc/tcc.exe; do printf '%s\n' '#!/bin/bash' '[[ $PATH != *tools* ]] || exit 126' > "$pilot/$f"; chmod +x "$pilot/$f"; done
+for f in tcc/libtcc.dll src/recomp_rt.h; do echo stand-in > "$pilot/$f"; done
+mkdir -p "$pilot/python/inside/__pycache__"; echo "$HOME" > "$pilot/python/inside/__pycache__/file.pyc"   # written while it ran: never goes along
 # What must never go along: a player's ZIP, settings and logs in the pilot folder
 echo game > "$pilot/games/dino.zip"; echo mine > "$pilot/user/config/launcher.ini"; echo log > "$pilot/smoke.log"
 
@@ -45,13 +50,21 @@ made=$(find "$root" -name 'ArcadeLauncher-*.zip'); first=$(sha256sum < "$made")
 python3 - "$made" pilot_package_files.txt <<'PY'
 import sys, zipfile
 have = {n[len("ArcadeLauncher/"):] for n in zipfile.ZipFile(sys.argv[1]).namelist()}
-want = {l.split("|")[2].strip() for l in open(sys.argv[2], encoding="utf-8") if l.count("|") == 2 and not l.startswith("#")}
+want = set()
+for l in open(sys.argv[2], encoding="utf-8"):
+    if l.count("|") != 2 or l.startswith("#"): continue
+    kind, _, to = (p.strip() for p in l.split("|"))
+    want |= {f"{to}/ag-{g}-v1.dll" for g in ("dino", "ffight")} if kind == "module" else {to + "/inside/file.txt"} if kind == "tree" else {to}
+want |= {"python/python.exe", "tcc/tcc.exe", "tcc/libtcc.dll", "src/recomp_rt.h"}
 want.add("source/ArcadeRecomp-source.zip")
 assert have == want, (have - want, want - have)
 PY
 run && [[ $(find "$root" -name 'ArcadeLauncher-*.zip' -exec sha256sum {} + | cut -d' ' -f1) == "${first%% *}" ]] || { echo "not the same ZIP twice"; exit 1; }
 
 echo new > "$pilot/runtime/extra-1.dll"; stops 'extra-1.dll is needed but not in pilot_package_files.txt'; rm "$pilot/runtime/extra-1.dll"
+mv "$pilot/runtime/ag-ffight-v1.dll" "$t/"; stops 'Missing file:'; mv "$t/ag-ffight-v1.dll" "$pilot/runtime/"
+mv "$pilot/python" "$t/"; stops 'Missing folder:'; mv "$t/python" "$pilot/"
+mv "$pilot/python/python.exe" "$t/"; stops 'Missing file:'; printf '%s\n' '#!/bin/bash' 'exit 3' > "$pilot/python/python.exe"; stops 'Python does not start'; mv "$t/python.exe" "$pilot/python/"
 mv "$pilot/SDL3.dll" "$t/"; stops 'Missing file:'; mv "$t/SDL3.dll" "$pilot/"
 cp "$pilot/runtime/ag-dino-v1.dll" "$t/module"; echo "built in $HOME/work" >> "$pilot/runtime/ag-dino-v1.dll"; stops 'A private path is in'; cp "$t/module" "$pilot/runtime/ag-dino-v1.dll"
 echo changed >> "$src/cps2recomp/main.cpp"; stops 'The source changed since'; g checkout -q -- cps2recomp

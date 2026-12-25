@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the internal Windows test package from a pilot built by pilot_04a1.sh:
-#   bash scripts/stage_pilot.sh Pilot-04A1-XXXXXX ["/absolute/dino.zip"] ["/absolute/ffight.zip"]
+#   bash scripts/stage_pilot.sh Pilot-04A1-XXXXXX ["/absolute/dino.zip"] ["/absolute/ffight.zip"] ["sfa3=/absolute/sfa3u.zip"]
 # Only the files named in pilot_package_files.txt go in, with the notices and the source of the commit the pilot
 # was built from. The ZIP made is unpacked again and checked there. The ZIPs are only read, for the 600-frame tests.
 # The package is for the testers: it never goes into Git and is not a release.
@@ -21,14 +21,15 @@ name=$1
 pilot="$project/$name"
 [[ -d $pilot && ! -L $pilot ]] || die "No such pilot folder: $pilot"
 shift
-# The reviewed games: "<id> <interface version>" a line
-titles=$(sed -nE 's/^([a-z0-9]+) *\|[^|]*\|[^|]*\| *([0-9]+) *\|.*/\1 \2/p' scripts/pilot_titles.txt)
+# The games: "<id> <interface version>" a line
+titles=$(sed -nE 's/^([a-z0-9_]+) *\|[^|]*\|[^|]*\| *([0-9]+) *\|.*/\1 \2/p' scripts/pilot_titles.txt)
 [[ -n $titles ]] || die "No games in scripts/pilot_titles.txt."
-zips=() # "<id> <ZIP>": each named after its set
+zips=() # "<id> <ZIP>": named after its game, or given as id=/absolute/any name.zip
 for arg in "$@"; do
-    id=${arg##*/}; id=${id,,}; id=${id%.zip}
-    [[ $arg == /* && ${arg,,} == */"$id".zip && $'\n'"$titles" == *$'\n'"$id "* ]] ||
-        die "Supply absolute UCRT64 paths to the games' ZIPs: $(sed 's/ .*/.zip/' <<< "$titles" | xargs)."
+    if [[ $arg =~ ^([a-z0-9_]+)=(/.*)$ ]]; then id=${BASH_REMATCH[1]}; arg=${BASH_REMATCH[2]}
+    else id=${arg##*/}; id=${id,,}; id=${id%.zip}; fi
+    [[ $arg == /* && ${arg,,} == *.zip && $'\n'"$titles" == *$'\n'"$id "* ]] ||
+        die "Supply absolute UCRT64 paths to the games' ZIPs, as <id>.zip or <id>=<path>. The games: $(cut -d' ' -f1 <<< "$titles" | xargs)."
     zips+=("$id $(cygpath -am "$arg")")
 done
 
@@ -50,6 +51,21 @@ while IFS='|' read -r kind from to; do
         pilot) from="$pilot/$from";;
         repo) from="$PWD/$from";;
         ucrt) from="$notices/$from";;
+        module)   # one for each game of pilot_titles.txt
+            mkdir -p "$root/$to"
+            while read -r id version; do
+                dll="$pilot/$from/ag-$id-v$version.dll"
+                [[ -f $dll && ! -L $dll && -s $dll ]] || die "Missing file: $dll"
+                cp "$dll" "$root/$to/"
+            done <<< "$titles"
+            continue;;
+        tree)     # a whole folder, without what Python writes there while it runs
+            [[ $to != /* && $to != *..* && -n $to && ! -e "$root/$to" ]] || die "Bad place in the file list: $to"
+            [[ -d "$pilot/$from" && -z $(find "$pilot/$from" -type l) ]] || die "Missing folder: $pilot/$from"
+            mkdir -p "$(dirname "$root/$to")"
+            cp -r "$pilot/$from" "$root/$to"
+            find "$root/$to" -name __pycache__ -type d -prune -exec rm -rf {} +
+            continue;;
         *) die "Unknown kind in the file list: $kind";;
     esac
     [[ $to != /* && $to != *..* && -n $to ]] || die "Bad place in the file list: $to"
@@ -58,6 +74,8 @@ while IFS='|' read -r kind from to; do
     mkdir -p "$(dirname "$root/$to")"
     cp "$from" "$root/$to"
 done < scripts/pilot_package_files.txt
+
+for f in python/python.exe tcc/tcc.exe tcc/libtcc.dll src/recomp_rt.h; do [[ -s "$root/$f" ]] || die "Missing file: $f"; done
 
 # Every library in the pilot must be on the list too: pilot_04a1.sh followed the imports.
 while IFS= read -r dll; do
@@ -98,7 +116,18 @@ rm -r -- "$root"
 try="$out/checked copy"
 python3 -m zipfile -e "$out/$name.unchecked" "$try"
 cd "$try/ArcadeLauncher"
-chmod +x arcade-launcher.exe
+chmod +x arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe
+# What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.
+neo_geo_tools() {
+    local alone="$1"
+    PATH="$alone" ./python/python.exe -I -B -c "import argparse, concurrent.futures, ctypes, struct, subprocess, zipfile, zlib" || die "Python does not start in $PWD"
+    PATH="$alone" ./tcc/tcc.exe -v > /dev/null || die "TinyCC does not start in $PWD"
+    local code=0
+    PATH="$alone" ./m68krecomp.exe > /dev/null 2>&1 < /dev/null || code=$?
+    ((code < 126)) || die "m68krecomp does not start in $PWD ($code)"
+    echo "PASS: the Neo Geo tools start."
+}
+neo_geo_tools "$windows/System32:$windows"
 run() { PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
 while read -r id version; do
     log="$out/check-$id.log"

@@ -60,7 +60,7 @@ inline std::string content(const std::string &path)
     if (!mz_zip_reader_init_file(&z, file.c_str(), 0)) return "";
     struct Close { mz_zip_archive *z; ~Close() { mz_zip_reader_end(z); } } close{&z};
     const mz_uint count = mz_zip_reader_get_num_files(&z);
-    if (count > 512) return "";
+    if (count > 4096) return "";
     for (mz_uint i = 0; i < count; ++i) {
         mz_zip_archive_file_stat info{};
         if (!mz_zip_reader_file_stat(&z, i, &info)) return "";
@@ -72,13 +72,28 @@ inline std::string content(const std::string &path)
     return m.text();
 }
 
+// The game's ZIP and those beside it that the rest of its files may be in
+inline std::string content(const Title &t, const std::string &path)
+{
+    Mark m;
+    const auto own = content(path);
+    if (own.empty()) return "";
+    m.add(own);
+    const auto all = pilot::files(path, t);
+    for (size_t i = 1; i < all.size(); ++i) { m.add(pilot::stem(all[i])); m.add(content(all[i])); }
+    return m.text();
+}
+
 // What the catalog of this launcher asks of the game
 inline std::string catalog(const Title &t)
 {
     Mark m;
     m.add(identity(t));
     m.add(uint64_t(t.version));
-    for (size_t i = 0; i < t.count; ++i) { m.add(t.parts[i].size); m.add(t.parts[i].crc); }
+    for (size_t n = 0; n < t.count; ++n) {
+        m.add(std::string(t.sets[n].name));
+        for (size_t i = 0; i < t.sets[n].count; ++i) { m.add(t.sets[n].parts[i].size); m.add(t.sets[n].parts[i].crc); }
+    }
     return m.text();
 }
 
@@ -169,15 +184,21 @@ public:
     bool complete(const Title &t, const std::string &path)
     {
         if (!known.count(zip_key(t, path))) return false;   // (nothing to open for a file that was never complete)
-        const auto now = content(path);
-        return !now.empty() && is(zip_key(t, path), now + "-" + catalog(t));
+        const auto end = "-" + catalog(t), alone = content(path);
+        return !alone.empty() && (is(zip_key(t, path), alone + end) || is(zip_key(t, path), content(t, path) + end));
     }
-    Result check(const Title &t, const std::string &path)
+    Result check(const Title &t, const std::string &path, pilot::Lacks *why = nullptr)
     {
-        const auto before = content(path);
-        const auto result = pilot::validate(path, t);
+        // (a whole set counts by itself, whatever is beside it)
+        const auto alone = content(path);
+        if (pilot::validate(path, t, nullptr, false) == Result::ready && !alone.empty() && alone == content(path)) {
+            keep(zip_key(t, path), alone + "-" + catalog(t));
+            return Result::ready;
+        }
+        const auto before = content(t, path);
+        const auto result = pilot::validate(path, t, why);
         // A file that is still being copied is looked at again
-        if (result == Result::ready && !before.empty() && before == content(path)) keep(zip_key(t, path), before + "-" + catalog(t));
+        if (result == Result::ready && !before.empty() && before == content(t, path)) keep(zip_key(t, path), before + "-" + catalog(t));
         return result;
     }
     bool starts(const Title &t) { return is(runtime_key(t), runtime(t)); }
@@ -202,14 +223,17 @@ inline Answer prepare(const Title &t, const std::vector<std::string> &copies, In
     for (const auto &c : copies) if (index.complete(t, c)) { a.path = c; ready = true; break; }
     if (!ready) {
         if (!look) { a.checked = false; return a; }
-        Result first = Result::unavailable;
+        // What to say when none is complete: of the copy that comes nearest (another release says least)
+        auto rank = [](Result r) { return r == Result::incomplete ? 3 : r == Result::corrupt ? 2 : r == Result::unavailable ? 1 : 0; };
+        int best = -1;
         for (size_t i = 0; i < copies.size() && !ready; ++i) {
             if (stop()) { a.checked = false; return a; }
-            const auto result = index.check(t, copies[i]);
-            if (!i) first = result;
+            pilot::Lacks why;
+            const auto result = index.check(t, copies[i], &why);
             if (result == Result::ready) { a.path = copies[i]; ready = true; }
+            else if (rank(result) > best) { best = rank(result); a.path = copies[i]; a.need = pilot::need(t, result, why, copies[i]); }
         }
-        if (!ready) { a.need = pilot::need(t, first); return a; }
+        if (!ready) return a;
     }
     a.need = pilot::need(t, Result::ready);   // the module is there, or not
     if (!a.need.empty() || index.starts(t)) return a;

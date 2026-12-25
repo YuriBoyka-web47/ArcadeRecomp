@@ -7,6 +7,7 @@
 namespace fs = std::filesystem;
 using namespace ag::prepare;
 using ag::pilot::Part;
+using ag::pilot::Set;
 static std::string root;
 extern "C" const char *plat_exe_dir(void) { return root.c_str(); }
 extern "C" const char *plat_exe_path(void) { static std::string exe; exe = root + "/launcher.exe"; return exe.c_str(); }
@@ -33,7 +34,8 @@ int main(int argc, char **argv)
     const std::string a = root + "/my games/fixture.zip", b = root + "/my games/another name.zip", file = root + "/cache/ready.tsv";
     const std::string dll = root + "/runtime/ag-fixture-v1.dll";
     const Part parts[] = {part(one), part(two)}, other_parts[] = {part(one), part(bad)};
-    const Title game{"fixture", "World 1", 1, parts, 2}, newer{"fixture", "World 1", 1, other_parts, 2}, revised{"fixture", "World 2", 1, parts, 2};
+    const Set own[] = {{"fixture", "World 1", "", parts, 2}}, others[] = {{"fixture", "World 1", "", other_parts, 2}}, split[] = {{"fixture", "World 1", "parent", parts, 2}};
+    const Title game{"fixture", "World 1", 1, own, 1}, newer{"fixture", "World 1", 1, others, 1}, revised{"fixture", "World 2", 1, own, 1}, half{"fixture", "World 1", 1, split, 1};
     int started = 0;
     bool loads = true, closing = false;
     auto starts = [&](const Title &) { ++started; return loads; };
@@ -113,7 +115,7 @@ int main(int argc, char **argv)
     fs::remove(fs::u8path(b));
     assert(ask(index, {b, a}, true, game).path == a);
     r = ask(index, {b}, true, game);
-    assert(r.checked && r.need == "accessible fixture.zip");
+    assert(r.checked && r.need == "accessible another name.zip");
     assert(identity(game) == "fixture@World 1" && identity(game) != identity(revised));
 
     // What is not there any more is forgotten; clear (Rescan) forgets all, also in the file
@@ -129,6 +131,18 @@ int main(int argc, char **argv)
     index.clear();
     index = again(index);
     assert(index.size() == 0);
+
+    // A split set counts for its parent's ZIP too: changed or gone there, it is looked at again
+    index.clear();
+    zip(a, {one});
+    assert(ask(index, {a}, true, half).need == "ZIP parent.zip beside fixture.zip");
+    zip(root + "/my games/parent.zip", {two});
+    assert(ask(index, {a}, true, half).need.empty() && ask(index, {a}, false, half).checked);
+    zip(root + "/my games/parent.zip", {bad});
+    assert(!ask(index, {a}, false, half).checked && !ask(index, {a}, true, half).need.empty());
+    fs::remove(fs::u8path(root + "/my games/parent.zip"));
+    index.clear();
+    zip(a, {one, two});
 
     // Closing the launcher: not known, instead of a wrong answer
     closing = true;

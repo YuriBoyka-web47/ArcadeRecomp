@@ -10,7 +10,16 @@ src="$root/Source"
 old="$root/Pilot-04A1-E68pKN"
 mkdir -p "$src/scripts" "$src/neogeo-launcher/third_party/fonts" "$old/runtime" "$t/tools" "$t/windows/System32"
 sed 's|^bin=/ucrt64/bin$|bin="$TEST_BIN"|' pilot_04a1.sh > "$src/scripts/pilot.sh"
-cp pilot_titles.txt "$src/scripts/"
+grep -E '^(dino|ffight) ' pilot_titles.txt > "$src/scripts/pilot_titles.txt"
+# Stand-ins for the Neo Geo tools: Python and TinyCC of the PC, the translator of the earlier pilot, the launcher's scripts
+neo="$src/neogeo-launcher"
+mkdir -p "$neo/"{tools,src/rt,tcc/include,tcc/lib,third_party/neogeorecomp/include,third_party/shaders} "$t/tools/lib/python3.14/"{lib-dynload,test,__pycache__}
+for f in tools/recomp_ngcd.py tools/recomp_z80.py src/recomp_rt.h src/z80_game.h src/rt/a.h tcc/libtcc.dll tcc/source.tar.gz tcc/COPYING tcc/include/a.h tcc/lib/a.def third_party/neogeorecomp/include/a.h third_party/shaders/a.glsl; do echo "$f" > "$neo/$f"; done
+for f in os.py test/a.py __pycache__/os.pyc lib-dynload/zlib.pyd lib-dynload/_ssl.pyd; do echo "$f" > "$t/tools/lib/python3.14/$f"; done
+echo fixture > "$t/tools/libpython3.14.dll"; echo fixture > "$t/tools/zlib1.dll"
+starts() { printf '%s\n' '#!/bin/bash' '[[ $PATH == "$SYSTEMROOT/System32:$SYSTEMROOT" ]] || exit 126' "exit \${$1:-$2}" > "$3"; chmod +x "$3"; }
+starts PYTHON_EXIT 0 "$t/tools/python.exe"; starts TCC_EXIT 0 "$neo/tcc/tcc.exe"; starts M68K_EXIT 1 "$old/m68krecomp.exe"
+printf '%s\n' '#!/bin/bash' 'for f; do [[ -s $f ]] || exit 1; done' > "$t/tools/strip"; chmod +x "$t/tools/strip"
 export TEST_BIN="$t/tools" SYSTEMROOT="$t/windows" MSYSTEM=UCRT64 PATH="$t/tools:$PATH"
 for lib in SDL2.dll SDL3.dll libiconv-2.dll libcharset-1.dll libwinpthread-1.dll; do
     echo fixture > "$TEST_BIN/$lib"
@@ -43,6 +52,7 @@ case ${2##*/} in
     arcade-launcher.exe) echo 'DLL Name: SDL2.dll';;
     ag-dino-v1.dll) echo 'DLL Name: libwinpthread-1.dll';;
     ag-ffight-v1.dll) printf 'DLL Name: %s\n' libwinpthread-1.dll SDL3.dll;;
+    zlib.pyd) echo 'DLL Name: zlib1.dll'; echo 'DLL Name: libpython3.14.dll';;
     SDL3.dll) printf 'DLL Name: libiconv-2.dll\r\n';;
     libiconv-2.dll) echo 'DLL Name: libcharset-1.dll';;
     libcharset-1.dll) echo 'DLL Name: libiconv-2.dll';;
@@ -67,7 +77,22 @@ if STATUS=3 "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
 grep -q 'ZIP or interpreter test failed' "$t/out"
 if "${base[@]}" '../not-a-pilot' > "$t/out" 2>&1; then exit 1; fi
 if "${base[@]}" "${old##*/}" '/fixture games/ffightj.zip' > "$t/out" 2>&1; then exit 1; fi
-grep -q 'paths to the games. ZIPs: dino.zip ffight.zip' "$t/out"
+grep -q 'The games: dino ffight' "$t/out"
+"${base[@]}" "${old##*/}" 'ffight=/fixture games/ffight.zip' > "$t/out"
+grep -q 'PASS: ffight, 600' "$t/out"
+made=$(sed -n 's/^Test folder: //p' "$t/out")
+for f in m68krecomp.exe tools/recomp_ngcd.py src/rt/a.h third_party/neogeorecomp/include/a.h shaders/a.glsl tcc/lib/a.def python/python.exe python/zlib1.dll python/lib/python3.14/os.py; do
+    [[ -s $made/$f ]] || { echo "not staged: $f"; exit 1; }
+done
+[[ ! -e $made/python/lib/python3.14/test && ! -e $made/python/lib/python3.14/__pycache__ && ! -e $made/python/lib/python3.14/lib-dynload/_ssl.pyd ]]
+if PYTHON_EXIT=3 "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+grep -q 'Python does not start' "$t/out"
+if M68K_EXIT=127 "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+grep -q 'm68krecomp does not start' "$t/out"
+mv "$neo/tcc" "$t/tcc"
+if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+grep -q 'No TinyCC yet' "$t/out"
+mv "$t/tcc" "$neo/tcc"
 mv "$old/runtime/ag-ffight-v1.dll" "$t/"
 if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
 grep -q 'Missing compiled files in .*ag-ffight-v1.dll' "$t/out"

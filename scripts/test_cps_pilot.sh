@@ -11,7 +11,10 @@ for bad in 'dino | World 930202 | 16 | 1 | offline' 'dino | World 930201 | 15 | 
     echo "$bad" > "$tmp/bad.txt"
     if python3 -B scripts/pilot_catalog.py cps2recomp/dat/cps2recomp.dat "$tmp/bad.txt" "$tmp/bad.inc" 2>/dev/null; then echo "taken: $bad"; exit 1; fi
 done
-for game in $(sed -n 's/^\([a-z0-9]*\) *|.*/\1/p' scripts/pilot_titles.txt); do
+for game in $(sed -n 's/^\([a-z0-9_]*\) *|.*/\1/p' scripts/pilot_titles.txt); do
+    [[ -f cps2recomp/games/$game/game.cfg ]] || { echo "no game folder: $game"; exit 1; }
+done
+for game in dino ffight sfa3 punisher; do
     (cd cps2recomp && python3 -B tools/gamecfg.py --header "$tmp/game_info.h" "$game")
     grep -q "^#define GAME_ID \"$game\"" "$tmp/game_info.h"
 done

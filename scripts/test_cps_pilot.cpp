@@ -16,6 +16,52 @@ static Part part(const char *bytes, size_t n)
     return {static_cast<uint32_t>(n), static_cast<uint32_t>(mz_crc32(0, (const unsigned char *)bytes, n))};
 }
 
+static void zip(const std::string &file, const std::vector<std::string> &parts)
+{
+    fs::remove(fs::u8path(file));
+    mz_zip_archive z{};
+    assert(mz_zip_writer_init_file(&z, file.c_str(), 0));
+    for (size_t i = 0; i < parts.size(); ++i) assert(mz_zip_writer_add_mem(&z, ("sub/" + std::to_string(i)).c_str(), parts[i].data(), parts[i].size(), 0));
+    assert(mz_zip_writer_finalize_archive(&z) && mz_zip_writer_end(&z));
+}
+// Two releases of one game that share a file: whole sets, a split set with its parent beside it, all in one ZIP, another release
+static void releases()
+{
+    const std::string usa = "usa program", world = "world program", shared = "shared picture", japan = "japan program";
+    auto of = [](const std::string &s, const char *name) { auto p = part(s.data(), s.size()); p.name = name; return p; };
+    const Part u[] = {of(usa, "u.03"), of(shared, "s.13")}, w[] = {of(world, "w.03"), of(shared, "s.13")};
+    const Set sets[] = {{"gameu", "USA 1", "game", u, 2}, {"game", "World 1", "", w, 2}};
+    const Title t{"game1", "USA 1", 1, sets, 2};
+    const std::string dir = root + "/two releases";
+    fs::create_directory(dir);
+    auto is = [&](const std::string &file, Lacks *why = nullptr) { return ag::pilot::validate(dir + "/" + file, t, why); };
+    Lacks why;
+    zip(dir + "/gameu.zip", {usa});
+    assert(is("gameu.zip", &why) == Result::incomplete && why.set == &sets[0] && why.part == &u[1] && !why.parent_there);
+    assert(need(t, Result::incomplete, why, dir + "/gameu.zip") == "ZIP game.zip beside gameu.zip");
+    zip(dir + "/game.zip", {shared, world});
+    assert(is("gameu.zip") == Result::ready && is("game.zip") == Result::ready);
+    zip(dir + "/game.zip", {world});
+    assert(is("game.zip", &why) == Result::incomplete && why.set == &sets[1]);
+    assert(need(t, Result::incomplete, why, dir + "/game.zip") == "complete World 1 ZIP (s.13 is not in it)");
+    assert(is("gameu.zip", &why) == Result::incomplete && why.parent_there);
+    zip(dir + "/game.zip", {shared, japan});    // the parent of this collection is another release: it still has the shared file
+    assert(is("gameu.zip") == Result::ready);
+    assert(is("game.zip", &why) == Result::incomplete && why.part == &w[0]);
+    zip(dir + "/any name.zip", {japan, "x"});
+    assert(is("any name.zip") == Result::other);
+    assert(need(t, Result::other) == "release this launcher plays: gameu.zip (USA 1), game.zip (World 1)");
+    zip(dir + "/any name.zip", {japan, world, usa, shared});    // a merged set
+    assert(is("any name.zip") == Result::ready);
+    // Every title of the list: its own first file, and found by its sets' names
+    for (const auto &one : titles) {
+        assert(one.count && find(one.id) == &one && named("/x/" + std::string(one.sets[0].name) + ".zip"));
+        for (size_t i = 0; i < one.count; ++i) assert(one.sets[i].count > 5);
+    }
+    assert(named("C:/games/SFA3U.ZIP") == find("sfa3") && named("a/punisher.zip") == find("punisher") && named("a/19xx.zip") == find("x19xx"));
+    assert(!named("a/unknown.zip") && !named("a/.zip") && !find("vsav_definitive"));
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -30,14 +76,20 @@ int main(int argc, char **argv)
     assert(mz_zip_writer_finalize_archive(&z));
     assert(mz_zip_writer_end(&z));
     Part expected[] = {part(other, sizeof other), part(data, sizeof data)};
+    auto validate = [](const std::string &path, const Part *parts, size_t n) {
+        Zips zips;
+        const auto opened = zips.add(path);
+        return opened == Result::ready ? ag::pilot::validate(zips, parts, n) : opened;
+    };
     // Each title by itself: a good ZIP of other files is not a complete set of either
-    const Title fixture{"fixture", "Test 1", 1, expected, 2};
-    assert(validate(file, fixture) == Result::ready);
+    const Set only[] = {{"fixture", "Test 1", "", expected, 2}};
+    const Title fixture{"fixture", "Test 1", 1, only, 1};
+    assert(ag::pilot::validate(file, fixture) == Result::ready);
     const auto *dino = find("dino"), *ffight = find("ffight");
-    assert(dino && ffight && dino->count == 16 && ffight->count == 12);
+    assert(dino && ffight && dino->sets[0].count == 16 && ffight->sets[0].count == 12 && !dino->program && !ffight->program);
     assert(!find("ffightj") && !find("") && !find("../dino") && !find("fixture"));
-    assert(need(*dino, validate(file, *dino)) == "complete World 930201 ZIP");
-    assert(need(*ffight, validate(file, *ffight)) == "complete World, set 1 ZIP");
+    assert(need(*dino, ag::pilot::validate(file, *dino)) == "release this launcher plays: dino.zip (World 930201)");
+    assert(need(*ffight, Result::incomplete) == "complete World, set 1 ZIP");
     assert(need(*ffight, Result::unavailable) == "accessible ffight.zip" && need(*dino, Result::corrupt) == "undamaged dino.zip");
     assert(entry(*dino) == "ag_dino_run_v1" && entry(*ffight) == "ag_ffight_run_v1");
     assert(!fs::exists(root + "/dino.exe"));
@@ -72,5 +124,6 @@ int main(int argc, char **argv)
     assert(validate(file, expected, 2) == Result::corrupt);
     std::ofstream(file) << "not an archive";
     assert(validate(file, expected, 2) == Result::corrupt);
-    std::cout << "PASS: ZIP content, completeness, corruption, two titles, module paths, isolation\n";
+    releases();
+    std::cout << "PASS: ZIP content, completeness, corruption, every title, releases, split sets, module paths, isolation\n";
 }

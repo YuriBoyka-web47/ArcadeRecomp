@@ -1,42 +1,57 @@
-ARCADE GAMES - INTERNAL TEST PACKAGE (tasks 04A.1-B and C)
+ARCADE GAMES - INTERNAL TEST PACKAGE (tasks 04A.1-B, C, F and H)
 
-Not a release: please do not pass it on. It plays two games, offline, from
-your own complete ZIPs:
-  Cadillacs and Dinosaurs (World 930201)   dino.zip
-  Final Fight (World, set 1)               ffight.zip
-One of them is enough to start.
+Not a release: please do not pass it on. It plays, from your own files:
+  Capcom CPS-1 and CPS-2: 62 games, straight from their ZIP, offline
+  Neo Geo and Neo Geo CD: prepared once on your PC, then played
 No game is included. Nothing is installed, and nothing else is needed:
 no compiler, no Python, no separate game program.
 
 PLAY
- 1. Extract the whole ZIP once into a folder you can write to
-    (not Program Files). Keep all files together.
+ 1. Extract the whole ZIP once into a new folder you can write to
+    (not Program Files, not over an older copy). Keep all files together.
  2. Open arcade-launcher.exe. Windows may warn about an unknown program:
     it is not signed. Only go on if you got this ZIP from Yuri or the team
     and its SHA-256 is the one you were given.
- 3. Press "+ Add games" and choose your ZIP or ZIPs. Leave them zipped.
- 4. Choose a ready entry and press Play. There is one for each game.
+ 3. Put your games in the folder "games", or press "+ Add games" for files
+    or "Add folder" for a folder (it looks three folders deep). ZIPs may
+    have any name. Folders with unpacked files, .7z and .rar work too.
+ 4. Choose a ready entry and press Play. A Neo Geo game says "Prepare &
+    play" the first time: that takes a few minutes, once for each game.
+    Neo Geo games start without the system file neogeo.zip too.
     Keys: arrows move, A attack, S jump, 5 coin, 1 start, F1 menu,
     F5 save, F9 load. To leave: close the window, or F1, Quit, then Enter.
  5. Close the launcher, open the same arcade-launcher.exe again and press
     Play. It must work without adding the game again. Do this twice.
 
+IF A GAME IS NOT READY
+ The tab "Missing" says what it needs. The two usual reasons:
+ - "ZIP sfa3.zip beside ...": your ZIP holds only a part of the game, and the
+   rest is in the ZIP of its main version. Put that one in the same folder.
+ - "release this launcher plays: ...": your ZIP is good, but of a release
+   of the game that is not supported. The releases that are, are named.
+ Files that are not a game for this launcher are named when you add a folder.
+
 PLEASE CHECK FOR EACH GAME, AND NOTE pass / fail / not tested
- - one ready entry for each ZIP, no question about an EXE
+ - one ready entry for each game, no question about an EXE
  - picture, sound from the speakers, keyboard, a controller
  - F1 opens the menu, Resume goes on
  - save and load, in a slot you do not need
  - normal exit, two restarts, play history, a favorite and a setting kept
+ Played by us from their ZIP: Cadillacs and Dinosaurs, Final Fight, The
+ Punisher (USA), Street Fighter Alpha, Street Fighter Alpha 3 (USA), and The
+ King of Fighters '97 and '97 Plus. Of all other games we have no copy: we
+ know only that their part of the launcher loads. Those tell us most.
 
 AUTOMATIC CHECK (optional, about five minutes, nothing appears on screen)
  In this folder, with the folder's address bar: type powershell, Enter, then
    powershell -ExecutionPolicy Bypass -File test\pilot_play_test.ps1 -Package . -Zip "C:\path\to\dino.zip" -Also "C:\path\to\ffight.zip" -Out "$HOME\Desktop\pilot test"
  With one game only, leave out -Also and what follows it, up to -Out.
+ It knows dino, ffight, punisher, sfa and sfa3.
  Send back only results.md. The other files there hold copies of your games.
 
 IF SOMETHING FAILS
  Note what you did and what the message said. If there is one, look at
-   user\config\neogeo-launcher\cps\dino\game.log   (or cps\ffight\game.log)
+   user\config\neogeo-launcher\cps\<game>\game.log
  and take out your name and folder names before you send lines from it.
 
 To remove everything: delete this folder. Licences: licenses\README-licences.txt

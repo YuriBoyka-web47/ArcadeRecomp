@@ -31,8 +31,9 @@ extern "C" int ag_cps_worker(int argc, char **argv)
         if (!wide || count != argc) { if (wide) LocalFree(wide); return 2; }
         zip = ag::discovery::checked(fs::path(wide[4]).generic_u8string());
         LocalFree(wide);
-        if (ag::pilot::validate(zip, *title) != ag::pilot::Result::ready)
-            return fail(3, (std::string("Select a complete, readable ") + title->revision + " ZIP and rescan.").c_str());
+        ag::pilot::Lacks why;
+        if (const auto result = ag::pilot::validate(zip, *title, &why); result != ag::pilot::Result::ready)
+            return fail(3, ("This game's file is not complete. It needs the " + ag::pilot::need(*title, result, why, zip) + ". Then choose Rescan.").c_str());
     }
     auto dll = ag::pilot::module(*title);
     if (dll.empty()) return fail(4, "Missing Arcade Games pilot runtime.");

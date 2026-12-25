@@ -1,8 +1,72 @@
-# The games the ZIP-only pilot plays: the one reviewed list, read by both CMake builds, the launcher (through
-# pilot_catalog.py) and the pilot scripts. A game is added here only after its exact set was checked and tested.
-# id: the set in cps2recomp/dat/cps2recomp.dat, the folder below cps2recomp/games and the name of its settings: never
-#     changed for a game that is out. The module is runtime/ag-<id>-v<interface>.dll, its entry ag_<id>_run_v<interface>.
-# play: what the launcher offers. Only "offline" exists.
-# id | set revision, as the catalog says it | required parts | interface | play
+# The games that play straight from their ZIP: the one list, read by both CMake builds, the launcher (through
+# pilot_catalog.py) and the pilot scripts. Every game of cps2recomp is here, except vsav_definitive, which needs a second set.
+# id: the folder below cps2recomp/games and the name of its settings: never changed for a game that is out. The module is
+#     runtime/ag-<id>-v<interface>.dll, its entry ag_<id>_run_v<interface>.
+# play: "offline": reviewed, and only ever played from its ZIP. "either": played from its ZIP too, but when the player has
+#     the game's own program (<id>.exe) with the ZIP it was made from, that is used, as before: it is faster and plays online.
+# Which of them were played for a test, and with which ZIP: docs/TEST-04A1-H.md. The rest only loads.
+# The revision and the number of parts are those of the game's own set in cps2recomp/dat/cps2recomp.dat. The other
+# releases a game plays are in its game.cfg.
+# id | set revision, as the catalog says it | parts of the set | interface | play
 dino | World 930201 | 16 | 1 | offline
 ffight | World, set 1 | 12 | 1 | offline
+1941 | USA 900227 | 12 | 1 | either
+1944 | USA 000620 | 15 | 1 | either
+armwar | Europe 941024 | 21 | 1 | either
+avsp | USA 940520 | 16 | 1 | either
+captcomm | World 911202 | 15 | 1 | either
+cybots | Europe 950424 | 21 | 1 | either
+cybotsj | Japan 950420 | 21 | 1 | either
+daimakair | Japan Resale Ver. | 11 | 1 | either
+dimahoo | USA 000121 | 13 | 1 | either
+dinoj | Japan 930201 | 16 | 1 | either
+dstlk | Europe 940705 | 21 | 1 | either
+ffightae | CPS-2 | 10 | 1 | either
+ghouls | World | 26 | 1 | either
+gigawing | USA 990222 | 11 | 1 | either
+hsf2 | USA 040202 | 16 | 1 | either
+mbombrd | World 931206 | 31 | 1 | either
+mmatrix | USA 000412 | 15 | 1 | either
+msh | Europe 951024 | 21 | 1 | either
+mshj | Japan 951117 | 21 | 1 | either
+mshvsf | Europe 970625 | 21 | 1 | either
+mshvsfj | Japan 970707 | 21 | 1 | either
+mvsc | Europe 980123 | 21 | 1 | either
+nwarr | Europe 950316 | 21 | 1 | either
+pocket_fighter | USA 970904 | 18 | 1 | either
+progear | USA 010117 | 16 | 1 | either
+progearj | Japan 010117 | 16 | 1 | either
+punisher | USA 930422 | 22 | 1 | either
+punisherj | Japan 930422 | 16 | 1 | either
+puzzle_fighter | Europe 960529 | 11 | 1 | either
+ringdest | Europe 940902 | 23 | 1 | either
+sf2 | World 910522 | 23 | 1 | either
+sf2ce | World 920513 | 18 | 1 | either
+sf2cej | Japan 920513 | 18 | 1 | either
+sf2cejc | Japan 920803 | 18 | 1 | either
+sf2hf | World 921209 | 18 | 1 | either
+sf2hf_csl | Corner Store Legends Edition | 18 | 1 | either
+sf2hf_cslr | Corner Store Legends Remix Edition | 18 | 1 | either
+sfa | Europe 950727 | 13 | 1 | either
+sfa2 | USA 960430 | 19 | 1 | either
+sfa3 | USA 980904 | 21 | 1 | either
+sfz2al | Asia 960826 | 19 | 1 | either
+sfz2alj | Japan 960805 | 19 | 1 | either
+sfz2j | Japan 960430 | 19 | 1 | either
+sfz3jr1 | Japan 980727 | 21 | 1 | either
+slammast | USA 930713 | 28 | 1 | either
+spf2tu | USA 960620 | 11 | 1 | either
+ssf2 | World 931005 | 23 | 1 | either
+ssf2t | Japan 940223 | 24 | 1 | either
+ssf2tur1 | USA 940223 | 24 | 1 | either
+vampire_savior | Japan 970519 | 21 | 1 | either
+vampj | Japan 940705 | 21 | 1 | either
+vhunt2 | Japan 970929 | 21 | 1 | either
+vhuntj | Japan 950316 | 21 | 1 | either
+vsav2 | Japan 970913 | 21 | 1 | either
+vsavu | USA 970519 | 21 | 1 | either
+x19xx | USA 951207 | 17 | 1 | either
+xmcota | Europe 950331 | 21 | 1 | either
+xmvsf | Europe 961004 | 20 | 1 | either
+xmvsfj | Japan 970113 | 20 | 1 | either
+xmvsfjr3 | Japan 960910 | 20 | 1 | either

@@ -152,7 +152,8 @@ struct Game {
     long long play_seconds = 0, last_played = 0;   /* from the play statistics */
     int order = 0;            /* scan order (ROM folders in their order): the first copy of a game wins */
     int four_player = -1;    /* Kizuna board variant, or -1 for games without a choice */
-    std::string key() const { return four_player == 1 ? path + "\t4p" : path; }
+    std::string also;   /* a second game in the same ZIP (a merged set): its name, so that Play opens this one */
+    std::string key() const { return four_player == 1 ? path + "\t4p" : also.empty() ? path : path + "\t" + also; }
     const char *board_arg() const { return four_player < 0 ? nullptr : four_player ? "--four-player" : "--two-player"; }
     std::string need;         /* CPS: the file that is missing ("punisheru.zip", "dino.exe"); empty: complete */
     bool checking = false;    /* ZIP-only pilot: not looked at yet (need is not known) */
@@ -226,6 +227,23 @@ char rom_kind(const std::string &path)
     return at != std::string::npos && is(s.substr(at + 1)) ? s[at + 1] : 0;
 }
 
+/* a loose file of a Capcom game this launcher plays, by the name collections give it (cde_23a.8f, sz3u.03c) */
+bool cps_part(const std::string &path)
+{
+#ifdef AG_CPS_PILOT
+    static const std::set<std::string> names = []() {
+        std::set<std::string> v;
+        for (const auto &t : ag::pilot::titles) for (size_t i = 0; i < t.count; i++)
+            for (size_t n = 0; n < t.sets[i].count; n++) v.insert(lower(t.sets[i].parts[n].name));
+        return v;
+    }();
+    return names.count(lower(path.substr(path.find_last_of("/\\") + 1))) != 0;
+#else
+    (void)path;
+    return false;
+#endif
+}
+
 void scan_dir(const std::string &dir, int remaining, std::set<std::string> &visited, std::vector<Game> &out, Found &found)
 {
     DIR *d = opendir(dir.c_str());
@@ -238,7 +256,7 @@ void scan_dir(const std::string &dir, int remaining, std::set<std::string> &visi
         if (!it->second.year.empty()) g.year = it->second.year;
         if (!it->second.maker.empty()) g.maker = it->second.maker;
     };
-    int p_roms = 0, c_roms = 0;
+    int p_roms = 0, c_roms = 0, cps_parts = 0;
     while (dirent *e = g_scan_stop ? nullptr : readdir(d)) {
         if (e->d_name[0] == '.') continue;
         std::string p = dir + "/" + e->d_name;
@@ -248,11 +266,11 @@ void scan_dir(const std::string &dir, int remaining, std::set<std::string> &visi
         if (S_ISDIR(st.st_mode)) { if (remaining > 0) scan_dir(p, remaining - 1, visited, out, found); continue; }
         if (!visited.insert(ag::discovery::key(p)).second) continue;
         const char kind = rom_kind(p);
-        p_roms += kind == 'p'; c_roms += kind == 'c';
+        p_roms += kind == 'p'; c_roms += kind == 'c'; cps_parts += cps_part(p);
         scan_file(p, st, out, found, use_dat);
     }
     closedir(d);
-    if (p_roms && c_roms > 1) found.loose.push_back(dir);
+    if ((p_roms && c_roms > 1) || cps_parts > 5) found.loose.push_back(dir);
 }
 
 void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &out, Found &found, const std::function<void(Game &)> &use_dat)
@@ -357,14 +375,14 @@ void list_folder(const std::string &dir, Found &found)
     closedir(d);
 }
 
-/* does the ZIP hold every program file of the game (by checksum, whatever the files and folders in it are called)? */
-bool zip_has_game(const std::string &zip, const CpsName &n)
+/* the checksums of the files in a ZIP, whatever the files and folders in it are called */
+std::set<std::string> zip_checksums(const std::string &zip)
 {
     static std::mutex m;
     std::lock_guard<std::mutex> lk(m);
     static std::map<std::string, std::set<std::string>> known;   /* path, size and time -> the checksums in it */
     struct stat st;
-    if (stat(zip.c_str(), &st)) return false;
+    if (stat(zip.c_str(), &st)) return {};
     const std::string key = zip + "\t" + std::to_string((long long)st.st_size) + "\t" + std::to_string((long long)st.st_mtime);
     auto it = known.find(key);
     if (it == known.end()) {
@@ -383,10 +401,33 @@ bool zip_has_game(const std::string &zip, const CpsName &n)
         }
         it = known.emplace(key, std::move(crcs)).first;
     }
+    return it->second;
+}
+/* does the ZIP hold every program file of the game? */
+bool zip_has_game(const std::string &zip, const CpsName &n)
+{
     const std::string all = n.crcs;
-    for (size_t i = 0; i + 8 <= all.size(); i += 9) if (!it->second.count(all.substr(i, 8))) return false;
+    const auto have = zip_checksums(zip);
+    for (size_t i = 0; i + 8 <= all.size(); i += 9) if (!have.count(all.substr(i, 8))) return false;
     return all.size() >= 8;
 }
+#ifdef AG_CPS_PILOT
+/* the games a ZIP is of: every one whose own first program file it has (a merged set holds several), else the one it is
+   named after */
+std::vector<const ag::pilot::Title *> titles_of(const std::string &zip, bool by_name = true)
+{
+    std::vector<const ag::pilot::Title *> of;
+    const auto have = zip_checksums(zip);
+    for (const auto &t : ag::pilot::titles)
+        for (size_t i = 0; i < t.count; i++) {
+            char hex[16];
+            snprintf(hex, sizeof hex, "%08x", (unsigned)t.sets[i].parts[0].crc);
+            if (have.count(hex)) { of.push_back(&t); break; }
+        }
+    if (of.empty() && by_name) if (const auto *t = ag::pilot::named(zip)) of.push_back(t);
+    return of;
+}
+#endif
 
 std::map<std::string, std::string> read_titles(const std::string &dir)
 {
@@ -432,7 +473,11 @@ bool known_zip(const std::string &p)
     bool kizuna;
     if (cart_probe(p.c_str(), &kizuna)) return true;
     for (auto &n : CPS_NAMES) if (zip_has_game(p, n)) return true;
+#ifdef AG_CPS_PILOT
+    return !titles_of(p).empty();
+#else
     return false;
+#endif
 }
 std::vector<std::string> unpack_game(const std::string &src, bool folder)
 {
@@ -453,7 +498,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     auto roms_of = [](const std::string &d) {
         std::vector<std::string> v;
         if (DIR *o = opendir(d.c_str())) {
-            while (dirent *e = readdir(o)) if (rom_kind(e->d_name) && ag::discovery::child(d + "/" + e->d_name)) v.push_back(d + "/" + e->d_name);
+            while (dirent *e = readdir(o)) if ((rom_kind(e->d_name) || cps_part(e->d_name)) && ag::discovery::child(d + "/" + e->d_name)) v.push_back(d + "/" + e->d_name);
             closedir(o);
         }
         return v;
@@ -487,12 +532,14 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         char *c = exists(tar) ? plat_capture(list) : nullptr;
         if (!c) return made;
         bool game = false;
+        int cps_parts = 0;
         std::stringstream lines(c);
         free(c);
         for (std::string l; std::getline(lines, l);) {
             while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
             const std::string s = lower(stem_of(l));
-            game |= rom_kind(l) == 'c' || (ext_of(l) == "zip" && (cart_title(s.c_str(), nullptr, nullptr) || cps_set_name(s)));
+            cps_parts += cps_part(l);
+            game |= cps_parts > 5 || rom_kind(l) == 'c' || (ext_of(l) == "zip" && (cart_title(s.c_str(), nullptr, nullptr) || cps_set_name(s)));
         }
         if (!game) return made;
         const std::string in = dir + "/in";
@@ -565,27 +612,34 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     all.programs.insert(all.programs.end(), walked.programs.begin(), walked.programs.end());
     all.zips.insert(all.zips.end(), walked.zips.begin(), walked.zips.end());
 #ifdef AG_CPS_PILOT
-    // A ZIP belongs to the reviewed title whose program files it holds, else to the one it is named after.
-    auto title_of = [](const std::string &zip) -> const ag::pilot::Title * {
-        for (const auto &t : ag::pilot::titles)
-            if (const auto *n = cps_name(t.id)) if (zip_has_game(zip, *n)) return &t;
-        return ag::pilot::find(lower(stem_of(zip)));
-    };
-    // One entry for each reviewed game and revision, whatever its copies are called. Never pair a pilot title
-    // with a saved game EXE, even if the runtime is missing or the ZIP is corrupt.
+    // One entry for each game, whatever its copies are called. A ZIP that holds several games is an entry for each.
+    // A reviewed title ("offline") is never paired with a saved game EXE, even if the runtime is missing or the ZIP is
+    // corrupt. The others use the player's own program when it is there with the ZIP it was made from.
     std::map<std::string, std::pair<const ag::pilot::Title *, std::vector<std::string>>> copies;
     std::vector<std::string> legacy;
+    std::set<std::string> by_program, by_zip;
+    for (const auto &t : ag::pilot::titles) {
+        const auto *n = t.program ? cps_name(t.id) : nullptr;
+        if (!n || std::none_of(all.programs.begin(), all.programs.end(), [&](const std::string &p) { return lower(stem_of(p)) == t.id; })) continue;
+        for (const auto &zip : all.zips) if (zip_has_game(zip, *n)) { by_program.insert(t.id); break; }
+    }
     for (const auto &zip : all.zips) {
         if (g_scan_stop) return;
-        const auto *title = title_of(zip);
-        if (!title || !cps_name(title->id)) { legacy.push_back(zip); continue; }
-        auto &c = copies[ag::prepare::identity(*title)];
-        c.first = title;
-        ag::discovery::append(c.second, zip);
+        const auto of = titles_of(zip);
+        bool old = of.empty();
+        for (const auto *title : of) {
+            if (!cps_name(title->id) || by_program.count(title->id)) { old = true; continue; }
+            auto &c = copies[ag::prepare::identity(*title)];
+            c.first = title;
+            by_zip.insert(title->id);
+            ag::discovery::append(c.second, zip);
+        }
+        if (old) legacy.push_back(zip);
     }
     ag::discovery::append(watch, ag::discovery::checked(ag::paths::runtime()));
     if (look && g_recheck.exchange(false)) g_ready.clear();
     g_ready.begin();
+    std::set<std::string> taken;
     for (const auto &[id, c] : copies) {
         const auto &[title, files] = c;
         const auto answer = ag::prepare::prepare(*title, files, g_ready, look, module_starts, []() { return g_scan_stop.load(); });
@@ -597,6 +651,7 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
         g.set = name->program;
         g.id = "cps-" + g.set;
         g.title = name->title;
+        if (!taken.insert(g.path).second) g.also = g.set;
         g.need = answer.need;
         g.checking = !answer.checked;
         g.status = g.checking ? Status::Unknown : g.need.empty() ? Status::Native : Status::Missing;
@@ -619,7 +674,7 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     for (auto &p : all.programs) {
         const std::string name = lower(stem_of(p)), dir = parent_of(p);
 #ifdef AG_CPS_PILOT
-        if (ag::pilot::find(name)) continue;
+        if (const auto *t = ag::pilot::find(name); t && (!t->program || by_zip.count(name))) continue;
 #endif
         const CpsName *n = cps_name(name);
         if (!n) {   /* a game cps2recomp got later: only beside its ROM set or in the launcher's own folders, by its own name */
@@ -674,7 +729,7 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     int nr = 0, np = 0;
     for (auto &n : CPS_NAMES) {
 #ifdef AG_CPS_PILOT
-        if (ag::pilot::find(n.program)) continue;
+        if (const auto *t = ag::pilot::find(n.program); t && (!t->program || by_zip.count(n.program))) continue;
 #endif
         const bool has = programs.count(n.program) != 0;
         if (has && !listed.count(n.program)) {
@@ -748,7 +803,9 @@ struct Scan {
     std::vector<Game> games; std::string note; std::vector<std::string> watch;
     bool behind = false;
     std::map<std::string, std::vector<std::string>> unpacked;   /* a packed file or folder -> the ZIPs made of it */
+    std::vector<std::string> unknown;   /* archives with no game in them that the launcher plays (and no part of one) */
 };
+std::vector<std::string> g_unknown;
 std::map<std::string, std::vector<std::string>> g_unpacked;
 Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::string> &files, bool behind, bool nested)
 {
@@ -778,7 +835,18 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
         for (auto &p : packed) {
             bool cps = false;                      /* (a CPS ROM set is a ZIP without a cartridge in it: nothing to unpack) */
             if (ext_of(p) == "zip") for (auto &n : CPS_NAMES) cps = cps || zip_has_game(p, n);
-            if (!cps) take(p, false);
+#ifdef AG_CPS_PILOT
+            if (ext_of(p) == "zip") cps = cps || !titles_of(p, false).empty();
+#endif
+            if (cps) continue;
+            take(p, false);
+            /* said by name where it was looked for (add_paths), not passed over in silence */
+            static const std::set<std::string> system = { "neogeo", "aes", "neocdz", "qsound", "qsound_hle" };
+            bool part = r.unpacked.count(p) || system.count(lower(stem_of(p))) || p.rfind(unpacked_dir(), 0) == 0;
+#ifdef AG_CPS_PILOT
+            part = part || ag::pilot::named(p);
+#endif
+            if (!part) r.unknown.push_back(p);
         }
         for (auto &d : loose) take(d, true);
     }
@@ -792,7 +860,7 @@ void apply_scan(Scan &r)
 {
     g_cps_note = r.note;
     g_library_watch = r.watch;
-    if (r.behind) g_unpacked = r.unpacked;
+    if (r.behind) { g_unpacked = r.unpacked; g_unknown = r.unknown; }
     std::lock_guard<std::mutex> lk(g_mx);
     for (auto &g : r.games) {
         auto it = g_idcache.find(id_key(g));
@@ -806,6 +874,7 @@ void apply_scan(Scan &r)
         if (FILE *f = fopen(list, "w")) {
             for (auto &g : g_games) if (counted(g)) fprintf(f, "%s\t%s\t%s\t%s\n", g.checking ? "checking" : g.sys == Sys::CPS ? "cps" : "neo", g.title.c_str(), g.program.c_str(), g.path.c_str());
             for (auto &g : g_games) if (!g.need.empty()) fprintf(f, "missing\t%s\t%s\t%s\n", g.title.c_str(), g.need.c_str(), g.path.c_str());
+            for (auto &p : g_unknown) fprintf(f, "unknown\t%s\n", p.c_str());
             fprintf(f, "note\t%s\n", g_cps_note.c_str());
             fclose(f);
         }
@@ -2979,7 +3048,7 @@ void game_options_page(const std::string &path)
         rows.push_back(neoui::page_row("GAME ARTWORK", [g]() { game_art_page(g); },
                                        "Set a portrait cover and a separate widescreen banner for this game."));
         if (g.standalone) {
-            rows.push_back(neoui::info("PLAY MODE", "OFFLINE PILOT"));
+            rows.push_back(neoui::info("PLAY MODE", "OFFLINE"));
             return rows;
         }
         if (g.sys != Sys::CD) {
@@ -3466,7 +3535,9 @@ std::string lack_text(const Game &g)
         if (g.sys != Sys::CPS) return "This copy of the launcher cannot prepare Neo Geo games: " + g_tool_named + " is not in its folder. Use the whole Arcade Launcher folder, then choose Retry.";
         return "The launcher's own file for this game is not in its runtime folder. Unpack the whole Arcade Launcher folder again, then choose Retry.";
     case Lack::unsupported: return "This launcher does not play this set by itself yet. It plays with a game program of its own, " + g.need + ".";
-    case Lack::incomplete: return "It needs the " + g.need + ". Add that file, or put it in the games folder and choose Rescan.";
+    case Lack::incomplete:
+        if (g.need.find(" beside ") != std::string::npos) return "It needs the " + g.need + ": the rest of the game is in it. Copy it into the same folder, then choose Rescan.";
+        return "It needs the " + g.need + ". Add that file, or put it in the games folder and choose Rescan.";
     default: return "";
     }
 }
@@ -3534,6 +3605,7 @@ void select_game(const std::string &key, bool missing)
     if (!find()) { g_filter = missing ? F_MISSING : F_ALL; find(); }
     g_home_seen_sel = -2;
 }
+const char PLAYS[] = "This launcher plays Neo Geo, Neo Geo CD and Capcom CPS-1 and CPS-2 games.";
 void add_paths(const std::vector<std::string> &paths)
 {
     std::vector<std::string> files, dirs;
@@ -3582,10 +3654,10 @@ void add_paths(const std::vector<std::string> &paths)
                 const CpsName *cps = nullptr;
                 if (!at && ext_of(f) == "zip") for (auto &n : CPS_NAMES) if (!cps && zip_has_game(f, n)) cps = &n;
 #ifdef AG_CPS_PILOT
-                if (!at && !cps && ext_of(f) == "zip" && ag::pilot::find(lower(stem_of(f)))) cps = cps_name(lower(stem_of(f)));   /* (a broken copy of a game that is there) */
+                if (!at && !cps && ext_of(f) == "zip") for (const auto *t : titles_of(f)) if (!cps) cps = cps_name(t->id);   /* (another release, or a broken copy, of a game that is there) */
 #endif
                 if (cps) { bad_files.push_back(f); add(std::string(cps->title) + " is already in your list."); continue; }   /* (another copy) */
-                if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game the launcher knows.")); continue; }
+                if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game this launcher plays yet. " + std::string(PLAYS))); continue; }
                 if (!at->need.empty()) {
                     if (first_need.empty()) first_need = at->key();
                     if (at->standalone) { add(name + " needs " + at->need + "."); continue; }
@@ -3605,10 +3677,27 @@ void add_paths(const std::vector<std::string> &paths)
         }
         if (fresh.size() == 1) add("Added: " + fresh[0] + ".");
         else if (fresh.size() > 1) add(std::to_string(fresh.size()) + " games added.");
-        else if (!dirs.empty()) add("No new games found in " + dirs[0] + ".");
-        int lacking = 0;
-        if (!dirs.empty()) { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) lacking += !g.need.empty(); }
-        if (lacking) text += "  " + std::to_string(lacking) + (lacking == 1 ? " CPS game still lacks a file: see \"Missing a file\"." : " CPS games still lack a file: see \"Missing a file\".");
+        int lacking = 0, there = 0;
+        std::string waits;   /* a game of the folder that lacks something */
+        std::vector<std::string> strange;
+        if (!dirs.empty()) {
+            std::lock_guard<std::mutex> lk(g_mx);
+            const std::string in = ag::discovery::key(dirs[0]) + "/";
+            for (auto &g : g_games) {
+                const bool here = ag::discovery::key(g.path.empty() ? g.program : g.path).rfind(in, 0) == 0;
+                lacking += !g.need.empty(); there += counted(g) && here;
+                if (here && !g.need.empty() && waits.empty()) { waits = g.title + " was found, but it needs the " + g.need + "."; if (first_need.empty()) first_need = g.key(); }
+            }
+            for (auto &p : g_unknown) if (ag::discovery::key(p).rfind(in, 0) == 0) strange.push_back(p.substr(p.rfind('/') + 1));
+        }
+        if (fresh.empty() && !dirs.empty() && !there && !waits.empty()) { add(waits); lacking = lacking > 1 ? lacking : 0; }
+        else if (fresh.empty() && !dirs.empty()) add(there == 1 ? "The game in " + dirs[0] + " is already in your list." : there ? "All " + std::to_string(there) + " games in " + dirs[0] + " are already in your list." : "No game this launcher plays is in " + dirs[0] + ".");
+        if (lacking) text += "  " + std::to_string(lacking) + (lacking == 1 ? " game cannot be played yet: open the Missing tab to see what it needs." : " games cannot be played yet: open the Missing tab to see what they need.");
+        if (!strange.empty()) {
+            text += "  Not played yet: ";
+            for (size_t i = 0; i < strange.size() && i < 3; i++) text += (i ? ", " : "") + strange[i];
+            text += (strange.size() > 3 ? " and " + std::to_string(strange.size() - 3) + " more. " : ". ") + std::string(PLAYS);
+        }
         ui.say(text.empty() ? "Done" : text, said.empty() && !fresh.empty() ? 8000 : 14000);
         if (!first.empty()) select_game(first, false);
         else if (!first_need.empty()) select_game(first_need, true);
@@ -5171,10 +5260,10 @@ int gui_main(const char *argv0)
                 fputs("Arcade Launcher looks in this folder every time it starts, and while it is open.\r\n\r\n"
                       "Paste your game files here, as they are (do not unpack them):\r\n"
 #ifdef AG_CPS_PILOT
-                      "  - Cadillacs and Dinosaurs: complete World 930201 dino.zip (offline pilot)\r\n"
-                      "  - Final Fight: complete World, set 1 ffight.zip (offline pilot)\r\n"
+                      "  - Capcom CPS-1 and CPS-2 games: the game's .zip (for example dino.zip, ffight.zip, sfa3.zip)\r\n"
+                      "    If the launcher asks for a second .zip, it is the main version of the same game: put it here too\r\n"
 #endif
-                      "  - Neo Geo games: the game's .zip (for example kof97.zip) and the Neo Geo system file neogeo.zip\r\n"
+                      "  - Neo Geo games: the game's .zip (for example kof97.zip). The system file neogeo.zip is not needed for most\r\n"
                       "  - Neo Geo CD games: the game's folder or disc image\r\n\r\n"
                       "The games show up in the launcher's Library by themselves.\r\n"
                       "You can also keep games anywhere else: press \"+ Add games\" in the launcher and choose the files.\r\n", f);

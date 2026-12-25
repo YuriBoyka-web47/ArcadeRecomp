@@ -11,11 +11,19 @@ arcade-launcher.exe, as a whole: GNU General Public License version 3 (GPL-3.0.t
   neogeorecomp, Musashi, chips, ymfm, Dear ImGui, dr_mp3, libchdr (with LZMA SDK, zstd, miniz)
                                                                the files of those names here
 
-runtime\ag-dino-v1.dll and runtime\ag-ffight-v1.dll, each as a whole: GPL-3.0 (cps2recomp-LICENSE-GPL-3.0.txt)
+runtime\ag-<game>-v1.dll, one for each Capcom game, each as a whole: GPL-3.0 (cps2recomp-LICENSE-GPL-3.0.txt)
   cps2recomp, by tmcleroy, built as interpreters without any game's code
       https://github.com/tmcleroy/cps2recomp                   its parts: cps2recomp-THIRD_PARTY_NOTICES.md
   Switchres 2.2.2, by Antonio Giner and others                 GPL-2.0-or-later   source\switchres-2.2.2.tar.gz
   FAAC 2.2                                                     LGPL-2.1           source\faac-2.2.tar.gz
+
+What prepares Neo Geo games on your PC:
+  m68krecomp.exe, tools\, src\, third_party\neogeorecomp\      as the launcher: its MIT and GPL-3.0 parts above
+  shaders\  read by the launcher, not linked into it           as shaders\LICENSES.md says
+  tcc\  TinyCC, commit 79ba9908, built unchanged               LGPL-2.1  tinycc-COPYING-LGPL-2.1.txt
+                                                                         source\tinycc-79ba9908.tar.gz
+  python\  Python 3.14 as built by MSYS2, without some modules  PSF       python-LICENSE.txt
+      with bzip2, expat, libffi, mpdecimal, xz (0BSD), zstd    the files of those names here
 
 Libraries beside them, as built by the MSYS2 project (UCRT64), unchanged. MSYS2 has the build files and sources of
 each package at https://packages.msys2.org (search the package name); the versions are in build.txt.

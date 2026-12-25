@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Developer build only. Run with bash from the Version 3 Source checkout. Builds the games of pilot_titles.txt.
-#   bash scripts/pilot_04a1.sh [--repack Pilot-04A1-XXXXXX] ["/absolute/dino.zip"] ["/absolute/ffight.zip"]
+# and what prepares Neo Geo games (Python from UCRT64, TinyCC from scripts/build_tcc.sh), so that both kinds play.
+# A first build of every game takes about an hour. --continue goes on in an earlier build folder: only what changed is
+# built again. --repack builds nothing.
+#   bash scripts/pilot_04a1.sh [--continue Build-04A1-XXXXXX | --repack Pilot-04A1-XXXXXX] ["/absolute/dino.zip"] ["/absolute/ffight.zip"] ["sfa3=/absolute/sfa3u.zip"]
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
 [[ ${MSYSTEM:-} == UCRT64 ]] || die "Use MSYS2 UCRT64."
 cd -P "$(dirname "$0")/.."
 [[ ${PWD,,} == */"version 3/source" ]] || die "Run only in version 3/Source."
-for tool in git objdump cygpath; do
+for tool in git objdump cygpath strip; do
     command -v "$tool" >/dev/null || die "Missing developer tool: $tool"
 done
 [[ $(git branch --show-current) == yuri/alpha-4 ]] || die "Expected yuri/alpha-4."
@@ -15,10 +18,21 @@ bin=/ucrt64/bin
 windows=$(cygpath -u "${SYSTEMROOT:-C:/Windows}")
 system="$windows/System32"
 [[ -s "$bin/SDL2.dll" && -s "$bin/SDL3.dll" ]] || die "Missing UCRT64 SDL2.dll or SDL3.dll."
-# The reviewed games: "<id> <interface version>" a line
-titles=$(sed -nE 's/^([a-z0-9]+) *\|[^|]*\|[^|]*\| *([0-9]+) *\|.*/\1 \2/p' scripts/pilot_titles.txt)
+neo=neogeo-launcher
+[[ -s $neo/tcc/tcc.exe && -s $neo/tcc/libtcc.dll && -s $neo/tcc/source.tar.gz ]] || die "No TinyCC yet: run bash scripts/build_tcc.sh once."
+python=
+for lib in "${bin%/bin}"/lib/python3.*; do [[ -s $bin/lib${lib##*/}.dll && -s $bin/python.exe ]] && python=$lib; done
+[[ -n $python ]] || die "Install mingw-w64-ucrt-x86_64-python in UCRT64."
+# The games: "<id> <interface version>" a line
+titles=$(sed -nE 's/^([a-z0-9_]+) *\|[^|]*\|[^|]*\| *([0-9]+) *\|.*/\1 \2/p' scripts/pilot_titles.txt)
 [[ -n $titles ]] || die "No games in scripts/pilot_titles.txt."
 prior=
+again=
+if [[ ${1:-} == --continue ]]; then
+    [[ ${2:-} =~ ^Build-04A1-[[:alnum:]]{6}$ && -d $project/$2 && ! -L $project/$2 ]] || die "Use --continue Build-04A1-XXXXXX (folder name only)."
+    again="$project/$2"
+    shift 2
+fi
 if [[ ${1:-} == --repack ]]; then
     [[ ${2:-} =~ ^Pilot-04A1-[[:alnum:]]{6}$ ]] || die "Use --repack Pilot-04A1-XXXXXX (folder name only)."
     prior="$project/$2"
@@ -27,8 +41,9 @@ if [[ ${1:-} == --repack ]]; then
     # Never reuse its dependencies, game folders, logs, or settings.
     launcher="$prior/arcade-launcher.exe"
     modules="$prior/runtime"
-    [[ ! -L $prior && ! -L $modules && ! -L $launcher ]] || die "Cannot reuse a linked pilot path."
-    [[ -f $launcher ]] || die "Missing compiled files in $prior"
+    translator="$prior/m68krecomp.exe"
+    [[ ! -L $prior && ! -L $modules && ! -L $launcher && ! -L $translator ]] || die "Cannot reuse a linked pilot path."
+    [[ -f $launcher && -f $translator ]] || die "Missing compiled files in $prior"
     while read -r id version; do
         file="$modules/ag-$id-v$version.dll"
         [[ ! -L $file ]] || die "Cannot reuse a linked pilot path: $file"
@@ -41,11 +56,12 @@ if [[ ${1:-} == --repack ]]; then
     [[ ! -L "$record" && ! -L "$deps" ]] || die "Cannot reuse a linked pilot path."
     echo "Repackaging: $prior"
 fi
-zips=() # "<id> <ZIP>": each named after its set
+zips=() # "<id> <ZIP>": named after its game, or given as id=/absolute/any name.zip
 for arg in "$@"; do
-    id=${arg##*/}; id=${id,,}; id=${id%.zip}
-    [[ $arg == /* && ${arg,,} == */"$id".zip && $'\n'"$titles" == *$'\n'"$id "* ]] ||
-        die "Supply absolute UCRT64 paths to the games' ZIPs: $(sed 's/ .*/.zip/' <<< "$titles" | xargs)."
+    if [[ $arg =~ ^([a-z0-9_]+)=(/.*)$ ]]; then id=${BASH_REMATCH[1]}; arg=${BASH_REMATCH[2]}
+    else id=${arg##*/}; id=${id,,}; id=${id%.zip}; fi
+    [[ $arg == /* && ${arg,,} == *.zip && $'\n'"$titles" == *$'\n'"$id "* ]] ||
+        die "Supply absolute UCRT64 paths to the games' ZIPs, as <id>.zip or <id>=<path>. The games: $(cut -d' ' -f1 <<< "$titles" | xargs)."
     zips+=("$id $(cygpath -am "$arg")")
 done
 if [[ -z $prior ]]; then
@@ -54,27 +70,29 @@ if [[ -z $prior ]]; then
     done
     pkg-config --exists sdl2 || die "SDL2 development files missing."
     [[ -f "$bin/zlib1.dll" ]] || die "Install mingw-w64-ucrt-x86_64-zlib in UCRT64."
-    work=$(mktemp -d "$project/Build-04A1-XXXXXX")
+    work=$again
+    [[ -n $work ]] || work=$(mktemp -d "$project/Build-04A1-XXXXXX")
     echo "Build: $work"
     opts=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DAG_CPS_PILOT=ON)
     cmake -S cps2recomp -B "$work/module" "${opts[@]}" "-DGAMES=$(cut -d" " -f1 <<< "$titles" | paste -sd";")" -DRECOMP_ARCHIVE_RAR=OFF
-    cmake --build "$work/module" --target $(cut -d" " -f1 <<< "$titles") --parallel 4
+    cmake --build "$work/module" --target $(cut -d" " -f1 <<< "$titles") --parallel 8
     cmake -S neogeo-launcher -B "$work/ui" "${opts[@]}" -DNGL_REFERENCE_CPUS=OFF
-    cmake --build "$work/ui" --target neogeo-launcher --parallel 4
+    cmake --build "$work/ui" --target neogeo-launcher m68krecomp --parallel 8
     # The exact source, for stage_pilot.sh. Changed build inputs are said so.
     record="$work/build.txt"
     state=clean
     [[ -z $(git status --porcelain -- cps2recomp neogeo-launcher scripts/pilot_catalog.py scripts/pilot_titles.txt) ]] || state=changed
     printf '%s\n' "commit=$(git rev-parse HEAD)" "source=$state" "compiler=$(gcc -dumpfullversion)" > "$record"
     # Versions of the MSYS2 packages whose DLLs are staged (for the notices)
-    pacman -Q 2>/dev/null | sed -nE 's/^mingw-w64-ucrt-x86_64-(SDL2|sdl2-compat|sdl3|zlib|libiconv|libgcc|libstdc\+\+|libwinpthread) /\1=/p' >> "$record" || true
+    pacman -Q 2>/dev/null | sed -nE 's/^mingw-w64-ucrt-x86_64-(SDL2|sdl2-compat|sdl3|zlib|libiconv|libgcc|libstdc\+\+|libwinpthread|python|libffi|bzip2|xz|zstd|expat|mpdecimal) /\1=/p' >> "$record" || true
     # The two libraries CMake downloads and links in: their source archives.
     deps="$work/source-deps"
-    mkdir "$deps"
+    mkdir -p "$deps"
     cp "$work"/module/_deps/faac-subbuild/faac-populate-prefix/src/faac-2.2.tar.gz "$deps/"
     cp "$work"/module/_deps/switchres-subbuild/switchres-populate-prefix/src/v2.2.2.tar.gz "$deps/switchres-2.2.2.tar.gz"
     launcher="$work/ui/neogeo-launcher.exe"
     modules="$work/module"
+    translator="$work/ui/m68krecomp.exe"
 fi
 
 stage=$(mktemp -d "$project/Pilot-04A1-XXXXXX")
@@ -86,10 +104,33 @@ while read -r id version; do
     cp "$modules/ag-$id-v$version.dll" "$stage/runtime/"
     built+=("$stage/runtime/ag-$id-v$version.dll")
 done <<< "$titles"
-cp -r neogeo-launcher/third_party/fonts "$stage/"
+strip "${built[@]}"
+cp -r "$neo/third_party/fonts" "$stage/"
+# Neo Geo games are translated on the player's PC: the translator, its scripts and headers, Python and TinyCC
+mkdir -p "$stage/tools" "$stage/src" "$stage/third_party/neogeorecomp" "$stage/tcc" "$stage/python/lib"
+cp "$translator" "$stage/m68krecomp.exe"
+strip "$stage/m68krecomp.exe"
+cp "$neo/tools/recomp_ngcd.py" "$neo/tools/recomp_z80.py" "$stage/tools/"
+cp "$neo/src/recomp_rt.h" "$neo/src/z80_game.h" "$stage/src/"
+cp -r "$neo/src/rt" "$stage/src/rt"
+cp -r "$neo/third_party/neogeorecomp/include" "$stage/third_party/neogeorecomp/include"
+cp -r "$neo/third_party/shaders" "$stage/shaders"
+cp "$neo/tcc/tcc.exe" "$neo/tcc/libtcc.dll" "$stage/tcc/"
+cp -r "$neo/tcc/include" "$neo/tcc/lib" "$stage/tcc/"
+mkdir "$stage/licenses"; cp "$neo/tcc/COPYING" "$stage/licenses/tinycc-COPYING.txt"
+# Python: without its tests, tools and the modules that need more libraries; no compiled files, which hold paths
+v=${python##*/}
+cp "$bin/python.exe" "$bin/lib$v.dll" "$stage/python/"
+cp -r "$python" "$stage/python/lib/$v"
+( cd "$stage/python/lib/$v"
+  rm -rf site-packages test idlelib tkinter turtledemo ensurepip pydoc_data venv unittest lib2to3 curses sqlite3 dbm wsgiref xmlrpc config-*
+  find . -name __pycache__ -type d -prune -exec rm -rf {} +
+  cd lib-dynload
+  rm -f _test* _ctypes_test* _tkinter* _curses* _sqlite3* _ssl* _hashlib* xxlimited* xxsubtype* _xxtestfuzz* _remote_debugging* winsound* _wmi* _uuid* )
 if [[ -f $record && -d $deps ]]; then
     cp "$record" "$stage/build.txt"
     cp -r "$deps" "$stage/source-deps"
+    cp "$neo/tcc/source.tar.gz" "$stage/source-deps/tinycc-79ba9908.tar.gz"
 fi
 
 # sdl2-compat loads SDL3 dynamically during process startup, before the
@@ -125,10 +166,24 @@ bundle_imports() {
 }
 bundle_imports "$stage" "$stage/arcade-launcher.exe" "$stage/SDL2.dll" "$stage/SDL3.dll"
 bundle_imports "$stage/runtime" "${built[@]}"
+bundle_imports "$stage" "$stage/m68krecomp.exe"
+bundle_imports "$stage/tcc" "$stage/tcc/tcc.exe" "$stage/tcc/libtcc.dll"
+bundle_imports "$stage/python" "$stage/python/python.exe" "$stage/python/lib$v.dll" "$stage/python/lib/$v/lib-dynload/"*.pyd
+# What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.
+neo_geo_tools() {
+    local alone="$1"
+    PATH="$alone" ./python/python.exe -I -B -c "import argparse, concurrent.futures, ctypes, struct, subprocess, zipfile, zlib" || die "Python does not start in $PWD"
+    PATH="$alone" ./tcc/tcc.exe -v > /dev/null || die "TinyCC does not start in $PWD"
+    local code=0
+    PATH="$alone" ./m68krecomp.exe > /dev/null 2>&1 < /dev/null || code=$?
+    ((code < 126)) || die "m68krecomp does not start in $PWD ($code)"
+    echo "PASS: the Neo Geo tools start."
+}
 cd "$stage"
 # Keep the developer's PATH out of both tests. Capture GUI subprocess output
 # and require the explicit marker, not just a shell prompt or zero exit.
 run() { PATH="$system:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
+neo_geo_tools "$system:$windows"
 while read -r id version; do
     run check "$id" < /dev/null 2>&1 | tee "check-$id.log" || die "Runtime check failed. See $stage/check-$id.log"
     grep -Fq "Arcade Games: interpreter module loaded ($id v$version)" "check-$id.log" ||

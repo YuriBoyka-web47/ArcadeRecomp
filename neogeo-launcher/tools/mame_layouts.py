@@ -69,8 +69,16 @@ def parse_titles(src):
     for m in re.finditer(r'^GAME\(\s*([^,]+?)\s*,\s*(\w+)\s*,\s*(\w+)\s*,[^"]*"([^"]*)"\s*,\s*"([^"]*)"', src, re.M):
         year, name, parent, maker, title = m.groups()
         title = re.sub(r'\s*\((?:NG[MH]|ADM|ADH|NGM)-[^)]*\)', '', title).strip()
-        out.append((name, '' if parent == '0' else parent, year, maker, title))
+        out.append((name, '' if parent == '0' else parent, year, plain(maker), plain(title)))
     return out
+
+def plain(text):
+    """A name as the launcher shows it: without the word for a copy that is not the maker's own"""
+    text = re.sub(r'bootleg set (\d)', r'set \1', text)
+    text = re.sub(r'bootleg (AES to MVS)', r'\1', text)
+    text = re.sub(r'(, )?bootleg( of [^)]*)?(?=\))', '', text)
+    text = re.sub(r'^bootleg( \(([^)]*)\))?$', r'\2', text)
+    return re.sub(r'\s*\(\)', '', text).strip()
 
 def c_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'

@@ -1,7 +1,8 @@
 # Arcade Games • 04A.1 • Windows developer pilot
 
-**Not a release.** This is a ZIP-only offline test of two parent sets: dino
-(World 930201) and ffight (World, set 1). They are listed in
+**Not a release.** A ZIP-only offline test that began with two sets, dino
+(World 930201) and ffight (World, set 1), and now has every game of
+cps2recomp but one (04A.1-H below). They are listed in
 `scripts/pilot_titles.txt`. Normal builds leave AG_CPS_PILOT off. No game data or
 translated code is needed to compile. The launcher runs a second copy of
 itself with a fixed, packaged interpreter DLL for each game, not a game executable. The
@@ -18,10 +19,20 @@ Use your own complete ZIPs, without extracting them. One is enough. Omit them to
 and test module loading without game data. Use the existing launcher build
 tools plus CMake >= 3.28, SDL3 and zlib development packages. If missing:
 
-    pacman -S --needed mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib
+    pacman -S --needed mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-python
+
+TinyCC, which translates Neo Geo games on the player's PC, is built once (it
+is fetched from repo.or.cz at the pinned commit):
+
+    bash scripts/build_tcc.sh
 
 CMake fetches the existing pinned FAAC and Switchres sources at build time.
 A normal build makes fresh Build-04A1-* and Pilot-04A1-* folders beside Source.
+With all games it takes about an hour. After a small change, go on in the same
+build folder, which builds only what changed:
+
+    bash scripts/pilot_04a1.sh --continue Build-04A1-XXXXXX
+
 To retry packaging without rebuilding, substitute the name of your own trusted
 pilot folder in this command, keeping the ZIP path absolute in UCRT64 form:
 
@@ -99,9 +110,8 @@ The launcher starts a game with `--ag-cps play <id> <zip>`. The worker checks
 that ZIP against that game again, so one game's ZIP never starts the other.
 A ZIP belongs to the game whose program files it holds, whatever its name is.
 
-To add a game: check its exact set, add its line, its module to
-`pilot_package_files.txt` and its name to the table in `pilot_play_test.ps1`,
-then run every test for every game. One game per change.
+To add a game: check its exact set and add its line. To test it by itself, add
+its name to the table in `pilot_play_test.ps1`.
 
 ## 04A.1-F: automatic preparation
 
@@ -132,7 +142,39 @@ before every start, as before. When it refuses a game, the launcher forgets
 what it knew and checks again. **Rescan** and **Retry** do the same.
 
 Neo Geo games keep their own list (`library_ids.tsv`) and are translated when
-they are first played, as before. That is not part of this change.
+they are first played, as before.
 
 Tests: `scripts/test_prepare.cpp` (run by `test_cps_pilot.sh`) and
 `pilot_play_test.ps1 -Only prepare`.
+
+## 04A.1-H: add a game and play
+
+What testers met: "Runtime missing" on a Neo Geo game, "(bootleg)" in names,
+and games in a folder that were not found or not explained.
+
+**Neo Geo in the package.** `pilot_04a1.sh` stages what prepares Neo Geo games
+(translator, its scripts and headers, Python, TinyCC) and both scripts start
+each of them without the developer's PATH. A package without them stops.
+
+**All Capcom games.** `pilot_titles.txt` has every game of cps2recomp but
+`vsav_definitive` (it needs two sets). `pilot_catalog.py` takes the sets each
+one plays from its `game.cfg` and their files from the dat. dino and ffight
+stay as reviewed ("offline": never paired with a program). The others are
+"either": when the player has the game's own program and the ZIP it was made
+from, that is used, because it plays online.
+
+**Which game a ZIP is.** By its content: the first program file of each release
+belongs to one game only (the generator checks that). A merged ZIP can hold
+several games. Only when none is in it, the name counts. The other files may
+be in a ZIP beside it named after another release or the parent ("split"
+sets). Every file is read and checked before the game counts as ready.
+
+**What it says.** An incomplete ZIP: the first file that is not in it, or the
+parent ZIP to put beside it. Another release: the releases that are played.
+**Add folder** names the archives it cannot play, and says so when all games
+of the folder are in the list already.
+
+**Loose files, .7z, .rar and a ZIP in a ZIP** work for Capcom games as they did
+for Neo Geo. They are packed into `user/cache/neogeo-launcher/unpacked`.
+
+Results: docs/TEST-04A1-H.md.

@@ -2,7 +2,7 @@
 # Tasks 04A.1-B, C and F: repeat play, bad inputs and automatic preparation of each game, and the two together, on the staged Windows test package (stage_pilot.sh) or a pilot folder.
 # Needs only Windows PowerShell 5.1: no MSYS2, Git, compiler or Python. Uses your own ZIPs, which it only reads.
 #   powershell -ExecutionPolicy Bypass -File scripts\pilot_play_test.ps1 -Package <folder with arcade-launcher.exe> -Zip <dino.zip> -Also <ffight.zip> -Out <new folder>
-# One game alone: leave -Also out. A ZIP is named after its set, as for the launcher.
+# One game alone: leave -Also out. A ZIP is named after its game's id here (sfa3.zip); the launcher itself takes any name.
 # Each case runs in its own copy of the package, on a desktop nobody sees: real windows, real key messages, no sound from
 # the speakers (the game's sound goes to a file, which is measured). Every program started is listed.
 # Never commit the output folder: it holds copies of your ZIP, settings and pictures of the game.
@@ -18,9 +18,12 @@ $ErrorActionPreference = 'Stop'
 $Package = (Resolve-Path -LiteralPath $Package).Path; $Zips = @($Zip, $Also) | Where-Object { $_ } | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
 # The games: what the library calls them, their module (scripts/pilot_titles.txt), and how long until the title takes Start
 # (Final Fight shows its region warning first, about 16 seconds)
-$Games = @{ dino = @{ Name = 'Cadillacs'; Module = 'ag-dino-v1.dll'; Boot = 6000 }; ffight = @{ Name = 'Final Fight'; Module = 'ag-ffight-v1.dll'; Boot = 16000 } }
+$Games = @{
+    sfa = @{ Name = 'Street Fighter Alpha'; Module = 'ag-sfa-v1.dll'; Boot = 20000 }; sfa3 = @{ Name = 'Street Fighter Alpha 3'; Module = 'ag-sfa3-v1.dll'; Boot = 25000 }; punisher = @{ Name = 'The Punisher'; Module = 'ag-punisher-v1.dll'; Boot = 12000 }
+    dino = @{ Name = 'Cadillacs'; Module = 'ag-dino-v1.dll'; Boot = 6000 }; ffight = @{ Name = 'Final Fight'; Module = 'ag-ffight-v1.dll'; Boot = 16000 } }
 foreach ($z in $Zips) { if (-not $Games.ContainsKey([IO.Path]::GetFileNameWithoutExtension($z).ToLower())) { throw "Not named after a game this package plays: $z" } }
 if ($Only -eq 'together' -and @($Zips).Count -ne 2) { throw 'Name both ZIPs: -Zip and -Also' }
+if ($Only -eq 'together' -and @($Zips | Where-Object { [IO.Path]::GetFileName($_) -notin 'dino.zip', 'ffight.zip' })) { throw '-Only together is for dino.zip and ffight.zip' }
 if (-not (Test-Path -LiteralPath "$Package\arcade-launcher.exe")) { throw "No arcade-launcher.exe in $Package" }
 if (Test-Path -LiteralPath $Out) { throw "The output folder exists already: $Out" }
 $Out = (New-Item -ItemType Directory -Path $Out).FullName
@@ -138,7 +141,10 @@ function EnvBlock([hashtable]$more) {
     (($e.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`0") + "`0`0"
 }
 function NewCopy([string]$name) {
-    $d = "$Out\$name"; Copy-Item -LiteralPath $Package -Destination $d -Recurse
+    $d = "$Out\$name"; New-Item -ItemType Directory $d | Out-Null; Get-ChildItem -LiteralPath $Package | Where-Object { $_.Name -ne 'runtime' } | Copy-Item -Destination $d -Recurse
+    # The modules of the games under test only: every copy with all of them would be hundreds of megabytes
+    New-Item -ItemType Directory "$d\runtime" | Out-Null; $mine = @($Zips | ForEach-Object { $Games[[IO.Path]::GetFileNameWithoutExtension($_).ToLower()].Module })
+    Get-ChildItem -LiteralPath "$Package\runtime" | Where-Object { $_.Name -notlike 'ag-*.dll' -or $_.Name -in $mine } | Copy-Item -Destination "$d\runtime"
     Get-ChildItem -LiteralPath $d | Where-Object { $_.Name -eq 'user' -or $_.Name -like 'check*.log' -or $_.Name -like 'smoke*.log' } | Remove-Item -Recurse   # a pilot folder's own traces, in the copy only
     New-Item -ItemType Directory -Force "$d\games", "$d\user\config\neogeo-launcher" | Out-Null
     [IO.File]::WriteAllText("$d\user\config\neogeo-launcher\launcher.ini", "covers=0`nauto_check_updates=0`nfullscreen=0`n"); $d
@@ -331,12 +337,15 @@ function Test-Together {
     $path = @{}; foreach ($z in $Zips) { $path[[IO.Path]::GetFileNameWithoutExtension($z).ToLower()] = $z }
     $src = New-Item -ItemType Directory "$Out\together inputs"; $half = "$src\ffight.zip"; Copy-Item -LiteralPath $path.ffight $half
     $z = [IO.Compression.ZipFile]::Open($half, 'Update'); try { ($z.Entries | Sort-Object Length -Descending | Select-Object -First 1).Delete() } finally { $z.Dispose() }
+    # A merged ZIP: both games in one file, each in a folder of its own
+    $merged = "$src\merged.zip"; $to = [IO.Compression.ZipFile]::Open($merged, 'Create'); try { foreach ($g in 'dino', 'ffight') { $from = [IO.Compression.ZipFile]::OpenRead($path[$g]); try { foreach ($e in $from.Entries) { if (-not $e.Length) { continue }; $i = $e.Open(); $o = $to.CreateEntry("$g/$($e.Name)").Open(); $i.CopyTo($o); $o.Dispose(); $i.Dispose() } } finally { $from.Dispose() } } } finally { $to.Dispose() }
     $cases = @(
         @{ n = 'both complete'; put = @{ 'dino.zip' = $path.dino; 'ffight.zip' = $path.ffight }; dino = 'ready'; ffight = 'ready' },
         @{ n = 'Final Fight incomplete'; put = @{ 'dino.zip' = $path.dino; 'ffight.zip' = $half }; dino = 'ready'; ffight = 'missing' },
         @{ n = 'module of Final Fight missing'; put = @{ 'dino.zip' = $path.dino; 'ffight.zip' = $path.ffight }; gone = 'ffight'; dino = 'ready'; ffight = 'missing' },
         @{ n = 'module of Cadillacs missing'; put = @{ 'dino.zip' = $path.dino; 'ffight.zip' = $path.ffight }; gone = 'dino'; dino = 'missing'; ffight = 'ready' },
-        @{ n = 'Final Fight in a file named dino.zip'; put = @{ 'dino.zip' = $path.ffight }; dino = 'none'; ffight = 'ready' }
+        @{ n = 'Final Fight in a file named dino.zip'; put = @{ 'dino.zip' = $path.ffight }; dino = 'none'; ffight = 'ready' },
+        @{ n = 'both games in one ZIP'; put = @{ 'merged.zip' = $merged }; dino = 'ready'; ffight = 'ready' }
     )
     $i = 0
     foreach ($c in $cases) {
@@ -357,18 +366,18 @@ function Test-Together {
     foreach ($x in @(@{ a = "test dino `"$($path.ffight)`""; want = 3; n = 'Cadillacs with the ZIP of Final Fight' }, @{ a = "test ffight `"$($path.dino)`""; want = 3; n = 'Final Fight with the ZIP of Cadillacs' }, @{ a = "test other `"$($path.dino)`""; want = 2; n = 'a game that is not on the list' })) {
         $w = [HiddenRun]::new("$d\arcade-launcher.exe", " --ag-cps $($x.a)", $d, (EnvBlock @{})); $code = $w.WaitExit($w.Pid, 20000); Result "03 together: started directly, $($x.n)" ($code -eq $x.want) "exit $code ($($x.want) = refused)"; $w.Dispose()
     }
-    $snd = "$Out\together.raw"; $r = Start-Launcher $d @{ SDL_AUDIO_DISK_OUTPUT_FILE = $snd; SDL_AUDIO_DISK_FILE = $snd; SDL_DISKAUDIOFILE = $snd }
+    foreach ($way in 0, 5) { $d = $cases[$way].dir; $say = @{ 0 = 'from the same library'; 5 = 'from one ZIP' }[$way]; $snd = "$Out\together$way.raw"; $r = Start-Launcher $d @{ SDL_AUDIO_DISK_OUTPUT_FILE = $snd; SDL_AUDIO_DISK_FILE = $snd; SDL_DISKAUDIOFILE = $snd }
     try {
         $lib = $r.WaitWindow($r.Pid, 15000); $r.Wait(5000); $opened = @()
         foreach ($turn in 1..2) {
-            if ($turn -eq 2) { $r.Key($lib, $VK.Right, 80); $r.Wait(600) }; [void]$r.Picture($lib, "$Out\together library$turn.png")
+            if ($turn -eq 2) { $r.Key($lib, $VK.Right, 80); $r.Wait(600) }; [void]$r.Picture($lib, "$Out\together$way library$turn.png")
             $r.Key($lib, $VK.Enter, 80); $r.Wait(2500); $game = @($r.Pids() | Where-Object { $_ -ne $r.Pid -and $r.Exit($_) -lt 0 }) | Select-Object -First 1
             if (-not $game) { $opened += 'none'; continue }; $w = $r.WaitWindow($game, 8000); $opened += $r.Title($w); $r.Wait(4000); $r.Close($w); $opened[-1] += " (exit $($r.WaitExit($game, 10000)))"; $r.Wait(2500)
         }
-        Result '02 together: each game played from the same library, one after the other' (@($opened | Where-Object { $_ -like '*Cadillacs*(exit 0)' }).Count -eq 1 -and @($opened | Where-Object { $_ -like '*Final Fight*(exit 0)' }).Count -eq 1) ($opened -join '; ')
-        $other = & $foreign $r; Result '02 together: only the launcher itself runs' ($other.Count -eq 0) "$(@($r.Programs()).Count) programs"
-        $r.Close($lib); $code = $r.WaitExit($r.Pid, 10000); Result '02 together: the launcher closes normally' ($code -eq 0) "exit $code"
-    } finally { $r.Dispose(); for ($i = 0; $i -lt 50 -and (Test-Path -LiteralPath $snd); $i++) { Remove-Item -LiteralPath $snd -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 100 } }
+        Result "02 together: each game played $say, one after the other" (@($opened | Where-Object { $_ -like '*Cadillacs*(exit 0)' }).Count -eq 1 -and @($opened | Where-Object { $_ -like '*Final Fight*(exit 0)' }).Count -eq 1) ($opened -join '; ')
+        $other = & $foreign $r; Result "02 together: only the launcher itself runs, $say" ($other.Count -eq 0) "$(@($r.Programs()).Count) programs"
+        $r.Close($lib); $code = $r.WaitExit($r.Pid, 10000); Result "02 together: the launcher closes normally, $say" ($code -eq 0) "exit $code"
+    } finally { $r.Dispose(); for ($i = 0; $i -lt 50 -and (Test-Path -LiteralPath $snd); $i++) { Remove-Item -LiteralPath $snd -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 100 } } }
 }
 
 $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -379,7 +388,7 @@ foreach ($z in $Zips) {
     if ($Only -in 'all', 'prepare') { Test-Prepare $z }
     if ($Only -in 'all', 'play') { Test-Play $z }
 }
-if (@($Zips).Count -eq 2 -and $Only -in 'all', 'together') { Test-Together }
+if (@($Zips | Where-Object { [IO.Path]::GetFileName($_) -in 'dino.zip', 'ffight.zip' }).Count -eq 2 -and $Only -in 'all', 'together') { Test-Together }
 $fails = @($results | Where-Object { $_.Result -ne 'pass' }).Count
 $md = @("Build: $info", "Windows: build $($os.CurrentBuild).$($os.UBR) ($($os.DisplayVersion))", '', '| Case | Result | Detail |', '|---|---|---|') + @($results | ForEach-Object { "| $($_.Case) | $($_.Result) | $($_.Detail -replace '\|', '/') |" })
 [IO.File]::WriteAllLines("$Out\results.md", [string[]]$md)
