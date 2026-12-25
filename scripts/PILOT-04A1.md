@@ -20,7 +20,18 @@ tools plus CMake >= 3.28, SDL3 and zlib development packages. If missing:
     pacman -S --needed mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib
 
 CMake fetches the existing pinned FAAC and Switchres sources at build time.
-Each run makes fresh Build-04A1-* and Pilot-04A1-* folders beside Source.
+A normal build makes fresh Build-04A1-* and Pilot-04A1-* folders beside Source.
+To retry packaging without rebuilding, substitute the name of your own trusted
+pilot folder in this command, keeping the ZIP path absolute in UCRT64 form:
+
+    bash scripts/pilot_04a1.sh --repack Pilot-04A1-XXXXXX "/e/Project Nosgeo/games/dino.zip"
+
+Only the two compiled pilot files are copied to a new test folder. The previous
+pilot stays intact. Use a normal build after any C++ or CMake changes.
+Both SDL libraries are staged beside the launcher because SDL2 compatibility
+builds load SDL3 dynamically. PE imports are followed separately for the
+launcher and the isolated module. Missing dependencies stop packaging.
+The check must produce a module marker in check.log before the ZIP test runs.
 No installation, existing launcher, saves, or game program is used.
 Do not distribute the pilot folder: it is not the licensed release bundle.
 
