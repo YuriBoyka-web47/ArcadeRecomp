@@ -78,6 +78,7 @@ extern "C" {
 const char *cart_title(const char *set, const char **year, const char **maker);
 const char *cart_canonical_set(const char *set);
 const char *cart_identify(const char *zip_path);
+bool cart_borrowed_name(const char *zip_path, const char *set);
 bool cart_probe(const char *path, bool *kizuna);
 bool disc_archive_is_cd(const char *zip, char *title, size_t size);
 bool cart_neo_info(const char *path, char name[34], char maker[18], unsigned *year);
@@ -302,7 +303,7 @@ void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &o
             const char *set = cart_canonical_set(stem.c_str());
             if (!cart_title(set, nullptr, nullptr))   /* a ZIP with a name of its own: known by what is in it */
                 if (const char *real = cart_identify(p.c_str())) set = real;
-            if (!strcasecmp(set, "kizuna") || !strcasecmp(set, "kizuna4p")) g.title = stem;
+            if (!strcasecmp(set, "kizuna") || !strcasecmp(set, "kizuna4p") || cart_borrowed_name(p.c_str(), set)) g.title = stem;
             else set_cart_title(g, set);
         } else {
             /* .neo: a known set name as file name (aof2.neo), else the title in the header

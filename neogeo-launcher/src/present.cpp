@@ -78,6 +78,7 @@ bool ngl_net_active(void);
 void ngl_net_kick(void);
 size_t hle_dips_text(char *buf, size_t n);
 const char *cart_title(const char *set, const char **year, const char **maker);
+bool cart_borrowed_name(const char *zip_path, const char *set);
 int present_open(const char *game_path, int scale, bool fullscreen);
 void present_event(const SDL_Event *e);
 bool present_menu_active(void);
@@ -1468,7 +1469,7 @@ int present_open(const char *game_path, int scale, bool fullscreen)
     game_title = game_name;
     size_t gl = game_path_s.size();
     if (set || (gl > 4 && strcasecmp(game_path_s.c_str() + gl - 4, ".zip") == 0)) {
-        if (const char *t = cart_title(game_name.c_str(), nullptr, nullptr)) game_title = t;
+        if (const char *t = cart_title(game_name.c_str(), nullptr, nullptr); t && !(!set && cart_borrowed_name(game_path, game_name.c_str()))) game_title = t;
     }
     cfg = ngl::load_settings();
     gcfg = ngl::load_game_settings(game_name);

@@ -148,6 +148,27 @@ const char *cart_identify(const char *zip_path)
     return layout_by_crc(crcs, n);
 }
 
+/* ArcadeRecomp: a game of its own in a ZIP named after a known set (homebrew that borrows "neodrift.zip"): the set's
+   checksums are known and not one of its files is in the ZIP. It must not be shown under the known game's title */
+bool cart_borrowed_name(const char *zip_path, const char *set)
+{
+    const CartLayout *L = find_layout(cart_canonical_set(set));
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    if (!L || !mz_zip_reader_init_file(&z, zip_path, 0)) return false;
+    int known = 0, files = 0;
+    bool any = false;
+    for (int k = 0; k < L->count; k++) known += cart_loads[L->first + k].crc != 0;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && !any; i++) {
+        mz_zip_archive_file_stat st;
+        if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_is_directory) continue;
+        files++;
+        for (int k = 0; k < L->count && !any; k++) any = st.m_crc32 && cart_loads[L->first + k].crc == st.m_crc32;
+    }
+    mz_zip_reader_end(&z);
+    return known && files && !any;
+}
+
 /* Kizuna's shared program ROM, in the two layouts used by ZIP and NeoBuilder. */
 #define KIZUNA_P_SIZE 0x200000
 #define KIZUNA_ZIP_P_CRC 0x75d2b3deu
