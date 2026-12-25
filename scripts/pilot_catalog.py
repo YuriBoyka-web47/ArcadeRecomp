@@ -38,8 +38,6 @@ def revision_of(game):
 def sets_of(game):
     """The ROM sets the game's module plays, its own first: (set, checksum of its first program file)"""
     cfg = gamecfg.load(game)
-    if cfg.get("extra_set"):
-        raise ValueError(f"{game} needs a second ROM set: not for a ZIP-only title")
     listed = [(cfg["rom_set"], cfg["program"])]
     for line in cfg.get("other_set", "").split(" || "):
         parts = [p.strip() for p in line.split("|")]
@@ -53,7 +51,7 @@ def generate(catalog, listed, output):
     root = {g.get("name"): g for g in ElementTree.parse(catalog).getroot().findall("game")}
     parts, sets, table, seen = "", "", "", {}
     for name, revision, count, version, play in titles(listed):
-        rows = ""
+        rows, second = "", gamecfg.load(name).get("extra_set", "")   # (a game that reads another game's files too)
         for n, (rom_set, first) in enumerate(sets_of(name)):
             game = root.get(rom_set)
             if game is None:
@@ -64,8 +62,11 @@ def generate(catalog, listed, output):
                 raise ValueError(f"{name}: the catalog has {text}, {len(entries)} files; review pilot_titles.txt")
             if any(not 0 < size <= LIMIT or not 0 <= crc <= 0xffffffff or not re.fullmatch(r"[A-Za-z0-9_.+ -]+", part) for part, size, crc in entries):
                 raise ValueError(f"Invalid {rom_set} entry")
-            # (the first program file is of this title alone: a ZIP is never taken for two games by it)
-            if seen.setdefault(first, name) != name:
+            if second:
+                entries += [(r.attrib["name"], int(r.attrib["size"]), int(r.attrib["crc"], 16)) for r in root[second].findall("rom")]
+            # (the first program file is of this title alone: a ZIP is never taken for two games by it. A title with a
+            # second set shares it with the game it is made from, and is only offered when everything is there)
+            elif seen.setdefault(first, name) != name:
                 raise ValueError(f"{name} and {seen[first]} have the same first program file")
             entries.sort(key=lambda e: e[2] != first)
             if entries[0][2] != first:
@@ -78,7 +79,7 @@ def generate(catalog, listed, output):
             parts += f"inline constexpr Part ag_{name}_{n}_parts[] = {{\n{lines}}};\n"
             rows += f'    {{"{rom_set}", "{text}", "{game.get("cloneof") or ""}", ag_{name}_{n}_parts, {len(had)}}},\n'
         sets += f"inline constexpr Set ag_{name}_sets[] = {{\n{rows}}};\n"
-        table += f'    {{"{name}", "{revision}", {version}, ag_{name}_sets, {n + 1}, {str(play == "either").lower()}}},\n'
+        table += f'    {{"{name}", "{revision}", {version}, ag_{name}_sets, {n + 1}, {str(play == "either").lower()}, {str(bool(second)).lower()}}},\n'
     Path(output).write_text(f"{parts}{sets}inline constexpr Title titles[] = {{\n{table}}};\n", encoding="ascii")
 
 

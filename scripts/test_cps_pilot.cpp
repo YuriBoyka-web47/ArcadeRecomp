@@ -38,13 +38,20 @@ static void releases()
     Lacks why;
     zip(dir + "/gameu.zip", {usa});
     assert(is("gameu.zip", &why) == Result::incomplete && why.set == &sets[0] && why.part == &u[1] && !why.parent_there);
-    assert(need(t, Result::incomplete, why, dir + "/gameu.zip") == "ZIP game.zip beside gameu.zip");
+    assert(need(t, Result::incomplete, why, dir + "/gameu.zip") == "ZIP game.zip too, the main version of this game");
     zip(dir + "/game.zip", {shared, world});
     assert(is("gameu.zip") == Result::ready && is("game.zip") == Result::ready);
     zip(dir + "/game.zip", {world});
     assert(is("game.zip", &why) == Result::incomplete && why.set == &sets[1]);
     assert(need(t, Result::incomplete, why, dir + "/game.zip") == "complete World 1 ZIP (s.13 is not in it)");
     assert(is("gameu.zip", &why) == Result::incomplete && why.parent_there);
+    // Its files in two folders: joined into one whole ZIP, and not when one is nowhere
+    const std::string apart = root + "/two releases/far.bin", whole = dir + "/whole.zip";
+    zip(apart, {shared, japan});
+    fs::remove(fs::u8path(dir + "/game.zip"));
+    assert(join(sets[0], {dir + "/gameu.zip", apart}, whole) && is("whole.zip") == Result::ready);
+    assert(!join(sets[1], {dir + "/gameu.zip", apart}, dir + "/no.zip") && !fs::exists(fs::u8path(dir + "/no.zip")) && !fs::exists(fs::u8path(dir + "/no.zip.part")));
+    fs::remove(fs::u8path(whole));
     zip(dir + "/game.zip", {shared, japan});    // the parent of this collection is another release: it still has the shared file
     assert(is("gameu.zip") == Result::ready);
     assert(is("game.zip", &why) == Result::incomplete && why.part == &w[0]);
@@ -59,7 +66,7 @@ static void releases()
         for (size_t i = 0; i < one.count; ++i) assert(one.sets[i].count > 5);
     }
     assert(named("C:/games/SFA3U.ZIP") == find("sfa3") && named("a/punisher.zip") == find("punisher") && named("a/19xx.zip") == find("x19xx"));
-    assert(!named("a/unknown.zip") && !named("a/.zip") && !find("vsav_definitive"));
+    assert(!named("a/unknown.zip") && !named("a/.zip") && find("vsav_definitive")->second && named("a/vsavj.zip") == find("vampire_savior"));
 }
 
 int main(int argc, char **argv)

@@ -1,5 +1,5 @@
 # The games that play straight from their ZIP: the one list, read by both CMake builds, the launcher (through
-# pilot_catalog.py) and the pilot scripts. Every game of cps2recomp is here, except vsav_definitive, which needs a second set.
+# pilot_catalog.py) and the pilot scripts. Every game of cps2recomp is here.
 # id: the folder below cps2recomp/games and the name of its settings: never changed for a game that is out. The module is
 #     runtime/ag-<id>-v<interface>.dll, its entry ag_<id>_run_v<interface>.
 # play: "offline": reviewed, and only ever played from its ZIP. "either": played from its ZIP too, but when the player has
@@ -64,6 +64,7 @@ vampj | Japan 940705 | 21 | 1 | either
 vhunt2 | Japan 970929 | 21 | 1 | either
 vhuntj | Japan 950316 | 21 | 1 | either
 vsav2 | Japan 970913 | 21 | 1 | either
+vsav_definitive | Japan 970519 | 21 | 1 | either
 vsavu | USA 970519 | 21 | 1 | either
 x19xx | USA 951207 | 17 | 1 | either
 xmcota | Europe 950331 | 21 | 1 | either

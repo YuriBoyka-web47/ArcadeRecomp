@@ -419,7 +419,7 @@ std::vector<const ag::pilot::Title *> titles_of(const std::string &zip, bool by_
     std::vector<const ag::pilot::Title *> of;
     const auto have = zip_checksums(zip);
     for (const auto &t : ag::pilot::titles)
-        for (size_t i = 0; i < t.count; i++) {
+        for (size_t i = 0; i < t.count && !t.second; i++) {
             char hex[16];
             snprintf(hex, sizeof hex, "%08x", (unsigned)t.sets[i].parts[0].crc);
             if (have.count(hex)) { of.push_back(&t); break; }
@@ -597,10 +597,52 @@ bool module_starts(const ag::pilot::Title &t)
 }
 #endif
 /* look: false = only what is known already (at the start, before the window is there); the rest is said to be "Checking" */
-void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, std::vector<std::string> &watch, bool look)
+#ifdef AG_CPS_PILOT
+/* the game's files are spread over several of the ZIPs found (a split set in two folders, a game that needs two): one
+   whole ZIP of them, made in the cache. make false: only one that was made before and still holds. "": not all is there */
+std::string joined_zip(const ag::pilot::Title &t, const std::vector<std::string> &zips, bool make, std::map<std::string, std::vector<std::string>> &made)
+{
+    std::map<std::string, std::string> where;   /* checksum -> the first ZIP with it */
+    for (const auto &z : zips) if (z.rfind(unpacked_dir(), 0) != 0 || z.find("/joined-") == std::string::npos)
+        for (const auto &c : zip_checksums(z)) where.emplace(c, z);
+    for (size_t i = 0; i < t.count; i++) {
+        std::vector<std::string> from;
+        bool all = true;
+        for (size_t n = 0; n < t.sets[i].count && all; n++) {
+            char hex[16];
+            snprintf(hex, sizeof hex, "%08x", (unsigned)t.sets[i].parts[n].crc);
+            const auto at = where.find(hex);
+            all = at != where.end();
+            if (all) ag::discovery::append(from, at->second);
+        }
+        if (!all) continue;
+        std::string mark = std::string(t.sets[i].name) + "\n";
+        for (const auto &f : from) {
+            struct stat st;
+            if (stat(f.c_str(), &st)) return "";
+            mark += f + "\t" + std::to_string((long long)st.st_size) + "\t" + std::to_string((long long)st.st_mtime) + "\n";
+        }
+        const std::string dir = unpacked_dir() + "/joined-" + t.id, zip = dir + "/" + t.sets[i].name + ".zip", list = dir + "/made from.txt";
+        std::string old;
+        if (FILE *f = fopen(list.c_str(), "rb")) { char b[8192]; old.assign(b, fread(b, 1, sizeof b, f)); fclose(f); }
+        if (old != mark || !exists(zip)) {
+            if (!make) return "";
+            remove_tree(dir);
+            mkdirs(dir);
+            if (!ag::pilot::join(t.sets[i], from, zip)) continue;
+            if (FILE *f = fopen(list.c_str(), "wb")) { fwrite(mark.data(), 1, mark.size(), f); fclose(f); }
+            launcher_log("joined %s from %d files", zip.c_str(), (int)from.size());
+        }
+        for (const auto &f : from) made[f].push_back(zip);
+        return zip;
+    }
+    return "";
+}
+#endif
+void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, std::vector<std::string> &watch, bool look, std::map<std::string, std::vector<std::string>> &made)
 {
 #ifndef AG_CPS_PILOT
-    (void)look;
+    (void)look; (void)made;
 #endif
     Found all;
     for (const auto &dir : { cps_dir(), cps_dir() + "/roms" }) {
@@ -640,9 +682,17 @@ void scan_cps(const Found &walked, std::vector<Game> &out, std::string &note, st
     if (look && g_recheck.exchange(false)) g_ready.clear();
     g_ready.begin();
     std::set<std::string> taken;
+    // (a game that needs the files of two: only when both are there, never as something missing)
+    for (const auto &t : ag::pilot::titles) if (t.second && cps_name(t.id) && !by_program.count(t.id)) copies[ag::prepare::identity(t)].first = &t;
     for (const auto &[id, c] : copies) {
         const auto &[title, files] = c;
-        const auto answer = ag::prepare::prepare(*title, files, g_ready, look, module_starts, []() { return g_scan_stop.load(); });
+        auto stop = []() { return g_scan_stop.load(); };
+        auto answer = ag::prepare::prepare(*title, files, g_ready, look, module_starts, stop);
+        if (files.empty() || !answer.checked || (!answer.need.empty() && answer.need != ag::pilot::no_runtime)) {
+            const auto whole = stop() ? "" : joined_zip(*title, all.zips, look, made);
+            if (!whole.empty()) answer = ag::prepare::prepare(*title, { whole }, g_ready, look, module_starts, stop);
+            else if (files.empty()) continue;
+        }
         const auto *name = cps_name(title->id);
         Game g;
         g.standalone = true;
@@ -850,7 +900,8 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
         }
         for (auto &d : loose) take(d, true);
     }
-    scan_cps(found, r.games, r.note, r.watch, behind);
+    scan_cps(found, r.games, r.note, r.watch, behind, r.unpacked);
+    r.unknown.erase(std::remove_if(r.unknown.begin(), r.unknown.end(), [&](const std::string &p) { return r.unpacked.count(p) != 0; }), r.unknown.end());
     for (size_t i = 0; i < r.games.size(); i++) r.games[i].order = (int)i;
     std::sort(r.games.begin(), r.games.end(), [](const Game &a, const Game &b) { return lower(a.title) < lower(b.title); });
     return r;
@@ -3536,7 +3587,6 @@ std::string lack_text(const Game &g)
         return "The launcher's own file for this game is not in its runtime folder. Unpack the whole Arcade Launcher folder again, then choose Retry.";
     case Lack::unsupported: return "This launcher does not play this set by itself yet. It plays with a game program of its own, " + g.need + ".";
     case Lack::incomplete:
-        if (g.need.find(" beside ") != std::string::npos) return "It needs the " + g.need + ": the rest of the game is in it. Copy it into the same folder, then choose Rescan.";
         return "It needs the " + g.need + ". Add that file, or put it in the games folder and choose Rescan.";
     default: return "";
     }
@@ -3656,11 +3706,13 @@ void add_paths(const std::vector<std::string> &paths)
 #ifdef AG_CPS_PILOT
                 if (!at && !cps && ext_of(f) == "zip") for (const auto *t : titles_of(f)) if (!cps) cps = cps_name(t->id);   /* (another release, or a broken copy, of a game that is there) */
 #endif
+                if (cps) for (auto &g : g_games) if (!at && g.sys == Sys::CPS && g.set == cps->program && !g.need.empty()) at = &g;   /* (a part of a game that needs one more) */
+                if (at) cps = nullptr;
                 if (cps) { bad_files.push_back(f); add(std::string(cps->title) + " is already in your list."); continue; }   /* (another copy) */
                 if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : " is not a game this launcher plays yet. " + std::string(PLAYS))); continue; }
                 if (!at->need.empty()) {
                     if (first_need.empty()) first_need = at->key();
-                    if (at->standalone) { add(name + " needs " + at->need + "."); continue; }
+                    if (at->standalone) { add(at->title + " needs the " + at->need + "."); continue; }
                     add(name + " is " + at->title + ". It still needs " + at->need + (at->program.empty() ? " (the game's own program)." : " (its ROM set)."));
                     continue;
                 }
@@ -5261,7 +5313,7 @@ int gui_main(const char *argv0)
                       "Paste your game files here, as they are (do not unpack them):\r\n"
 #ifdef AG_CPS_PILOT
                       "  - Capcom CPS-1 and CPS-2 games: the game's .zip (for example dino.zip, ffight.zip, sfa3.zip)\r\n"
-                      "    If the launcher asks for a second .zip, it is the main version of the same game: put it here too\r\n"
+                      "    If the launcher asks for a second .zip, it is the main version of the same game: add it too\r\n"
 #endif
                       "  - Neo Geo games: the game's .zip (for example kof97.zip). The system file neogeo.zip is not needed for most\r\n"
                       "  - Neo Geo CD games: the game's folder or disc image\r\n\r\n"

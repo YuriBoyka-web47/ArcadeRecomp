@@ -135,7 +135,7 @@ int main(int argc, char **argv)
     // A split set counts for its parent's ZIP too: changed or gone there, it is looked at again
     index.clear();
     zip(a, {one});
-    assert(ask(index, {a}, true, half).need == "ZIP parent.zip beside fixture.zip");
+    assert(ask(index, {a}, true, half).need == "ZIP parent.zip too, the main version of this game");
     zip(root + "/my games/parent.zip", {two});
     assert(ask(index, {a}, true, half).need.empty() && ask(index, {a}, false, half).checked);
     zip(root + "/my games/parent.zip", {bad});

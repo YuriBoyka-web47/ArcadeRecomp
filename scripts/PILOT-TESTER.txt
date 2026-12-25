@@ -25,8 +25,8 @@ PLAY
 
 IF A GAME IS NOT READY
  The tab "Missing" says what it needs. The two usual reasons:
- - "ZIP sfa3.zip beside ...": your ZIP holds only a part of the game, and the
-   rest is in the ZIP of its main version. Put that one in the same folder.
+ - "ZIP sfa3.zip too, the main version of this game": your ZIP holds only a
+   part of the game. Add that ZIP as well; any folder will do.
  - "release this launcher plays: ...": your ZIP is good, but of a release
    of the game that is not supported. The releases that are, are named.
  Files that are not a game for this launcher are named when you add a folder.

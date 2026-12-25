@@ -2,7 +2,7 @@
 
 **Not a release.** A ZIP-only offline test that began with two sets, dino
 (World 930201) and ffight (World, set 1), and now has every game of
-cps2recomp but one (04A.1-H below). They are listed in
+cps2recomp (04A.1-H below). They are listed in
 `scripts/pilot_titles.txt`. Normal builds leave AG_CPS_PILOT off. No game data or
 translated code is needed to compile. The launcher runs a second copy of
 itself with a fixed, packaged interpreter DLL for each game, not a game executable. The
@@ -156,8 +156,7 @@ and games in a folder that were not found or not explained.
 (translator, its scripts and headers, Python, TinyCC) and both scripts start
 each of them without the developer's PATH. A package without them stops.
 
-**All Capcom games.** `pilot_titles.txt` has every game of cps2recomp but
-`vsav_definitive` (it needs two sets). `pilot_catalog.py` takes the sets each
+**All Capcom games.** `pilot_titles.txt` has every game of cps2recomp. `pilot_catalog.py` takes the sets each
 one plays from its `game.cfg` and their files from the dat. dino and ffight
 stay as reviewed ("offline": never paired with a program). The others are
 "either": when the player has the game's own program and the ZIP it was made
@@ -167,7 +166,9 @@ from, that is used, because it plays online.
 belongs to one game only (the generator checks that). A merged ZIP can hold
 several games. Only when none is in it, the name counts. The other files may
 be in a ZIP beside it named after another release or the parent ("split"
-sets). Every file is read and checked before the game counts as ready.
+sets). When they are in other folders, the launcher makes one whole ZIP of
+them in its cache. `vsav_definitive`, which needs the files of Vampire Savior
+and Vampire Savior 2, is offered in that way when both are there. Every file is read and checked before the game counts as ready.
 
 **What it says.** An incomplete ZIP: the first file that is not in it, or the
 parent ZIP to put beside it. Another release: the releases that are played.

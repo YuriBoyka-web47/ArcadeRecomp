@@ -18,6 +18,7 @@ struct Title {
     const Set *sets;
     size_t count;
     bool program = false;   // the player's own program of this game may be used in its place ("either")
+    bool second = false;    // needs the files of another game too: offered only when all are there, in one ZIP made of them
 };
 #include "ag_cps_titles.inc"
 
@@ -35,9 +36,9 @@ inline std::string stem(const std::string &path)
 inline const Title *named(const std::string &path)
 {
     const auto name = stem(path);
-    for (const auto &t : titles) for (size_t i = 0; i < t.count; ++i) if (name == t.sets[i].name) return &t;
+    for (const auto &t : titles) for (size_t i = 0; i < t.count && !t.second; ++i) if (name == t.sets[i].name) return &t;
     if (const auto *t = find(name)) return t;
-    if (!name.empty()) for (const auto &t : titles) for (size_t i = 0; i < t.count; ++i) if (name == t.sets[i].parent) return &t;
+    if (!name.empty()) for (const auto &t : titles) for (size_t i = 0; i < t.count && !t.second; ++i) if (name == t.sets[i].parent) return &t;
     return nullptr;
 }
 
@@ -91,6 +92,45 @@ inline Result validate(const std::string &path, const Title &t, Lacks *why = nul
     return best;
 }
 
+// One whole ZIP of a release whose files are in several (a split set in two folders, a game that needs two sets): copied
+// as they are packed, under the names of the catalog. False when a file is in none of them, or it cannot be written.
+inline bool join(const Set &s, const std::vector<std::string> &from, const std::string &to)
+{
+    std::vector<std::unique_ptr<mz_zip_archive>> open;
+    struct Close { std::vector<std::unique_ptr<mz_zip_archive>> &o; ~Close() { for (auto &z : o) mz_zip_reader_end(z.get()); } } close{open};
+    for (const auto &f : from) {
+        auto z = std::make_unique<mz_zip_archive>();
+        mz_zip_zero_struct(z.get());
+        if (mz_zip_reader_init_file(z.get(), f.c_str(), 0)) open.push_back(std::move(z));
+    }
+    const std::string part = to + ".part";
+    mz_zip_archive out{};
+    if (!mz_zip_writer_init_file(&out, part.c_str(), 0)) return false;
+    bool ok = true;
+    std::vector<unsigned char> bytes;
+    for (size_t n = 0; n < s.count && ok; ++n) {
+        const auto &p = s.parts[n];
+        ok = false;
+        for (auto &z : open) {
+            for (mz_uint i = 0; i < mz_zip_reader_get_num_files(z.get()) && !ok; ++i) {
+                mz_zip_archive_file_stat info{};
+                if (!mz_zip_reader_file_stat(z.get(), i, &info) || info.m_crc32 != p.crc || info.m_uncomp_size != p.size) continue;
+                bytes.resize(p.size);
+                if (!mz_zip_reader_extract_to_mem(z.get(), i, bytes.data(), bytes.size(), 0)) continue;
+                const std::string name = std::to_string(n) + "/" + p.name;   // (two sets may have files of one name)
+                ok = mz_zip_writer_add_mem(&out, name.c_str(), bytes.data(), bytes.size(), 1);
+            }
+            if (ok) break;
+        }
+    }
+    ok = mz_zip_writer_finalize_archive(&out) && ok;
+    mz_zip_writer_end(&out);
+    std::error_code ec;
+    if (ok) std::filesystem::rename(std::filesystem::u8path(part), std::filesystem::u8path(to), ec);
+    if (!ok || ec) { std::filesystem::remove(std::filesystem::u8path(part), ec); return false; }
+    return true;
+}
+
 inline std::string module(const Title &t)
 {
     auto file = discovery::checked(paths::runtime() + "/ag-" + t.id + "-v" + std::to_string(t.version) + ".dll");
@@ -108,7 +148,7 @@ inline std::string need(const Title &t, Result result, const Lacks &why = {}, co
     switch (result) {
     case Result::ready: return module(t).empty() ? no_runtime : "";
     case Result::incomplete:
-        if (*s.parent && !why.parent_there && why.part) return std::string("ZIP ") + s.parent + ".zip beside " + zip;
+        if (*s.parent && !why.parent_there && why.part) return std::string("ZIP ") + s.parent + ".zip too, the main version of this game";
         return std::string("complete ") + s.revision + " ZIP" + (why.part && *why.part->name ? std::string(" (") + why.part->name + " is not in it)" : "");
     case Result::other: {
         std::string text = "release this launcher plays: ";

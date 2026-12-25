@@ -58,6 +58,7 @@ extern "C" int ag_cps_worker(int argc, char **argv)
     const std::string prefix = keep + (test ? "/test-" : "/");
     std::vector<std::string> words = {plat_exe_path(), "--rom", zip, "--eeprom", prefix + "eeprom.bin",
                                       "--settings", prefix + "settings.ini"};
+    if (title->second) words.insert(words.end(), {"--rom2", zip});
     if (test) words.insert(words.end(), {"--headless", "--frames", "600", "--mute", "--stats"});
     if (play && argc == 6) words.push_back("--fullscreen");
     std::vector<char *> args;
