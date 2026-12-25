@@ -1377,15 +1377,19 @@ bool has_progress(const Game &g)
 bool offline_only(const Game &g)
 {
     if (!g.standalone) return false;
-    const auto *t = ag::pilot::find(g.set);
-    return !t || !t->online;
+#ifdef AG_CPS_PILOT
+    if (const auto *t = ag::pilot::find(g.set)) return !t->online;
+#endif
+    return true;
 }
 /* the file with a CPS game's code: its program, or its part of this launcher */
 std::string cps_code(const Game &g)
 {
     if (!g.standalone) return g.program;
-    const auto *t = ag::pilot::find(g.set);
-    return t ? ag::pilot::module(*t) : "";
+#ifdef AG_CPS_PILOT
+    if (const auto *t = ag::pilot::find(g.set)) return ag::pilot::module(*t);
+#endif
+    return "";
 }
 void pictures_look_again();
 void online_options_page();
