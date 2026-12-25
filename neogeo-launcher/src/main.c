@@ -701,6 +701,7 @@ int  present_state_slot(void);
 void present_state_slot_step(int d);
 void present_state_done(int action, bool ok, const char *msg);
 void present_auto_load_state(void);
+void present_continue(void);
 void present_notify(const char *msg);
 void present_wait(const char *line, const char *code);   /* the wait for the other player, kept on screen; NULL: gone */
 void present_ask(const char *name);                      /* hosting: a player asks to come in ("" if nameless); NULL: nobody */
@@ -720,7 +721,7 @@ int main(int argc, char **argv)
     }
 #endif
     SDL_SetMainReady();
-    bool restarting = getenv("NGL_GAME_RESTART") != NULL;
+    bool restarting = getenv("NGL_GAME_RESTART") != NULL, go_on = false;
     if (getenv("NGL_WIDE")) { video_wide_margin = atoi(getenv("NGL_WIDE")); video_wide_always = true; }   /* test: the wider view, columns more at each side */
     if (getenv("NGL_WIDE_HUD")) video_wide_hud = atoi(getenv("NGL_WIDE_HUD"));   /* test, with NGL_WIDE: 0 keeps the game's display in the middle */
     if (restarting) plat_unsetenv("NGL_GAME_RESTART");
@@ -765,6 +766,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--aot-strict-68k")) strict_68k = true;
         else if (!strcmp(argv[i], "--interpreter")) force_interp = true;
         else if (!strcmp(argv[i], "--no-auto-recomp")) auto_recomp = false;
+        else if (!strcmp(argv[i], "--continue")) go_on = true;   /* where the game was when it was closed */
         else if (!strcmp(argv[i], "--learn") && i + 1 < argc) learn_dir = argv[++i];
         else if (!strcmp(argv[i], "--print-id")) print_id = true;
         else if (!strcmp(argv[i], "--list-disc-files")) list_files = true;
@@ -1363,7 +1365,8 @@ int main(int argc, char **argv)
         return 1;
     }
     if (present_open(disc, scale, fullscreen) != 0) return 1;   /* present.cpp: OpenGL, shaders, menu */
-    if (!restarting) present_auto_load_state();
+    if (!restarting && !net_on) { if (go_on) present_continue(); else present_auto_load_state(); }
+    const uint64_t first_frame = ng->frame;
 
     SDL_AudioSpec want = { 0 }, have;
     want.freq = sound_output_rate();
@@ -1440,7 +1443,7 @@ int main(int argc, char **argv)
                 if (sc == SDL_SCANCODE_F12) save_ppm("arcade-games_screenshot.ppm");
                 if (!present_menu_active()) {
                     if (sc == SDL_SCANCODE_F5) state_action = 3;
-                    if (sc == SDL_SCANCODE_F8) state_action = 4;
+                    if (sc == SDL_SCANCODE_F9 || sc == SDL_SCANCODE_F8) state_action = 4;   /* F9 as in the CPS games; F8 as before */
                     if (sc == SDL_SCANCODE_F6) present_state_slot_step(-1);
                     if (sc == SDL_SCANCODE_F7) present_state_slot_step(1);
                 }
@@ -1643,6 +1646,9 @@ int main(int argc, char **argv)
             else if (now - next > 100) next = now;
         } else next = now_ms();
     }
+    /* where the player is when the game is closed: for the launcher's Continue. Not a start that went straight back out */
+    if (!net_on && !restart && ng->frame >= first_frame + 600 && !state_save(state_slot_path(STATE_AUTO)))
+        port_log("progress was not saved: %s\n", state_error());
     if (ngl_net_active()) ngl_net_end();          /* the other player is told */
     plat_focus_before_close(!restart && !quit_all);   /* Windows: back to the library window (issue #40) */
     present_close();

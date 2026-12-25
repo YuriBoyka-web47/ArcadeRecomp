@@ -1366,6 +1366,12 @@ SDL_Window *g_win = nullptr;   /* the library window */
 bool g_library_hidden = false;   /* hidden once for the running game; the game shows it again when it ends */
 #endif
 std::string last_picture_file(const Game &g);
+/* was the game kept where it was when it was closed? (Continue) A CPS program of the player's own keeps nothing */
+bool has_progress(const Game &g)
+{
+    if (g.sys == Sys::CPS) return g.standalone && exists(ag::paths::cps_settings() + "/" + g.set + "/auto.bin");
+    return !g.id.empty() && exists(ag::paths::states() + "/" + g.id + "/slot0.state");
+}
 void pictures_look_again();
 void online_options_page();
 void online_name_page();
@@ -1392,8 +1398,9 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
         const std::string keep = ag::paths::cps_settings() + "/" + g.set;
         mkdirs(keep);
         if (g.standalone) {
-            if (!extra.empty()) return;  // offline pilot only
+            if (!extra.empty() && extra != std::vector<std::string>{ "--continue" }) return;  // offline pilot only
             args = { g_exe, "--ag-cps", "play", g.set, g.path };
+            if (extra.empty() && g_cfg.auto_load_state && has_progress(g)) args.push_back("--continue");
         } else args = { g.program, "--rom", g.path, "--eeprom", keep + "/eeprom.bin", "--settings", keep + "/settings.ini" };
         log = keep + "/game.log";
     }
@@ -1809,7 +1816,7 @@ void settings_page()
         rows.push_back(neoui::choice("AUTO-LOAD LAST SAVE STATE", { "OFF", "ON" },
                                      []() { return g_cfg.auto_load_state ? 1 : 0; },
                                      [](int v) { g_cfg.auto_load_state = v != 0; save_settings(); },
-                                     "resume from the newest usable save state when starting a game"));
+                                     "go on from the newest save when starting a game, also the one made when you closed it"));
         rows.push_back(neoui::choice("AUTO-RETRANSLATE OLD GAMES", { "OFF", "ON" },
                                      []() { return g_cfg.auto_retranslate ? 1 : 0; },
                                      [](int v) {
@@ -3096,6 +3103,8 @@ void game_options_page(const std::string &path)
             return rows;
         }
         rows.push_back(neoui::action("PLAY", [path]() { play(path, false); }));
+        if (has_progress(g))
+            rows.push_back(neoui::action("CONTINUE", [path]() { play(path, false, { "--continue" }); }, "Goes on from where you were when you closed the game."));
         rows.push_back(neoui::page_row("GAME ARTWORK", [g]() { game_art_page(g); },
                                        "Set a portrait cover and a separate widescreen banner for this game."));
         if (g.standalone) {
@@ -4987,10 +4996,14 @@ void draw_shell(bool home, ImDrawList *dl, ImVec2 pos, ImVec2 size, float s, Uin
                 else after=[key](){play(key,false);};
             }
             if(ready){
-                float px=tx+(historyView?10:23);
+                float px=tx+(historyView?10:23);   /* (the triangle of Play) */
                 dl->AddTriangleFilled(p(px,by+10),p(px,by+24),p(px+11,by+17),IM_COL32_BLACK);
             }
             float bx=tx+112;
+            if(ready&&has_progress(g)){
+                if(btn(bx,by,104,34,"Continue"))after=[key](){play(key,false,{"--continue"});};
+                bx+=112;
+            }
             if((need&&lack_of(g)!=Lack::runtime)||bad){
                 if(btn(bx,by,80,34,"Rescan"))after=[](){look_again();};
                 bx+=88;

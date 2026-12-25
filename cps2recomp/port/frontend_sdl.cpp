@@ -671,7 +671,14 @@ int RunWindowed(Port &port) {
         }
         std::string error;
         const std::string path = port.StatePath(port.menu.Slot());
-        if (!(save ? port.SaveState(path, error) : port.LoadState(path, error))) {
+        const std::string slot = "SLOT " + std::to_string(port.menu.Slot());
+        std::error_code missing;
+        if (!save && !std::filesystem::exists(std::filesystem::u8path(path), missing)) {
+            port.Say(slot + " IS EMPTY");
+        } else if (save ? port.SaveState(path, error) : port.LoadState(path, error)) {
+            port.Say((save ? "SAVED TO " : "LOADED ") + slot);
+        } else {
+            port.Say(slot + (save ? " COULD NOT BE SAVED" : " CANNOT BE LOADED"));
             fprintf(stderr, "state %d: %s\n", port.menu.Slot(), error.c_str());
         }
     };
@@ -979,13 +986,17 @@ int RunWindowed(Port &port) {
                     openedByT = port.typing ? SDL_GetTicks() : 0;
                 } else if (multi && !port.menu.IsOpen() && ev.key.scancode == SDL_SCANCODE_N && !ev.key.repeat) {
                     port.Key('n');
-                } else if (ev.key.scancode == SDL_SCANCODE_F5 || ev.key.scancode == SDL_SCANCODE_F9) {
-                    // F5 keeps the game in the slot, F9 goes back to it; F6 / F7: the slot before, the next
-                    if (!port.menu.IsOpen()) {
+                } else if (ev.key.scancode == SDL_SCANCODE_F5 || ev.key.scancode == SDL_SCANCODE_F9 || ev.key.scancode == SDL_SCANCODE_F8) {
+                    // F5 keeps the game in the slot, F9 goes back to it (F8 too, as the Neo Geo games had it); F6 / F7: the
+                    // slot before, the next
+                    if (!port.menu.IsOpen() && !ev.key.repeat) {
                         quickState(ev.key.scancode == SDL_SCANCODE_F5);
                     }
                 } else if (ev.key.scancode == SDL_SCANCODE_F6 || ev.key.scancode == SDL_SCANCODE_F7) {
                     port.menu.SetSlot(port.menu.Slot() + (ev.key.scancode == SDL_SCANCODE_F7 ? 1 : -1));
+                    if (!port.net) {
+                        port.Say("SLOT " + std::to_string(port.menu.Slot()));
+                    }
                 } else if (!port.menu.IsOpen() && ev.key.scancode == SDL_SCANCODE_P && !ev.key.repeat) {
                     port.Key('p'); // stops the game, and starts it again
                 } else if (!port.menu.IsOpen() && ev.key.scancode == SDL_SCANCODE_O) {

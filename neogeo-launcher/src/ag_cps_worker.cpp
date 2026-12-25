@@ -9,13 +9,18 @@
 extern "C" int ag_cps_worker(int argc, char **argv)
 {
     namespace fs = std::filesystem;
-    // check <game>, test <game> <zip>, play <game> <zip> [--fullscreen]; the game is one of the reviewed list
+    // check <game>, test <game> <zip>, play <game> <zip> [--fullscreen] [--continue]; the game is one of the reviewed list
     if (argc < 4) return 2;
     const std::string mode = argv[2];
     const auto *title = ag::pilot::find(argv[3]);
     const bool probe = mode == "check" && argc == 4;
     const bool test = mode == "test" && argc == 5;
-    const bool play = mode == "play" && (argc == 5 || (argc == 6 && !strcmp(argv[5], "--fullscreen")));
+    bool play = mode == "play" && argc >= 5, full = false, go_on = false;
+    for (int i = 5; i < argc; ++i) {
+        bool &option = !strcmp(argv[i], "--continue") ? go_on : full;
+        if (option || (strcmp(argv[i], "--continue") && strcmp(argv[i], "--fullscreen"))) play = false;
+        option = true;
+    }
     if (!title || (!probe && !test && !play)) return 2;
     auto fail = [play](int status, const char *message) {
         fprintf(stderr, "Arcade Games: %s\n", message);
@@ -60,7 +65,8 @@ extern "C" int ag_cps_worker(int argc, char **argv)
                                       "--settings", prefix + "settings.ini"};
     if (title->second) words.insert(words.end(), {"--rom2", zip});
     if (test) words.insert(words.end(), {"--headless", "--frames", "600", "--mute", "--stats"});
-    if (play && argc == 6) words.push_back("--fullscreen");
+    if (play && full) words.push_back("--fullscreen");
+    if (play && go_on) words.insert(words.end(), {"--state-load", "0:" + prefix + "auto.bin", "--continue"});
     std::vector<char *> args;
     for (auto &w : words) args.push_back(w.data());
     args.push_back(nullptr);

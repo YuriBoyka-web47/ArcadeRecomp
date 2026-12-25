@@ -68,6 +68,7 @@ int present_state_slot(void);
 void present_state_slot_step(int d);
 void present_state_done(int action, bool ok, const char *msg);
 void present_auto_load_state(void);
+void present_continue(void);
 void present_notify(const char *msg);
 void present_wait(const char *line, const char *code);
 void present_ask(const char *name);
@@ -222,7 +223,7 @@ void play_time_tick()
 }
 
 int menu_action = 0;              /* 1 quit, 2 restart, 3 save state, 4 load state (slot: state_slot), 5 quit all */
-int state_slot = 1;               /* 1..STATE_SLOTS; also used by F5/F8 */
+int state_slot = 1;               /* 1..STATE_SLOTS; also used by F5/F9 */
 std::vector<std::string> slot_desc;   /* "2026-11-30 11:42" or "EMPTY", refreshed when the pages open */
 bool menu_dirty = false;          /* settings changed while the menu was open */
 std::string toast;
@@ -1186,7 +1187,7 @@ void states_page(bool save)
             rows.push_back(r);
         }
         return rows;
-    }, nullptr, "", []() { return std::string("F5: save     F8: load"); });
+    }, nullptr, "", []() { return std::string("F5: save     F9: load     F6 / F7: slot"); });
     menu.pages.back().sel = state_slot - 1;
 }
 
@@ -1207,7 +1208,7 @@ void main_page()
     auto run = [](int action) { return [action](int) { menu_action = action; }; };
     menu.commands = {
         { "Save", "Saves the game in the slot shown, over what is in it. F5 does the same.", run(3), nullptr },
-        { "Load", "Goes back to what is saved in the slot shown. F8 does the same.", [saved](int) {
+        { "Load", "Goes back to what is saved in the slot shown. F9 does the same.", [saved](int) {
             if (saved(state_slot)) menu_action = 4; else menu.say("Nothing is saved in slot " + std::to_string(state_slot) + ".");
         }, nullptr },
         { "Slot", "The slot that Save and Load use.", [](int d) { state_slot = (state_slot - 1 + d + STATE_SLOTS) % STATE_SLOTS + 1; },
@@ -1615,11 +1616,20 @@ void present_auto_load_state(void)
 {
     if (!cfg.auto_load_state) return;
     int slot = state_load_latest();
-    if (slot > 0) {
+    if (slot >= 0) {
+        if (slot == STATE_AUTO) { say("CONTINUED WHERE YOU LEFT OFF"); return; }
         state_slot = slot;
         port_log("Auto-loaded save state slot %d at frame %llu\n", slot, (unsigned long long)ng->frame);
         present_state_done(4, true, nullptr);
-    } else if (slot < 0) say("COULD NOT AUTO-LOAD A SAVE STATE");
+    } else if (slot == -1) say("COULD NOT AUTO-LOAD A SAVE STATE");
+}
+
+/* the launcher's Continue */
+void present_continue(void)
+{
+    const bool ok = state_load(state_slot_path(STATE_AUTO));
+    if (!ok) port_log("continue: %s\n", state_error());
+    say(ok ? "CONTINUED WHERE YOU LEFT OFF" : "COULD NOT CONTINUE: STARTED FROM THE BEGINNING");
 }
 
 int present_volume(void) { return cfg.volume; }

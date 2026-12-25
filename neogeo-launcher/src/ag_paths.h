@@ -81,6 +81,7 @@ inline std::string profile(bool banner, bool draft) {
 inline std::string frame() { return config() + "/profile-frame.txt"; }
 inline std::string stats() { return data() + "/stats"; }
 inline std::string picture_settings() { return data() + "/picture"; }
+inline std::string states() { return data() + AG_STATES; }
 inline std::string pictures() { return cache() + "/pictures"; }
 inline std::string unpacked() { return cache() + "/unpacked"; }
 inline std::string library_ids() { return cache() + "/library_ids.tsv"; }

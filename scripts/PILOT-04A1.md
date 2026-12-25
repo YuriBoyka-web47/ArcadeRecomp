@@ -178,4 +178,19 @@ of the folder are in the list already.
 **Loose files, .7z, .rar and a ZIP in a ZIP** work for Capcom games as they did
 for Neo Geo. They are packed into `user/cache/neogeo-launcher/unpacked`.
 
+**Keys, the same in every game.** F5 saves, F9 loads (F8 too, as the Neo Geo
+games had it), F6 and F7 change the slot; each says on screen what it did.
+
+**Progress.** A game that ran for ten seconds is kept when it is closed:
+`auto.bin` beside the slots of a Capcom game, `slot0.state` of a Neo Geo game.
+The library then offers **Continue** beside Play. With "Auto-load last save
+state" on, Play does the same. Not in a match, a replay or a test. A CPS program
+of the player's own keeps nothing for Continue.
+
+**Safe files.** States, scores and board settings are written beside the old
+file and replace it only when they are whole. A state of a Capcom game ends in
+a checksum, one of a Neo Geo game is checked as it is unpacked: a damaged one is
+refused and the game goes on. States of older builds still load.
+`scripts/save_test.ps1` checks all this.
+
 Results: docs/TEST-04A1-H.md.

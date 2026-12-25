@@ -19,7 +19,9 @@ PLAY
     play" the first time: that takes a few minutes, once for each game.
     Neo Geo games start without the system file neogeo.zip too.
     Keys: arrows move, A attack, S jump, 5 coin, 1 start, F1 menu,
-    F5 save, F9 load. To leave: close the window, or F1, Quit, then Enter.
+    F5 save, F9 load, F6 and F7 change the slot (the same in every game).
+    To leave: close the window, or F1, Quit, then Enter. The game remembers
+    where you were: "Continue" goes on from there, "Play" starts it anew.
  5. Close the launcher, open the same arcade-launcher.exe again and press
     Play. It must work without adding the game again. Do this twice.
 
@@ -36,6 +38,7 @@ PLEASE CHECK FOR EACH GAME, AND NOTE pass / fail / not tested
  - picture, sound from the speakers, keyboard, a controller
  - F1 opens the menu, Resume goes on
  - save and load, in a slot you do not need
+ - close a game in the middle of play, then press Continue
  - normal exit, two restarts, play history, a favorite and a setting kept
  Played by us from their ZIP: Cadillacs and Dinosaurs, Final Fight, The
  Punisher (USA), Street Fighter Alpha, Street Fighter Alpha 3 (USA), and The

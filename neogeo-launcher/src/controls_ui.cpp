@@ -88,7 +88,7 @@ static bool reserved_key(int sc)
 {
     switch (sc) {
     case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F1: case SDL_SCANCODE_F5: case SDL_SCANCODE_F6: case SDL_SCANCODE_F7:
-    case SDL_SCANCODE_F8: case SDL_SCANCODE_F11: case SDL_SCANCODE_F12: case SDL_SCANCODE_TAB:
+    case SDL_SCANCODE_F8: case SDL_SCANCODE_F9: case SDL_SCANCODE_F11: case SDL_SCANCODE_F12: case SDL_SCANCODE_TAB:
         return true;
     default:
         return false;

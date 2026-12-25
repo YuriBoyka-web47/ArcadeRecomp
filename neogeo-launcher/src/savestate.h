@@ -20,6 +20,7 @@ extern "C" {
 #endif
 
 #define STATE_SLOTS 10
+#define STATE_AUTO  0    /* kept when the game is closed (the launcher's Continue) */
 
 typedef struct ngstate ngstate_t;
 void st_io(ngstate_t *s, void *p, size_t n);
@@ -46,7 +47,7 @@ void main_state(ngstate_t *s);
 
 /* front end */
 void state_init(uint32_t *framebuf, size_t framebuf_bytes, uint32_t game_id);
-const char *state_slot_path(int slot);    /* slot 1..STATE_SLOTS */
+const char *state_slot_path(int slot);    /* slot 1..STATE_SLOTS, or STATE_AUTO */
 bool state_save(const char *path);
 bool state_load(const char *path);
 int state_load_latest(void);             /* slot number, 0 if no matching slot, -1 if loading failed */
