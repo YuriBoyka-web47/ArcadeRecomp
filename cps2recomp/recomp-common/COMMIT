@@ -1,6 +1,6 @@
 # A copy of recomp-common's src/ and launcher/, made by tools/sync-common.sh. Do not change it here.
 # ArcadeRecomp changed these for its own in-game menu (jade and red, laid out as the launcher's Settings), so they are
-# no longer recomp-common's: button_panel.h, menu.cpp, menu.h, menu_look.h, menu_page.inc, menu_sdl.h. Their sums below are of the changed files.
+# no longer recomp-common's: button_panel.h, i18n_es.h, i18n_pt_br.h, menu.cpp, menu.h, menu_look.h, menu_page.inc, menu_sdl.h. Their sums below are of the changed files.
 commit 503a7743985bc426031cdb8559cb9aa65c669921
 1643b2ddb384a04bb4f1bdeb616bf7f2c15d35a3625acdf99ab8ab72207f7f60  arcade_screen.cpp
 426a2534e7c94590e4653c2f288149074ff1849b9c48c2f8c2741905cad90a61  arcade_screen.h
@@ -17,8 +17,8 @@ d028737c3a3fdf4b0ff4d055a32697ddf9b46f1796681c7b3ea572c1e08ea8d0  game_covers.h
 393e545c907d4787e7fde27cebbc6f7d8b224b575ed7b024dc720d747b7b9cb2  gamepads.h
 dcac8e6a6533ad246047a9af380f6d8e094d16bf60eb772f9107aba37b63e071  hotkey.h
 587201aed7fcfc7f6cdf124b08510be8f30f0d627350b54d838d43255d437fad  i18n.h
-6764979c540920585e62cade33e2cd98ed0bb0c48e018926c7c24113e47b9ee4  i18n_es.h
-6e9ef7cc16cc1b2c502d9f4e6197c148a17fc7b18b30f68aea8b562bad7fc7e9  i18n_pt_br.h
+c1541012419e50ed9cff44d1906f31370fa9637a21c990f25904d55c77dcc2d5  i18n_es.h
+f24123b3859e49f94259fcc5f4d6676802ef02bc2993513024cdd68c78932890  i18n_pt_br.h
 29c75313879786be60210b7c3a4cdb0ab09bcc9c4f5840c4466e6b77f409d9ef  icon.h
 1d921a8774d5940036680f0e54ff2d624d8507abaa1c27f94fcfd6652b4f9d37  launcher/embed_fonts.cmake
 ae0873922a56a820ab1733209ff42b164a2f1aa30e03a13f56813b058af20c96  launcher/example/CMakeLists.txt
@@ -103,8 +103,8 @@ ff2fca8ac747a9129d5a87262a32ece0fbf321160648e77862b6146600f09a57  menu_buttons.h
 e4792ef9ad4ba25b2f68c28ad789619aba6c9ef6756244eef540ca0d25106494  menu_c.cpp
 2a73301a2f6abc041fc6e42401005b241596a56e9011c927f4699cc8a6411da9  menu_c.h
 e18ba63312174f27b4312aa9c399ac1d33f5f64e16731fbb7822c2cfce8b11e0  menu_layout.h
-eabc238dce7b8fda81816617a575ce8d3dc5d2385c57dadc46e407b5bca2f08a  menu_look.h
-0197348d1cad196d023885111499874e2dfa73adae349c372d0b19e26e902450  menu_page.inc
+643f1be547de0e9a103f2aab144eeb7375b45758114e979ef43e15219a04d88c  menu_look.h
+0330bf2f9f1ba4a93cafa57129f7ec60afac123896677968c9dbd34902eed7c4  menu_page.inc
 c5fbabad00f31c530d8c7a9db0b8f18bd67a613dd01269a8566c04ab489ff272  menu_sdl.h
 87a692219246b637f29b5b190ad5b74fc40540541f1ae8e6d748bf62af19bc26  menu_turn.h
 39d619da8421a6c922bdcee7bce5deedc2120a8f913aea75e5783d7167cf7b33  own_shaders.h
