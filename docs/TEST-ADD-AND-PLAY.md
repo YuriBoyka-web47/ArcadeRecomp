@@ -1,6 +1,6 @@
 # Add a game and play: test results
 
-25 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. "Played" means coin, start and play with keys.
+25 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. Where to get the free games: TESTING-GUIDE.md. "Played" means coin, start and play with keys.
 
 | Game | File | Added with | Played | Saves | Online |
 |---|---|---|---|---|---|
@@ -14,6 +14,7 @@
 | E-SRG 2.0.0 (free, GPL-3.0) | plain ZIP, and a ZIP in a ZIP | + Add games | pass after a fix | 8 of 8 | 2: pass |
 | NeoBaja (free, its maker's GitHub) | neodrift.zip | + Add games | pass | exact restore: pass | 2: pass (without the launchers) |
 | Warrior Man (free, its maker's page) | Warrior Man.neo | + Add games | pass after a fix | exact restore: pass | 2: pass (without the launchers) |
+| 1ST Defence (free, its maker's page) | 1stdef-mame.zip | + Add games | pass | exact restore: pass | 2: pass (without the launchers) |
 
 The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
 
@@ -44,5 +45,6 @@ The other 58 Capcom games were built and load. We have no copy of them, so nobod
 
 - KOF '97 online: a match's recorded controls played back offline give another game from the second frame on. Both players do agree on every frame, and restore and rollback are exact. The build before this change does the same.
 - Warrior Man's other file, WarriorMan_Darksoft.zip, is made for a flash cartridge and does not play. The launcher needs the .neo file.
+- 1ST Defence comes as a ZIP in a ZIP in a .7z. The launcher opens one layer less: unpack the .7z once.
 - Sea Fighter (free, for Neo Geo) starts with a black picture. Its author's page says it does not work any more.
 - **Not tested:** two PCs on two networks, the public match service, controllers, sound from speakers.
