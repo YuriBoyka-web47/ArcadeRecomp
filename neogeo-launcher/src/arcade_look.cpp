@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Arcade Launcher's look: see arcade_look.h */
 #include "arcade_look.h"
+#include "ag_machines.h"
 #include "neoui.h"
 #include "imgui_internal.h"   /* ShadeVertsLinearColorGradientKeepAlpha */
 
@@ -93,13 +94,13 @@ std::string nice(const std::string &label)
         return label;
     if (label.find(' ') == std::string::npos && label.find('-') != std::string::npos) return label;   /* a code */
     static const std::map<std::string, std::string> names = {
-        { "CPS", "CPS" }, { "MAME", "MAME" }, { "DOLPHIN", "Dolphin" }, { "WII", "Wii" }, { "GAMECUBE", "GameCube" }, { "PLAYSTATION", "PlayStation" }, { "PCSX", "PCSX" }, { "RMG", "RMG" }, { "MELONDS", "melonDS" }, { "DS", "DS" }, { "REARMED", "ReARMed" }, { "CD", "CD" }, { "MVS", "MVS" }, { "AES", "AES" }, { "USA", "USA" }, { "VRR", "VRR" },
+        { "CPS", "CPS" }, { "MAME", "MAME" }, { "DOLPHIN", "Dolphin" }, { "WII", "Wii" }, { "GAMECUBE", "GameCube" }, { "PLAYSTATION", "PlayStation" }, { "PCSX", "PCSX" }, { "RMG", "RMG" }, { "MELONDS", "melonDS" }, { "DS", "DS" }, { "NES", "NES" }, { "SG", "SG" }, { "REARMED", "ReARMed" }, { "CD", "CD" }, { "MVS", "MVS" }, { "AES", "AES" }, { "USA", "USA" }, { "VRR", "VRR" },
         { "CRT", "CRT" }, { "UDP", "UDP" }, { "LAN", "LAN" }, { "ID", "ID" }, { "PC", "PC" }, { "ROM", "ROM" },
         { "ROMS", "ROMs" }, { "BIOS", "BIOS" }, { "DIP", "DIP" }, { "DIPS", "DIPs" }, { "HZ", "Hz" }, { "FPS", "FPS" },
         { "OK", "OK" }, { "NEO", "Neo" }, { "GEO", "Geo" }, { "CAPCOM", "Capcom" }, { "JAPAN", "Japan" },
         { "EUROPE", "Europe" }, { "UPNP", "UPnP" }, { "WINDOWS", "Windows" }, { "ESC", "Esc" }, { "ENTER", "Enter" },
         { "TAB", "Tab" }, { "LB", "LB" }, { "RB", "RB" }, { "LT", "LT" }, { "RT", "RT" }, { "SEL", "Select" },
-        { "I", "I" }, { "II", "II" }, { "III", "III" }, { "P1", "P1" }, { "P2", "P2" }, { "X", "X" }, { "Y", "Y" },
+        { "I", "I" }, { "II", "II" }, { "III", "III" }, { "IV", "IV" }, { "VI", "VI" }, { "P1", "P1" }, { "P2", "P2" }, { "X", "X" }, { "Y", "Y" },
         { "A", "A" }, { "B", "B" }, { "CPU", "CPU" }, { "ARH", "ARH" }, { "ARJ", "ARJ" }, { "F1", "F1" }, { "F2", "F2" }, { "VSYNC", "vsync" },
     };
     std::string out;
@@ -413,7 +414,12 @@ bool pick_files_native(void *owner, const std::string &title, int which, std::ve
     std::wstring wt((size_t)MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, nullptr, 0), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, &wt[0], (int)wt.size());
     d->SetTitle(wt.c_str());
-    static const COMDLG_FILTERSPEC games[] = { { L"Games", L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar;*.rvz;*.wbfs;*.gcm;*.wia;*.ciso;*.dol;*.pbp" }, { L"All files", L"*.*" } },
+    static const std::wstring kinds = []() {
+        std::wstring k = L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar;*.rvz;*.wbfs;*.gcm;*.wia;*.ciso;*.dol;*.pbp;*.z64;*.n64;*.v64;*.nds";
+        for (const auto &m : ag::machines::all) for (const char *c = m.endings; *c; c++) if (*c != ' ') k += c[-1] == ' ' ? std::wstring(L";*.") + (wchar_t)*c : std::wstring(1, (wchar_t)*c);
+        return k;
+    }();
+    static const COMDLG_FILTERSPEC games[] = { { L"Games", kinds.c_str() }, { L"All files", L"*.*" } },
                                    sets[] = { { L"ROM sets (.zip)", L"*.zip" }, { L"All files", L"*.*" } },
                                    programs[] = { { L"Game programs (.exe)", L"*.exe" }, { L"All files", L"*.*" } };
     static const COMDLG_FILTERSPEC images[] = { { L"Profile pictures (PNG, JPEG)", L"*.png;*.jpg;*.jpeg" } };

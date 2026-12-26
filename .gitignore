@@ -31,6 +31,7 @@ build/
 *.a
 tcc/
 ps1core/
+/neogeo-launcher/cores/
 /neogeo-launcher/engines/
 /neogeo-launcher/engines.*/
 __pycache__/

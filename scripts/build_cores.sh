@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# The engines of the older consoles (neogeo-launcher/src/ag_machines.cpp): ten libretro cores, each built from the commit
+# written here, into neogeo-launcher/cores/ of this checkout: the libraries, their licences and their source, never in Git.
+# None of them needs a BIOS for games on cartridges. Only the builder runs this, once. MSYS2 UCRT64 with cmake, ninja and
+# python3. What is fetched is kept in deps/ beside Source. About ten minutes.
+#   bash scripts/build_cores.sh              all of them
+#   bash scripts/build_cores.sh mgba stella  only these, again, into the folder that is there
+# JOBS=1 leaves more of the PC free. Three are built at a time, each with JOBS programs (4).
+set -euo pipefail
+die() { echo "STOP: $*" >&2; exit 1; }
+cd -P "$(dirname "$0")/.."
+[[ ${MSYSTEM:-} == UCRT64 ]] || die "Use MSYS2 UCRT64."
+here=$PWD; to="$here/neogeo-launcher/cores"; deps="$(cd -P .. && pwd)/deps"; jobs=${JOBS:-4}
+system="$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32"
+for tool in git make cmake ninja gcc g++ python3 objdump strip xz; do command -v "$tool" >/dev/null || die "Missing developer tool: $tool"; done
+
+# name | address | commit | what is taken of it (^: not this: other systems, and what is not built here) | its licences
+engines="
+mesen|https://github.com/libretro/Mesen.git|db07fcfce64cb09e95b4c61bff39d94c457eeddb|. :^.github|LICENSE
+bsnes|https://github.com/libretro/bsnes-libretro.git|f9344df74b3a6de49996cd4841038443ef595502|. :^.github :^.assets :^shaders :^bsnes/Database/Cheat* :^bsnes/gb/.github :^bsnes/gb/iOS :^bsnes/gb/Cocoa :^bsnes/gb/QuickLook :^bsnes/gb/HexFiend :^bsnes/gb/AppleCommon :^bsnes/gb/JoyKit :^bsnes/gb/OpenDialog :^bsnes/gb/SDL :^bsnes/gb/Windows :^bsnes/gb/XdgThumbnailer :^bsnes/gb/FreeDesktop :^bsnes/gb/Shaders :^bsnes/gb/Tester :^bsnes/gb/Misc|LICENSE.txt GPLv3.txt CREDITS.md libco/LICENSE bsnes/gb/LICENSE
+mgba|https://github.com/libretro/mgba.git|0756cfb071bf1031b60777cfa02efa360a015c32|. :^.github :^cinema :^res :^src/platform/qt :^src/platform/3ds :^src/platform/psp2 :^src/platform/switch :^src/platform/wii :^src/platform/sdl :^src/platform/python :^src/platform/example :^src/third-party/sqlite3 :^src/third-party/libpng :^src/third-party/zlib :^src/third-party/lzma :^src/third-party/discord-rpc|LICENSE src/third-party/inih/LICENSE.txt
+blastem|https://github.com/libretro/blastem.git|efdf9c9018ad8cba7700cd19b9b706da12aa9f0a|. :^.github :^android|COPYING libchdr/LICENSE.txt lzma/LICENSE.txt zlib/LICENSE
+gearsystem|https://github.com/drhelius/Gearsystem.git|113f02eb79834a746df4c036dac1b60d92e4c30b|src platforms/libretro platforms/shared/makefiles platforms/shared/dependencies/miniz LICENSE|LICENSE src/audio/COPYING.LESSER
+beetle-ngp|https://github.com/libretro/beetle-ngp-libretro.git|a50d5ac288a81f2104ddf43195a4efdd15c72227|. :^.github|COPYING
+beetle-wswan|https://github.com/libretro/beetle-wswan-libretro.git|77d26500ac23f7d30ecfd4014a9ce2bdcbe67963|. :^.github|COPYING
+beetle-pce|https://github.com/libretro/beetle-pce-libretro.git|b20b1feb727b5d04ccd34bfee6026d14d416239f|. :^.github|COPYING
+stella|https://github.com/stella-emu/stella.git|ae8b78a0934e0876c9226567f73e2316b037a418|. :^.github :^test :^docs :^debian :^src/os/macos :^src/os/windows :^src/os/unix :^src/tools :^src/lib/libpng :^src/lib/sqlite|License.txt Copyright.txt src/lib/dr_libs/LICENSE src/lib/httplib/LICENSE src/lib/json/LICENSE.MIT
+prosystem|https://github.com/libretro/prosystem-libretro.git|8a88014287c7a01cd568067e5a557d0a2b2a051f|. :^.github|License.txt bupboop/License.txt
+"
+line() { grep "^$1|" <<< "$engines"; }
+make_it() { nice -n 10 make platform=win CC="gcc -static" CXX="g++ -static" GIT_VERSION="-$1" -j"$jobs"; }
+
+one() {   # builds the engine of this name in $work/name, and puts it, its licences and its source into $work/out
+    local name=$1 address commit parts licences short src tree x
+    IFS='|' read -r _ address commit parts licences <<< "$(line "$name")"
+    short=${commit:0:8}; src="$deps/$name"; tree="$work/$name/$name-$short"
+    if [[ ! -d $src ]]; then git clone -q -c core.autocrlf=false "$address" "$src.part"; mv "$src.part" "$src"; fi
+    git -C "$src" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$src" fetch -q origin "$commit"
+    mkdir "$work/$name"
+    git -C "$src" archive --prefix="$name-$short/" "$commit" -- $parts | tar x -C "$work/$name"
+    if [[ $name == gearsystem ]]; then
+        # The extra sound chip of the Japanese Master System is code of Genesis Plus GX, which may not be sold or used
+        # commercially. The launcher's licence allows that to everybody, so a silent chip takes its place.
+        rm -- "$tree/src/audio/emu2413/"*
+        cp scripts/cores/gearsystem/emu2413.* "$tree/src/audio/emu2413/"
+    fi
+    tar c --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$src" show -s --format=%ct "$commit")" -C "$work/$name" "$name-$short" | xz -9e > "$work/out/source/$name-$short.tar.xz"
+    mkdir "$work/out/licenses/$name"
+    for x in $licences; do cp "$tree/$x" "$work/out/licenses/$name/${x//\//-}"; done
+    cd "$tree"
+    case $name in
+        mesen) cd Libretro; make_it "$short";;
+        stella) cd src/os/libretro; make_it "$short";;
+        gearsystem) cd platforms/libretro; make_it "$short";;
+        blastem)
+            # (its own settings link on one processor: ten minutes)
+            nice -n 10 make libblastem.dll OS=Windows CC=gcc CPU=x86_64 LIBRETRO=1 PYTHON=python3 OPT="-O2 -flto=$jobs" -j"$jobs"
+            mv libblastem.dll blastem_libretro.dll;;
+        mgba)
+            local off=()
+            for x in BUILD_{QT,SDL,UPDATER,GL,GLES2,GLES3} ENABLE_{DEBUGGERS,SCRIPTING} USE_{EPOXY,LUA,FFMPEG,DISCORD_RPC,SQLITE3,ZLIB,PNG,MINIZIP,LIBZIP,LZMA,ELF,FREETYPE,JSON_C}; do off+=("-D$x=OFF"); done
+            mkdir "$work/$name/made"; cd "$work/$name/made"
+            cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON "${off[@]}" "$tree"
+            nice -n 10 ninja -j"$jobs" mgba_libretro;;
+        *) make_it "$short";;
+    esac
+    local dll missing
+    dll=$(ls ./*_libretro.dll); [[ -s $dll ]]
+    strip -o "$work/out/${dll##*/}" "$dll"; echo "${dll##*/}" > "$work/$name.dll"
+    # it must load on a PC that has nothing of ours: only with what Windows has
+    while read -r missing; do
+        case ${missing,,} in ''|api-ms-win-*) ;; *) [[ -f $system/$missing ]] || { echo "${dll##*/} needs $missing"; return 1; };; esac
+    done < <(objdump -p "$work/out/${dll##*/}" | awk '/DLL Name:/{sub(/\r$/, "", $3); print $3}')
+}
+
+names=("$@")
+if ((!$#)); then
+    [[ ! -e $to ]] || { echo "Already there: $to"; exit 0; }
+    mapfile -t names < <(sed -nE 's/^([a-z-]+)\|.*/\1/p' <<< "$engines")
+fi
+for n in "${names[@]}"; do line "$n" > /dev/null || die "No such engine: $n"; done
+mkdir -p "$deps"
+work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
+mkdir -p "$work/out/source" "$work/out/licenses" "$work/log"
+# the slow ones first, three at a time
+mapfile -t names < <(printf '%s\n' "${names[@]}" | awk '{print ($1 == "blastem" ? 0 : $1 == "stella" ? 1 : $1 == "mgba" ? 2 : 3), $1}' | sort -n | cut -d' ' -f2)
+built=() failed=()
+finish() {   # waits for the next one
+    local done name
+    if wait -n -p done; then name=${who[$done]}; built+=("$name"); echo "built: $name ($((SECONDS / 60)) min)"
+    else name=${who[$done]}; failed+=("$name"); echo "FAILED: $name"; grep -iE 'error|undefined|needs|No rule|cannot' "$work/log/$name" | head -8; fi
+    unset "who[$done]"
+}
+declare -A who=()
+for n in "${names[@]}"; do
+    while ((${#who[@]} >= 3)); do finish; done
+    ( set -e; one "$n" ) > "$work/log/$n" 2>&1 &
+    who[$!]=$n
+done
+while ((${#who[@]})); do finish; done
+((${#built[@]})) || die "None was built."
+# nothing of the builder in them
+for private in "$(cygpath -am "$HOME")" "$HOME/" "$(cygpath -am ..)" "$(cd .. && pwd)"; do
+    if hit=$(cd "$work/out" && grep -rlaiF -- "$private" . || grep -rlaiF -- "${private//\//\\}" .); then die "A private path is in: $hit"; fi
+done
+mkdir -p "$to/source" "$to/licenses"
+for n in "${built[@]}"; do
+    rm -rf -- "${to:?}/licenses/$n"; rm -f -- "${to:?}/source/$n"-*.tar.xz
+    cp -r "$work/out/licenses/$n" "$to/licenses/"; cp "$work/out/source/$n"-*.tar.xz "$to/source/"; cp "$work/out/$(<"$work/$n.dll")" "$to/"
+done
+du -sh "$to" "$to"/*
+((!${#failed[@]})) || die "The others are in place. Not built: ${failed[*]}. Again, only them: bash scripts/build_cores.sh ${failed[*]}"

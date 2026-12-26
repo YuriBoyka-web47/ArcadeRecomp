@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ag_engines.h"
+#include "ag_machines.h"
 #include "ag_paths.h"
 #include "miniz.h"
 #include <libchdr/chd.h>
@@ -33,14 +34,14 @@ static bool there(const std::string &p) { std::error_code x; return fs::exists(f
 static std::string list_file(const Engine &e) { return folder(e) + "/arcade-games.tsv"; }
 bool installed(const Engine &e) { return there(folder(e) + "/" + e.program) && (strcmp(e.id, "mame") || there(list_file(e))); }
 
-static std::string core() { return paths::package() + "/cores/pcsx_rearmed_libretro.dll"; }
-bool ready(const std::string &id) { const auto *e = find(id); return e ? installed(*e) : id == "ps1" && there(core()); }
-std::string name(const std::string &id) { const auto *e = find(id); return e ? e->name : id == "ps1" ? "PCSX ReARMed" : id; }
+static std::string core(const machines::Machine &m) { return paths::package() + "/cores/" + m.file; }
+bool ready(const std::string &id) { const auto *e = find(id); const auto *m = machines::find(id); return e ? installed(*e) : m && there(core(*m)); }
+std::string name(const std::string &id) { const auto *e = find(id); const auto *m = machines::find(id); return e ? e->name : m ? m->engine : id; }
 static std::string home(const std::string &id) { return root() + "/" + id + "-saves"; }
 std::string log(const std::string &id) { std::error_code x; fs::create_directories(fs::u8path(home(id)), x); return home(id) + "/last game.log"; }
 bool kept(const std::string &id, const std::string &set)
 {
-    return id == "mame" ? there(home(id) + "/states/" + set + "/auto.sta") : id == "ps1" && there(home(id) + "/" + set + "/auto.state");
+    return id == "mame" ? there(home(id) + "/states/" + set + "/auto.sta") : machines::find(id) && there(home(id) + "/" + set + "/auto.state");
 }
 
 /* ---- MAME's own list, made short by scripts/mame_list.py when the package is made: one line for each arcade game ----
@@ -225,7 +226,7 @@ bool playstation_disc(const std::string &file, Match &m)
     if (!is) return false;
     m = {};
     m.engine = "ps1";
-    m.title = p.stem().u8string();
+    m.title = m.cover = p.stem().u8string();
     std::replace(m.title.begin(), m.title.end(), '_', ' ');
     for (unsigned char c : m.title) m.set += isalnum(c) || c >= 0x80 ? (char)c : '_';
     m.players = 2;
@@ -286,6 +287,24 @@ bool disc(const std::string &file, Match &m)
     const std::string x = lower(fs::u8path(file).extension().u8string());
     static const std::set<std::string> wii = { ".iso", ".gcm", ".rvz", ".wia", ".wbfs", ".ciso", ".dol" }, ps = { ".cue", ".bin", ".img", ".iso", ".chd", ".pbp" };
     return (wii.count(x) && nintendo_disc(file, m)) || (ps.count(x) && playstation_disc(file, m)) || cartridge(file, m);
+}
+
+bool console(const std::string &file, Match &m, bool added)
+{
+    machines::Cartridge c;
+    if (!machines::cartridge(file, c) || (c.guess && !added)) return false;
+    m = {};
+    m.engine = c.machine->id;
+    m.title = machines::title(c.stem);
+    m.players = c.machine->players;
+    m.named = c.named;
+    m.cover = c.stem;
+    /* its saves go by the name of the game's file, in a ZIP or not: not too long for a folder */
+    for (const unsigned char l : c.stem) m.set += isalnum(l) || l >= 0x80 ? (char)l : '_';
+    size_t cut = std::min<size_t>(m.set.size(), 54);
+    while (cut && cut < m.set.size() && ((unsigned char)m.set[cut] & 0xc0) == 0x80) cut--;   /* (not in the middle of a letter) */
+    m.set = m.set.substr(0, cut) + "_" + c.mark;
+    return true;
 }
 
 /* ---- playing ---- */
@@ -402,8 +421,8 @@ static const char mame_picture[] =
 std::vector<std::string> command(const std::string &engine, const std::string &set, const std::string &file, bool fullscreen, bool go_on)
 {
     if (!ready(engine)) return {};
-    if (engine == "ps1") {
-        std::vector<std::string> a = { plat_exe_path(), "--ag-core", core(), file, home(engine), set };
+    if (const auto *m = machines::find(engine)) {
+        std::vector<std::string> a = { plat_exe_path(), "--ag-core", core(*m), file, home(engine), set, "--machine", m->id };
         if (fullscreen) a.push_back("--fullscreen");
         if (go_on) a.push_back("--continue");
         return a;
@@ -464,6 +483,15 @@ std::string why(const std::string &engine, const std::string &log)
 {
     std::ifstream f(fs::u8path(log));
     std::string line, first;
+    if (machines::find(engine)) {   /* (ag_core.cpp; what its engine said comes just before) */
+        while (std::getline(f, line)) {
+            if (line.rfind("The game does not load", 0) == 0) return "The game does not start. Its file is damaged, or of a kind that " + name(engine) + " does not know" + (first.empty() ? "." : ": " + first.substr(0, 160));
+            if (line.rfind("The engine stopped by itself", 0) == 0) return name(engine) + " stopped by itself in this game. The game goes on from where it was last saved. Tell us which game it was.";
+            if (line.rfind("The game cannot be read", 0) == 0) return "The game cannot be read from its file any more. Press Rescan, or get the file again.";
+            if (!line.empty()) first = line;
+        }
+        return "";
+    }
     while (engine == "mame" && std::getline(f, line)) {
         if (line.find("NOT FOUND") != std::string::npos && first.empty()) first = line.substr(0, line.find(' '));
         if (line.find("required files are missing") != std::string::npos) return "Files of the game are missing" + (first.empty() ? "" : ", first " + first) + ". Its ZIP is not the whole set for this MAME, or it needs a second ZIP beside it.";
@@ -472,7 +500,7 @@ std::string why(const std::string &engine, const std::string &log)
 }
 std::string picture(const std::string &engine, const std::string &set)
 {
-    if (engine == "ps1") return home(engine) + "/" + set + "/picture.bmp";
+    if (machines::find(engine)) return home(engine) + "/" + set + "/picture.bmp";
     std::error_code x;
     if (engine == "n64") {   /* (the newest one the player took, with F3) */
         std::string best;
