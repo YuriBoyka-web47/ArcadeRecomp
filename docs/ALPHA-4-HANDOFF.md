@@ -1,8 +1,10 @@
 # Arcade Games development plan
 
-Version 3 · Alpha 4 · Windows x64 · Revision 1.6 · 26 December 2026
+Version 3 · Alpha 4 · Windows x64 · Revision 1.7 · 26 December 2026
 
-**New in revision 1.6**, at the end, added by Ans and waiting for Yuri's review: [every machine in one launcher](#every-machine-in-one-launcher), [the main goal, one engine for every game](#the-main-goal-one-engine-for-every-game), the [speed plan](#speed-plan) and the [size plan](#size-plan). The chapters before them are revision 1.5 as Yuri wrote it. How far the work has come since then is in [STATUS.md](STATUS.md).
+**New in revision 1.7**, a request from Ans to Yuri and Yuri's AI: [make the launcher better to use with a controller alone](#06--refine-the-launcher-pages).
+
+**New in revision 1.6**, at the end, added by Ans and waiting for Yuri's review: [every machine in one launcher](#every-machine-in-one-launcher), [the main goal, one engine for every game](#the-main-goal-one-engine-for-every-game), the [speed plan](#speed-plan) and the [size plan](#size-plan). The chapters before them are revision 1.5 as Yuri wrote it, but for that one request. How far the work has come since then is in [STATUS.md](STATUS.md).
 
 ## Start here: build once, play again
 
@@ -176,6 +178,8 @@ out=$(mktemp -d) && g++ -std=c++17 scripts/test_discovery.cpp -o "$out/test"
 **Library, Favorites and Recently Played (01, 02, 04).** Filters, hearts, grid/list, wide banners and Continue playing exist. History was verified earlier. Refine typography, icons, portrait and wide crops, long names and missing-art fallbacks. Retest one entry per game, newest first. The displayed playtime is cumulative, not the last session.
 
 **Profile and Friends (03, 05).** Local avatars, banner framing/reset, ID copy, favorites, most played, activity and saved-player search/removal exist. Refine editing and privacy. Separate recently met from saved players. Only show real presence and invitations backed by service data and consent.
+
+**Controller navigation (added by Ans in revision 1.7).** A request to Yuri and Yuri's AI: please improve how the launcher is moved through with a controller alone, wherever it can be made better. That is the library with its filters and its search, a game's page, Add games, Settings, Rooms, Profile and every window that pops up. The focus should always be easy to see and never get lost, and the same button should select and the same one go back on every page. A test for it: put keyboard and mouse away, then find a game, play it, come back, add a game, change a setting and quit. Note what could not be done with the controller alone. Which controller or keyboard belongs to which player is separate work that Ans is doing: leave that part as it is.
 
 **Rooms, Settings and More (06, 07, 08, 10).** Retain host/join separation and public review. Refine layouts and controller focus. Retest autosave and search across General, Game Library, Display, Audio, Controls, Online, Gameplay and About. Check tools, shortcuts, updates, quit confirmation and credits.
 

@@ -114,7 +114,7 @@ The single results are in [TEST-ADD-AND-PLAY.md](TEST-ADD-AND-PLAY.md), those of
 
 ## The plan
 
-The steps are those of [ALPHA-4-HANDOFF.md](ALPHA-4-HANDOFF.md), revision 1.6.
+The steps are those of [ALPHA-4-HANDOFF.md](ALPHA-4-HANDOFF.md), revision 1.7.
 
 | Step | State |
 |---|---|
@@ -139,7 +139,9 @@ The steps are those of [ALPHA-4-HANDOFF.md](ALPHA-4-HANDOFF.md), revision 1.6.
 2. Play one online match with Ans, from two homes. Note the game, how long it ran, and whether both saw the same.
 3. Review pull request 4, then the one with the older consoles and the new plan. The part for other machines can be
    reviewed or left out by itself.
-4. Decide:
+4. Let your AI make the launcher better to use with a controller alone, wherever that is possible. The plan says what is
+   meant and how to test it: "06 / Refine the launcher pages", Controller navigation.
+5. Decide:
    - Does online stay in this pilot? The plan said "No multiplayer claim for this pilot".
    - Is the match service of cps2recomp's author fine for the tests, or should there be a service of our own?
    - Do the games of other machines belong in Alpha 4, or in a version after it?
