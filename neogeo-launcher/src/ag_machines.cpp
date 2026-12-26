@@ -10,7 +10,8 @@
 namespace ag::machines {
 namespace fs = std::filesystem;
 enum { B = RETRO_DEVICE_ID_JOYPAD_B, Y = RETRO_DEVICE_ID_JOYPAD_Y, A = RETRO_DEVICE_ID_JOYPAD_A, X = RETRO_DEVICE_ID_JOYPAD_X,
-       L = RETRO_DEVICE_ID_JOYPAD_L, R = RETRO_DEVICE_ID_JOYPAD_R, L2 = RETRO_DEVICE_ID_JOYPAD_L2, R2 = RETRO_DEVICE_ID_JOYPAD_R2 };
+       L = RETRO_DEVICE_ID_JOYPAD_L, R = RETRO_DEVICE_ID_JOYPAD_R, L2 = RETRO_DEVICE_ID_JOYPAD_L2, R2 = RETRO_DEVICE_ID_JOYPAD_R2,
+       L3 = RETRO_DEVICE_ID_JOYPAD_L3, R3 = RETRO_DEVICE_ID_JOYPAD_R3 };
 static const Button none = { "", -1 };
 /* The button a game uses most is always on key A, the next one on S. A controller keeps its own places: what is at the
    right on the console's controller is at the right on the player's (the engines' own order). */
@@ -49,6 +50,20 @@ const std::vector<Machine> all = {
       { { "FIRE", B }, { "SECOND BUTTON", A }, { "LEFT LEVEL: HARD", L }, none, none, { "RIGHT LEVEL: HARD", R }, { "LEFT LEVEL: EASY", L2 }, { "RIGHT LEVEL: EASY", R2 } } },
     { "a7800", "Atari 7800", "Atari 7800", "ProSystem", "prosystem_libretro.dll", " a78 ", "Atari - 7800", 2, "PAUSE", "SELECT",
       { { "1", B }, { "2", A }, { "LEFT LEVEL", L }, { "RESET (STARTS)", X }, none, { "RIGHT LEVEL", R } } },
+    { "lynx", "Atari Lynx", "Lynx", "Handy", "handy_libretro.dll", " lnx lyx o ", "Atari - Lynx", 1, "PAUSE", "TURN THE SCREEN",
+      { { "A", A }, { "B", B }, { "OPTION 1", L }, none, none, { "OPTION 2", R } } },
+    { "jaguar", "Atari Jaguar", "Jaguar", "Virtual Jaguar", "virtualjaguar_libretro.dll", " j64 jag ", "Atari - Jaguar", 2, "OPTION", "PAUSE",
+      { { "B", B }, { "A", A }, { "NUMBER 1", L }, { "C", Y }, { "NUMBER 0", X }, { "NUMBER 2", R }, { "NUMBER 3", L2 }, { "NUMBER 4", R2 } } },
+    { "coleco", "ColecoVision", "ColecoVision", "Gearcoleco", "gearcoleco_libretro.dll", " col cv ", "Coleco - ColecoVision", 2, "KEYPAD *", "KEYPAD #",
+      { { "LEFT BUTTON", B }, { "RIGHT BUTTON", A }, { "KEYPAD 3", L }, { "KEYPAD 1", Y }, { "KEYPAD 2", X }, { "KEYPAD 4", R }, { "KEYPAD 5", L2 }, { "KEYPAD 6", R2 } } },
+    { "vectrex", "Vectrex", "Vectrex", "vecx", "vecx_libretro.dll", " vec ", "GCE - Vectrex", 2, "", "",
+      { { "1", A }, { "2", B }, { "3", X }, { "4", Y } } },
+    { "vb", "Virtual Boy", "Virtual Boy", "Beetle VB", "mednafen_vb_libretro.dll", " vb vboy ", "Nintendo - Virtual Boy", 1, "START", "SELECT",
+      { { "A", A }, { "B", B }, { "L", L }, { "RIGHT PAD: LEFT", R2 }, { "RIGHT PAD: DOWN", L3 }, { "R", R }, { "RIGHT PAD: UP", L2 }, { "RIGHT PAD: RIGHT", R3 } } },
+    { "pokemini", "Pok\u00e9mon mini", "Pok\u00e9mon mini", "PokeMini", "pokemini_libretro.dll", " min ", "Nintendo - Pokemon Mini", 1, "", "POWER",
+      { { "A", A }, { "B", B }, { "SHAKE IT", L }, none, none, { "C", R } } },
+    { "gw", "Game & Watch", "Game & Watch", "GW", "gw_libretro.dll", " mgw ", "Handheld Electronic Game", 1, "PRESS THE CHOSEN BUTTON", "NEXT BUTTON OF THE GAME",
+      { { "A", A }, { "B", B }, { "L", L }, { "Y", Y }, { "X", X }, { "R", R } } },
 };
 const Machine *find(const std::string &id)
 {
@@ -94,8 +109,15 @@ static const Machine *by_contents(const std::string &x, const uint8_t *b, size_t
     if (has(0x100, "SEGA") || has(0x101, "SEGA")) return find("md");
     if (n > 0x2282 && b[8] == 0xaa && b[9] == 0xbb && has(0x280, "EA") && has(0x2280, "SG")) return find("md");   /* (.smd: the even and the odd bytes apart) */
     if (has(1, "ATARI7800")) return find("a7800");
+    if (has(0, "LYNX") || (n > 10 && b[0] == 0x80 && b[1] == 0x08 && has(6, "BS93"))) return find("lynx");   /* (the second: a game as its maker built it, .o) */
+    if (has(0, "g GCE ")) return find("vectrex");
+    if (n > 0x408 && has(0x400, "\4\4\4\4") && b[0x404] == 0 && b[0x405] >= 0x80 && b[0x405] < 0xe0) return find("jaguar");   /* (32 bits wide, and where it starts: in the cartridge) */
     if (has(0, "COPYRIGHT BY SNK CORPORATION") || has(0, " LICENSED BY SNK CORPORATION")) return find(n > 0x23 && b[0x23] == 0x10 ? "ngpc" : "ngp");
     for (const size_t at : { 0x7ff0, 0x3ff0, 0x1ff0 }) if (n > at + 15 && has(at, "TMR SEGA")) return find(b[at + 15] >> 4 >= 5 ? "gg" : "sms");
+    /* A ColecoVision game starts with one of two pairs of bytes, and so may another file: with a name that says nothing it
+       is taken when the player adds it */
+    if ((x == "rom" || x == "bin" || x == "col" || x == "cv") && n > 16 && size >= 2048 && size <= 1u << 20 &&
+        ((b[0] == 0xaa && b[1] == 0x55) || (b[0] == 0x55 && b[1] == 0xaa))) { guess = x == "rom" || x == "bin"; return find("coleco"); }
     /* Atari 2600 games say nothing about themselves. A .bin of such a size whose last bytes point to a start in itself, and
        which starts as those games do, may be one: taken when the player adds it, not when it only lies in a folder */
     if (x == "bin" && size <= n && (size == 2048 || size == 4096 || size == 8192 || size == 16384 || size == 32768)) {
@@ -114,6 +136,7 @@ static const Machine *which(const std::string &name, const uint8_t *b, size_t n,
     const std::string id = named->id;
     /* these always say it themselves: without it the file is something else (a .md is a text as often), or broken */
     if (id == "nes" || id == "gb" || id == "gbc" || id == "md" || id == "ngp" || id == "ngpc") return says;
+    if (id == "lynx") return says ? says : x == "lyx" && size >= 0x10000 ? named : nullptr;   /* (.lyx: the chip alone, without the few bytes that say so) */
     if (id == "gba") return says ? says : n > 0xb2 && b[3] == 0xea && b[0xb2] == 0x96 ? named : nullptr;
     if (id == "snes") return size >= 0x8000 && (x == "sfc" || x == "smc" || size % 0x8000 == 0 || size % 0x8000 == 512) ? named : nullptr;
     if (id == "ws" || id == "wsc") return size >= 0x10000 && size % 0x10000 == 0 ? named : nullptr;

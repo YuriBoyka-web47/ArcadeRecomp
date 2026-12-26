@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ag_engines.h"
+#include "ag_bios.h"
 #include "ag_machines.h"
 #include "ag_paths.h"
 #include "miniz.h"
@@ -422,7 +423,9 @@ std::vector<std::string> command(const std::string &engine, const std::string &s
 {
     if (!ready(engine)) return {};
     if (const auto *m = machines::find(engine)) {
-        std::vector<std::string> a = { plat_exe_path(), "--ag-core", core(*m), file, home(engine), set, "--machine", m->id };
+        std::vector<std::string> a = { plat_exe_path(), "--ag-core", core(*m), file, home(engine), set, "--machine", m->id, "--system", bios::folder() };
+        std::error_code x;
+        fs::create_directories(fs::u8path(bios::folder()), x);
         if (fullscreen) a.push_back("--fullscreen");
         if (go_on) a.push_back("--continue");
         return a;

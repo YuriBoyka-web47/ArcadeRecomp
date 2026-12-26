@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The engines of the older consoles (neogeo-launcher/src/ag_machines.cpp): ten libretro cores, each built from the commit
+# The engines of the older consoles (neogeo-launcher/src/ag_machines.cpp): libretro cores, each built from the commit
 # written here, into neogeo-launcher/cores/ of this checkout: the libraries, their licences and their source, never in Git.
-# None of them needs a BIOS for games on cartridges. Only the builder runs this, once. MSYS2 UCRT64 with cmake, ninja and
-# python3. What is fetched is kept in deps/ beside Source. About ten minutes.
+# What a machine's maker wrote (a BIOS) and what may not be sold is taken out of them first: scripts/cores/ has what
+# takes its place, and docs/ENGINES.md says why. Only the builder runs this, once. MSYS2 UCRT64 with cmake, ninja and
+# python3. What is fetched is kept in deps/ beside Source. About fifteen minutes.
 #   bash scripts/build_cores.sh              all of them
 #   bash scripts/build_cores.sh mgba stella  only these, again, into the folder that is there
 # JOBS=1 leaves more of the PC free. Three are built at a time, each with JOBS programs (4).
@@ -26,9 +27,17 @@ beetle-wswan|https://github.com/libretro/beetle-wswan-libretro.git|77d26500ac23f
 beetle-pce|https://github.com/libretro/beetle-pce-libretro.git|b20b1feb727b5d04ccd34bfee6026d14d416239f|. :^.github|COPYING
 stella|https://github.com/stella-emu/stella.git|ae8b78a0934e0876c9226567f73e2316b037a418|. :^.github :^test :^docs :^debian :^src/os/macos :^src/os/windows :^src/os/unix :^src/tools :^src/lib/libpng :^src/lib/sqlite|License.txt Copyright.txt src/lib/dr_libs/LICENSE src/lib/httplib/LICENSE src/lib/json/LICENSE.MIT
 prosystem|https://github.com/libretro/prosystem-libretro.git|8a88014287c7a01cd568067e5a557d0a2b2a051f|. :^.github|License.txt bupboop/License.txt
+beetle-vb|https://github.com/libretro/beetle-vb-libretro.git|3d8052cfee21bf3987545edc684c37f150155d4f|. :^.github :^tests|COPYING
+handy|https://github.com/libretro/libretro-handy.git|bc55d462f0b2d6b073ea93dc552ebd73cec60fd1|. :^.github|lynx/license.txt
+gearcoleco|https://github.com/drhelius/Gearcoleco.git|b67899a61853a2c2eae04223e24b966ae075c5b4|src platforms/libretro platforms/shared/makefiles platforms/shared/dependencies/miniz LICENSE|LICENSE src/audio/COPYING.LESSER
+vecx|https://github.com/libretro/libretro-vecx.git|12140f798801cff7e4d132b4eb6f0483538ed243|. :^.github :^bios :^rom.dat :^hw :^tests :^tools|LICENSE.md
+gw|https://github.com/libretro/gw-libretro.git|864cffd1a73acfecc79c9e9daec9f45d71b44efd|. :^.github :^tests|LICENSE gwlua/LICENSE gwrom/LICENSE retroluxury/LICENSE bzip2/LICENSE lua/src/lua.h
+pokemini|https://github.com/libretro/PokeMini.git|132111b76343559860532a1ccc094f93f1ed5650|. :^.github|LICENSE
+virtualjaguar|https://github.com/libretro/virtualjaguar-libretro.git|fe9b5a01ab8db0dcd18839565bc4d5136a92cf68|libretro.c libretro_core_options.h libretro_core_options_intl.h Makefile Makefile.common link.T exports.list src libretro-common deps LICENSE README.md|LICENSE src/bios/budboot/LICENSE deps/libchdr/LICENSE.txt deps/libchdr/deps/lzma-25.01/LICENSE
 "
 line() { grep "^$1|" <<< "$engines"; }
-make_it() { nice -n 10 make platform=win CC="gcc -static" CXX="g++ -static" GIT_VERSION="-$1" -j"$jobs"; }
+make_it() { local v=$1; shift; nice -n 10 make platform=win CC="gcc -static" CXX="g++ -static" GIT_VERSION="-$v" -j"$jobs" "$@"; }
+apply() { git -c core.autocrlf=false -c core.safecrlf=false apply -p1 "$1"; }   # (a change of ours to their files, exactly as it is written)
 
 one() {   # builds the engine of this name in $work/name, and puts it, its licences and its source into $work/out
     local name=$1 address commit parts licences short src tree x
@@ -44,6 +53,33 @@ one() {   # builds the engine of this name in $work/name, and puts it, its licen
         rm -- "$tree/src/audio/emu2413/"*
         cp scripts/cores/gearsystem/emu2413.* "$tree/src/audio/emu2413/"
     fi
+    if [[ $name == beetle-vb ]]; then
+        # Its floating-point part (SoftFloat 2b) may only be used by those who promise its author to stand in for all
+        # damage: not a rule we can pass on. Mednafen itself has replaced it since: that newer part is put in here.
+        # (scripts/cores/beetle-vb/compare.cpp: the same answers and flags as before.)
+        rm -r -- "$tree/mednafen/hw_cpu/v810/fpu-new"
+        cp scripts/cores/beetle-vb/v810_fp_ops.* "$tree/mednafen/hw_cpu/v810/"
+        (cd "$tree" && apply "$here/scripts/cores/beetle-vb/fp.patch")
+    fi
+    if [[ $name == handy ]]; then
+        # The file that opens the locked start of a game came without any licence. Ours does the same.
+        cp scripts/cores/handy/lynxdec.cpp "$tree/lynx/lynxdec.cpp"
+    fi
+    if [[ $name == vecx ]]; then
+        # The Vectrex's system program is its maker's: free to copy, not to sell. It is not built in (and not in the
+        # source that goes into the package): the engine reads the player's file. And a saved game was written 8
+        # bytes past its end on Windows, and did not come back exactly: its size is counted right, and what was
+        # missing in it is there.
+        mkdir "$tree/bios"; cp scripts/cores/vecx/system.h "$tree/bios/"
+        (cd "$tree" && apply "$here/scripts/cores/vecx/changes.patch")
+    fi
+    if [[ $name == virtualjaguar ]]; then
+        # Atari's four boot ROMs are not free software: empty ones take their place. Cartridges start without them.
+        cp scripts/cores/virtualjaguar/*.c "$tree/src/bios/"
+        # (its build asks Git which version it is: here that is the commit written above)
+        printf '#ifndef VJAG_VERSION_H\n#define VJAG_VERSION_H\n#define CORE_BASE_VERSION "%s"\n#define GIT_VERSION " %s"\n#define CORE_VERSION CORE_BASE_VERSION GIT_VERSION\n#endif\n' \
+            "$(sed -nE 's/^CORE_BASE_VERSION[[:space:]]*:?=[[:space:]]*//p' "$tree/Makefile" | head -1)" "$short" > "$tree/src/core/version.h"
+    fi
     tar c --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$src" show -s --format=%ct "$commit")" -C "$work/$name" "$name-$short" | xz -9e > "$work/out/source/$name-$short.tar.xz"
     mkdir "$work/out/licenses/$name"
     for x in $licences; do cp "$tree/$x" "$work/out/licenses/$name/${x//\//-}"; done
@@ -51,7 +87,9 @@ one() {   # builds the engine of this name in $work/name, and puts it, its licen
     case $name in
         mesen) cd Libretro; make_it "$short";;
         stella) cd src/os/libretro; make_it "$short";;
-        gearsystem) cd platforms/libretro; make_it "$short";;
+        gearsystem|gearcoleco) cd platforms/libretro; make_it "$short";;
+        vecx) make_it "$short" HAS_GPU=0;;       # (it draws itself: the launcher's player takes plain pictures)
+        virtualjaguar) make_it "$short" GC_STYLE=none;;   # (as it is set, 23 MB of empty memory are written into the library)
         blastem)
             # (its own settings link on one processor: ten minutes)
             nice -n 10 make libblastem.dll OS=Windows CC=gcc CPU=x86_64 LIBRETRO=1 PYTHON=python3 OPT="-O2 -flto=$jobs" -j"$jobs"

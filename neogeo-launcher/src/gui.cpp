@@ -67,6 +67,7 @@
 #include "ag_paths.h"
 #include "ag_discovery.h"
 #include "ag_engines.h"
+#include "ag_bios.h"
 #include "ag_machines.h"
 #include "miniz.h"
 #ifdef AG_CPS_PILOT
@@ -294,6 +295,7 @@ Game other_game(const std::string &p, const struct stat &st, const ag::engines::
 }
 void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &out, Found &found, const std::function<void(Game &)> &use_dat)
 {
+    if (ag::bios::take(p, (uint64_t)st.st_size)) return;   /* (a machine's own file, not a game: it is kept for its games) */
     std::string x = ext_of(p);
     if (x == "exe") found.programs.push_back(p);
     else if (x == "zip") found.zips.push_back(p);
@@ -1023,6 +1025,7 @@ void apply_scan(Scan &r)
     for (auto &g : r.games) {
         auto it = g_idcache.find(id_key(g));
         if (it != g_idcache.end()) g.id = it->second;
+        if (g.sys == Sys::Other) ag::bios::mark(g.engine, g.need);   /* (a machine whose BIOS the player has not added yet) */
         if (!neo(g)) { g.status = g.checking ? Status::Unknown : g.need.empty() ? Status::Native : Status::Missing; continue; }
         for (auto &old : g_games) if (old.key() == g.key() && old.sys == g.sys && old.need == g.need) { g.status = old.status; break; }   /* (until the next look) */
     }
@@ -3907,6 +3910,7 @@ void add_paths(const std::vector<std::string> &paths)
     std::vector<std::string> files, dirs;
     std::string said;                        /* what cannot be added, and why */
     int unsaid = 0;
+    bool kept = false;                       /* a BIOS among them: the list is looked through again */
     auto also = [&](const std::string &w) { if (said.size() < 260) said += (said.empty() ? "" : "  ") + w; else unsaid++; };
     for (std::string p : paths) {
         for (auto &c : p) if (c == '\\') c = '/';
@@ -3917,7 +3921,8 @@ void add_paths(const std::vector<std::string> &paths)
         if (stat(p.c_str(), &st)) continue;
         if (S_ISDIR(st.st_mode)) { dirs.push_back(p); continue; }
         const std::string x = ext_of(p), name = (p.substr(p.rfind('/') + 1)), stem = lower(stem_of(p));
-        if (x == "zip" && (stem == "neogeo" || stem == "aes" || stem == "neocdz")) also(name + " is the Neo Geo system file, not a game. Just keep it in the same folder as your Neo Geo games.");
+        if (std::string bios; ag::bios::take(p, (uint64_t)st.st_size, &bios)) { also(name + " is the " + bios + ". It is kept: the games that waited for it play now."); kept = true; }
+        else if (x == "zip" && (stem == "neogeo" || stem == "aes" || stem == "neocdz")) also(name + " is the Neo Geo system file, not a game. Just keep it in the same folder as your Neo Geo games.");
         else if (x == "exe" && stem.find("launcher") != std::string::npos) also("Use Add folder to select the game's folder, not another launcher.");
         else if (x == "zip" || x == "neo" || x == "chd" || x == "cue" || x == "iso" || x == "exe" || x == "7z" || x == "rar" ||
                  x == "gcm" || x == "rvz" || x == "wia" || x == "wbfs" || x == "ciso" || x == "pbp") files.push_back(p);
@@ -3929,7 +3934,11 @@ void add_paths(const std::vector<std::string> &paths)
         else also(name + " is not a game file (.zip, .7z, .rar, .neo, .chd, .cue, .iso, .rvz, .wbfs, .gcm, or a console's own: .nes, .sfc, .gb, .gba, .md and others).");
     }
     if (unsaid) said += "  And " + std::to_string(unsaid) + (unsaid == 1 ? " more file is not a game." : " more files are not games.");
-    if (files.empty() && dirs.empty()) { if (!said.empty()) ui.say(said, 14000); return; }
+    if (files.empty() && dirs.empty()) {
+        if (!said.empty()) ui.say(said, 14000);
+        if (kept) rescan_behind([said]() { ui.say(said, 14000); });
+        return;
+    }
     auto put = ag::discovery::append;
     auto put_files = std::make_shared<std::vector<std::string>>();
     for (auto &d : dirs) put(g_cfg.rom_dirs, d);

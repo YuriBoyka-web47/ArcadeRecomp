@@ -69,9 +69,11 @@ std::string rom_name, rom_ending, rom_path, rom_copy;
 retro_game_info_ext rom_info;
 bool upright;                   // a WonderSwan game that is held upright
 std::vector<std::pair<std::string, bool>> by_path;   // files with these endings the engine opens itself, or not
+std::string systems;            // --system: where the player's BIOS files are kept
 // The engine's settings: its own choice for each, except these
 std::map<std::string, std::string> settings = {
     { "gearsystem_ym2413", "Disabled" },             // (that chip is not in it: scripts/cores/gearsystem)
+    { "virtualjaguar_netlink", "disabled" },         // (the cable to another console over the network: nothing of ours goes online by itself)
 };
 
 void RETRO_CALLCONV core_log(retro_log_level level, const char *format_, ...)
@@ -87,7 +89,7 @@ bool RETRO_CALLCONV environment(unsigned what, void *data)
 {
     switch (what) {
     case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool *)data = true; return true;
-    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char **)data = dir.c_str(); return true;   // (a BIOS put there is used; none is needed)
+    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char **)data = (systems.empty() ? dir : systems).c_str(); return true;   // (ag_bios.h)
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char **)data = saves.c_str(); return true;
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((retro_log_callback *)data)->log = core_log; return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
@@ -176,6 +178,13 @@ void read_script()
         p.key = SDL_GetScancodeFromName(key);
         script.push_back(p);
         t += used;
+    }
+    // tests: a setting of the engine other than its own choice, "pokemini_lcdmode=2shades;other=value"
+    const char *s = getenv("AG_CORE_TEST_SET");
+    for (std::string all = s ? s : ""; !all.empty();) {
+        const std::string one = all.substr(0, all.find(';'));
+        all.erase(0, one.size() + 1);
+        if (const size_t is = one.find('='); is != one.npos) settings[one.substr(0, is)] = one.substr(is + 1);
     }
 }
 bool held(SDL_Scancode k)
@@ -379,8 +388,10 @@ uint64_t hash(const std::vector<uint8_t> &b, uint64_t h = 14695981039346656037ul
 void check(int frames, const char *picture_file, bool go_on)
 {
     const double tick = 1.0 / (double)SDL_GetPerformanceFrequency();
-    // (the first two pictures do not count: a state may be from the middle of drawing one)
-    auto play = [](int n) { uint64_t h = 0; for (int i = 0; i < n; i++) { core.run(); ++count; if (i > 1) h = hash(frame, h + 1); } return h; };
+    // (the first two pictures do not count: a state may be from the middle of drawing one. On the Vectrex five: its picture
+    // is lines that glow on for a while, and those lines are not in a state: they are all there again two pictures later)
+    const int settle = !strcmp(machine->id, "vectrex") ? 5 : 2;
+    auto play = [settle](int n) { uint64_t h = 0; for (int i = 0; i < n; i++) { core.run(); ++count; if (i >= settle) h = hash(frame, h + 1); } return h; };
     std::set<uint64_t> pictures;
     double slowest = 0, all = 0;
     heard.on = true;
@@ -406,12 +417,20 @@ void check(int frames, const char *picture_file, bool go_on)
     std::vector<uint8_t> now(core.save_size()), one, two;
     const int at = count;
     bool back = !now.empty() && core.save(now.data(), now.size());
-    auto later = [&](std::vector<uint8_t> &s) { const uint64_t h = play(90); s.resize(core.save_size()); return core.save(s.data(), s.size()) ? h : 0; };
-    const uint64_t first = back ? later(one) : 0;
-    back = back && core.restore(now.data(), now.size());
+    std::vector<uint64_t> seen[2];          // the 90 pictures after the state, and after going back to it
+    auto later = [&](std::vector<uint8_t> &s, std::vector<uint64_t> &pictures) {
+        for (int i = 0; i < 90; i++) { core.run(); ++count; pictures.push_back(hash(frame)); }
+        s.resize(core.save_size());
+        return core.save(s.data(), s.size());
+    };
+    back = back && later(one, seen[0]) && core.restore(now.data(), now.size());
     count = at;
-    back = back && later(two) == first;
-    printf("state: %d bytes, goes back: %s%s\n", (int)now.size(), back ? "yes" : "NO", back && one != two ? " (its pictures; not every byte)" : "");
+    back = back && later(two, seen[1]);
+    int other = 0, first_other = 0;         // (the first ones do not count: play)
+    for (size_t i = (size_t)settle; back && i < seen[0].size(); i++) if (seen[0][i] != seen[1][i]) { if (!other++) first_other = (int)i + 1; }
+    std::string how = back && one != two ? " (its pictures; not every byte)" : "";
+    if (other) { back = false; how = " (" + std::to_string(other) + " of 90 pictures are others, the first is picture " + std::to_string(first_other) + ")"; }
+    printf("state: %d bytes, goes back: %s%s\n", (int)now.size(), back ? "yes" : "NO", how.c_str());
     if (back) {   /* for online play: when a key comes late, how many pictures can be done again before the next one is due? */
         const Uint64 a = SDL_GetPerformanceCounter();
         for (int i = 0; i < 20; i++) core.save(now.data(), now.size());
@@ -499,6 +518,7 @@ int ag_core_main(int argc, char **argv)
         full |= !strcmp(argv[i], "--fullscreen"); go_on |= !strcmp(argv[i], "--continue");
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) test_frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--machine") && i + 1 < argc) machine = ag::machines::find(argv[++i]);
+        else if (!strcmp(argv[i], "--system") && i + 1 < argc) systems = argv[++i];
         else if (!strcmp(argv[i], "--check") && i + 2 < argc) { test_frames = atoi(argv[++i]); test_picture = argv[++i]; }
     }
     if (!machine) { printf("No such machine.\n"); return 2; }

@@ -1,0 +1,292 @@
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -19,14 +19,14 @@
+ 
+ ifneq ($(HAVE_GRIFFIN),1)
+ SOURCES_CXX += \
+-	$(MEDNAFEN_DIR)/hw_cpu/v810/v810_cpu.cpp
++	$(MEDNAFEN_DIR)/hw_cpu/v810/v810_cpu.cpp \
++	$(MEDNAFEN_DIR)/hw_cpu/v810/v810_fp_ops.cpp
+ 
+ SOURCES_C += \
+ 	$(CORE_EMU_DIR)/vsu.c \
+ 	$(CORE_EMU_DIR)/input.c \
+ 	$(CORE_EMU_DIR)/timer.c \
+-	$(CORE_EMU_DIR)/vip.c \
+-	$(MEDNAFEN_DIR)/hw_cpu/v810/fpu-new/softfloat.c
++	$(CORE_EMU_DIR)/vip.c
+ endif
+ 
+ ifeq ($(NEED_BLIP), 1)
+--- a/mednafen/hw_cpu/v810/v810_cpu.h
++++ b/mednafen/hw_cpu/v810/v810_cpu.h
+@@ -5,7 +5,7 @@
+ #ifndef V810_CPU_H_
+ #define V810_CPU_H_
+ 
+-#include "fpu-new/softfloat.h"
++#include "v810_fp_ops.h"
+ #include "../../mednafen-types.h"
+ #include "../../state.h"
+ 
+@@ -352,12 +352,13 @@
+ 
+ 
+  bool IsSubnormal(uint32 fpval);
+- void FPU_Math_Template(float32 (*func)(float32, float32), uint32 arg1, uint32 arg2);
++ void FPU_Math_Template(uint32 (V810_FP_Ops::*func)(uint32, uint32), uint32 arg1, uint32 arg2);
+  void FPU_DoException(void);
+- bool CheckFPInputException(uint32 fpval);
+  bool FPU_DoesExceptionKillResult(void);
+  void SetFPUOPNonFPUFlags(uint32 result);
+ 
++ V810_FP_Ops fpo;
++
+ 
+  uint32 BSTR_RWORD(v810_timestamp_t &timestamp, uint32 A);
+  void BSTR_WWORD(v810_timestamp_t &timestamp, uint32 A, uint32 V);
+--- a/mednafen/hw_cpu/v810/v810_cpu.cpp
++++ b/mednafen/hw_cpu/v810/v810_cpu.cpp
+@@ -865,37 +865,35 @@
+    }
+ }
+ 
+-INLINE bool V810::CheckFPInputException(uint32 fpval)
+-{
+-   /* Zero isn't a subnormal! (or is it) */
+-   if ((fpval & 0x7FFFFFFF))
+-   {
+-      switch ((fpval >> 23) & 0xFF)
+-      {
+-         case 0x00: /* Subnormal		   */
+-         case 0xFF: /* NaN or infinity */
+-            S_REG[PSW] |= PSW_FRO;
+-
+-            SetPC(GetPC() - 4);
+-            Exception(FPU_HANDLER_ADDR, ECODE_FRO);
+-            return true;	/* Yes, exception occurred */
+-      }
+-   }
+-   return false;	/* No, no exception occurred. */
+-}
+-
+ bool V810::FPU_DoesExceptionKillResult(void)
+ {
+-   if(float_exception_flags & float_flag_invalid)
++   const uint32 float_exception_flags = fpo.get_flags();
++
++   if(float_exception_flags & V810_FP_Ops::flag_reserved)
++      return true;
++   if(float_exception_flags & V810_FP_Ops::flag_invalid)
+       return true;
+-   if(float_exception_flags & float_flag_divbyzero)
++   if(float_exception_flags & V810_FP_Ops::flag_divbyzero)
+       return true;
++   /* (after an overflow the result IS put in the output register: its exponent wraps, v810_fp_ops.cpp) */
+    return false;
+ }
+ 
+ void V810::FPU_DoException(void)
+ {
+-   if(float_exception_flags & float_flag_invalid)
++   const uint32 float_exception_flags = fpo.get_flags();
++
++   if(float_exception_flags & V810_FP_Ops::flag_reserved)
++   {
++      S_REG[PSW] |= PSW_FRO;
++
++      SetPC(GetPC() - 4);
++      Exception(FPU_HANDLER_ADDR, ECODE_FRO);
++
++      return;
++   }
++
++   if(float_exception_flags & V810_FP_Ops::flag_invalid)
+    {
+       S_REG[PSW] |= PSW_FIV;
+ 
+@@ -905,7 +903,7 @@
+       return;
+    }
+ 
+-   if(float_exception_flags & float_flag_divbyzero)
++   if(float_exception_flags & V810_FP_Ops::flag_divbyzero)
+    {
+       S_REG[PSW] |= PSW_FZD;
+ 
+@@ -915,15 +913,15 @@
+       return;
+    }
+ 
+-   if(float_exception_flags & float_flag_underflow)
++   if(float_exception_flags & V810_FP_Ops::flag_underflow)
+       S_REG[PSW] |= PSW_FUD;
+ 
+-   if(float_exception_flags & float_flag_inexact)
++   if(float_exception_flags & V810_FP_Ops::flag_inexact)
+       S_REG[PSW] |= PSW_FPR;
+ 
+    /* FPR can be set along with overflow, so put the overflow exception handling
+  * at the end here(for Exception() messes with PSW). */
+-   if(float_exception_flags & float_flag_overflow)
++   if(float_exception_flags & V810_FP_Ops::flag_overflow)
+    {
+       S_REG[PSW] |= PSW_FOV;
+ 
+@@ -939,34 +937,19 @@
+    return false;
+ }
+ 
+-INLINE void V810::FPU_Math_Template(float32 (*func)(float32, float32), uint32 arg1, uint32 arg2)
++INLINE void V810::FPU_Math_Template(uint32 (V810_FP_Ops::*func)(uint32, uint32), uint32 arg1, uint32 arg2)
+ {
+-   if(CheckFPInputException(P_REG[arg1]) || CheckFPInputException(P_REG[arg2]))
+-      return;
+-   {
+-      uint32 result;
+-
+-      float_exception_flags = 0;
+-      result = func(P_REG[arg1], P_REG[arg2]);
+-
+-      if(IsSubnormal(result))
+-      {
+-         float_exception_flags |= float_flag_underflow;
+-         float_exception_flags |= float_flag_inexact;
+-      }
++   uint32 result;
+ 
+-      if(!FPU_DoesExceptionKillResult())
+-      {
+-         /* Force it to +/- zero before setting S/Z based off of it(confirmed
+-          * with subf.s on real V810, at least). */
+-         if(float_exception_flags & float_flag_underflow)
+-            result &= 0x80000000;
++   fpo.clear_flags();
++   result = (fpo.*func)(P_REG[arg1], P_REG[arg2]);
+ 
+-         SetFPUOPNonFPUFlags(result);
+-         SetPREG(arg1, result);
+-      }
+-      FPU_DoException();
++   if(!FPU_DoesExceptionKillResult())
++   {
++      SetFPUOPNonFPUFlags(result);
++      SetPREG(arg1, result);
+    }
++   FPU_DoException();
+ }
+ 
+ void V810::fpu_subop(v810_timestamp_t &timestamp, int sub_op, int arg1, int arg2)
+@@ -1030,8 +1013,8 @@
+          {
+             uint32 result;
+ 
+-            float_exception_flags = 0;
+-            result = int32_to_float32((int32)P_REG[arg2]);
++            fpo.clear_flags();
++            result = fpo.itof(P_REG[arg2]);
+ 
+             if(!FPU_DoesExceptionKillResult())
+             {
+@@ -1044,13 +1027,11 @@
+ 
+       case CVT_SW:
+          timestamp += 8;
+-         if(CheckFPInputException(P_REG[arg2])) { }
+-         else
+          {
+             int32 result;
+ 
+-            float_exception_flags = 0;
+-            result = float32_to_int32(P_REG[arg2]);
++            fpo.clear_flags();
++            result = fpo.ftoi(P_REG[arg2], false);
+ 
+             if(!FPU_DoesExceptionKillResult())
+             {
+@@ -1064,72 +1045,46 @@
+ 
+       case ADDF_S:
+          timestamp += 8;
+-         FPU_Math_Template(float32_add, arg1, arg2);
++         FPU_Math_Template(&V810_FP_Ops::add, arg1, arg2);
+          break;
+       case SUBF_S:
+          timestamp += 11;
+-         FPU_Math_Template(float32_sub, arg1, arg2);
++         FPU_Math_Template(&V810_FP_Ops::sub, arg1, arg2);
+          break;
+       case CMPF_S:
+          timestamp += 6;
+          /* Don't handle this like subf.s because the flags
+           * have slightly different semantics(mostly regarding
+           * underflow/subnormal results) (confirmed on real V810). */
+-         if(CheckFPInputException(P_REG[arg1]) || CheckFPInputException(P_REG[arg2]))
++         fpo.clear_flags();
+          {
++            int32 result;
+ 
+-         }
+-         else
+-         {
+-            SetFlag(PSW_OV, 0);
++            result = fpo.cmp(P_REG[arg1], P_REG[arg2]);
+ 
+-            if(float32_eq(P_REG[arg1], P_REG[arg2]))
+-            {
+-               SetFlag(PSW_Z, 1);
+-               SetFlag(PSW_S, 0);
+-               SetFlag(PSW_CY, 0);
+-            }
+-            else
+-            {
+-               SetFlag(PSW_Z, 0);
+-
+-               if(float32_lt(P_REG[arg1], P_REG[arg2]))
+-               {
+-                  SetFlag(PSW_S, 1);
+-                  SetFlag(PSW_CY, 1);
+-               }
+-               else
+-               {
+-                  SetFlag(PSW_S, 0);
+-                  SetFlag(PSW_CY, 0);
+-               }
+-            }
+-         }	/* else of if(CheckFP... */
++            if(!FPU_DoesExceptionKillResult())
++               SetFPUOPNonFPUFlags(result);
++            FPU_DoException();
++         }
+          break;
+ 
+       case MULF_S:
+          timestamp += 7;
+-         FPU_Math_Template(float32_mul, arg1, arg2);
++         FPU_Math_Template(&V810_FP_Ops::mul, arg1, arg2);
+          break;
+ 
+       case DIVF_S:
+          timestamp += 43;
+-         FPU_Math_Template(float32_div, arg1, arg2);
++         FPU_Math_Template(&V810_FP_Ops::div, arg1, arg2);
+          break;
+ 
+       case TRNC_SW:
+          timestamp += 7;
+-
+-         if(CheckFPInputException(P_REG[arg2]))
+-         {
+-
+-         }
+-         else
+          {
+             int32 result;
+ 
+-            float_exception_flags = 0;
+-            result = float32_to_int32_round_to_zero(P_REG[arg2]);
++            fpo.clear_flags();
++            result = fpo.ftoi(P_REG[arg2], true);
+ 
+             if(!FPU_DoesExceptionKillResult())
+             {
