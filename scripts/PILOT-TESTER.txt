@@ -1,0 +1,99 @@
+ARCADE GAMES - INTERNAL TEST PACKAGE (tasks 04A.1-B, C, F and H)
+
+Not a release: please do not pass it on. It plays, from your own files:
+  Capcom CPS-1 and CPS-2: 63 games, straight from their ZIP
+  Neo Geo and Neo Geo CD: prepared once on your PC, then played
+  PlayStation: straight from the disc image
+  Other arcade games: with MAME
+  Wii and GameCube: with Dolphin
+  Nintendo 64: with RMG
+  Nintendo DS: with melonDS
+No game is included. Everything else is in this folder: nothing is
+installed or downloaded. You only add your games.
+
+PLAY
+ 1. Extract the whole ZIP once into a new folder you can write to
+    (not Program Files, not over an older copy). Keep all files together.
+ 2. Open arcade-launcher.exe. Windows may warn about an unknown program:
+    it is not signed. Only go on if you got this ZIP from Yuri or the team
+    and its SHA-256 is the one you were given.
+ 3. Put your games in the folder "games", or press "+ Add games" for files
+    or "Add folder" for a folder (it looks three folders deep). ZIPs may
+    have any name. Folders with unpacked files, .7z and .rar work too.
+ 4. Double-click a ready entry, or choose it and press Play. A Neo Geo game
+    is prepared once, by itself, after you add it; that can take a few
+    minutes. "Prepare & play" does it at once.
+    Neo Geo games start without the system file neogeo.zip too.
+    Keys: arrows move, A attack, S jump, 5 coin, 1 start, F1 menu
+    (Neo Geo: A S D F, and Enter starts too).
+    Player 2: I J K L move, F G H and V B N attack, 6 coin, 2 start (Neo Geo:
+    7 8 9 0 attack). Players 3 and 4 use controllers.
+    F5 save, F9 load, F6 and F7 change the slot (the same in every game).
+    To leave: close the window, or F1, Quit, then Enter. The game remembers
+    where you were: "Continue" goes on from there, "Play" starts it anew.
+ 5. Close the launcher, open the same arcade-launcher.exe again and press
+    Play. It must work without adding the game again. Do this twice.
+
+GAMES OF OTHER MACHINES (new, please try them)
+ "+ Add games" also has a button "Add the whole folder".
+ Arcade (MAME): the ZIP as MAME names it, for MAME 0.289.
+ MAME may show a short notice the first time: press a key.
+ Not every game can be saved with F5; the game's page says so.
+ PlayStation: .cue with its .bin, .chd, .pbp or .iso. No BIOS is needed.
+ Wii and GameCube: .iso, .rvz, .wbfs, .gcm, .wia, .ciso, or .dol.
+ In Dolphin: Shift+F1 saves, F1 loads, Esc ends the game.
+ Nintendo 64: .z64, .n64 or .v64, also in a ZIP. Arrows are the stick, A and
+ S the buttons A and B, Z the trigger, I J K L the C buttons, T F G H the
+ cross, Q and W the shoulders, 1 start. F5 saves, F9 loads.
+ F3 takes a picture, which the library then shows.
+ Nintendo DS: .nds, also in a ZIP. A S D Z are A B X Y, Q and W the
+ shoulders, 1 start, 5 select. The mouse is the pen. Shift+F1 saves, F1 loads.
+ These games are for one PC: nothing here plays them online.
+
+PLAY ONLINE (a first test: please tell us how it goes)
+ Both PCs need this same package and the same game file.
+ 1. Choose the game and press "Host match". Send the short code it shows.
+ 2. The others open "Private match", paste the code and press Join.
+ Capcom: Cadillacs and Dinosaurs for 2, 3 or 4; Final Fight, The Punisher,
+ Street Fighter Alpha and Alpha 3 for 2. The others stay on one PC until
+ they are tested. Neo Geo games: 2.
+ For 3 or 4, set the number of players before you host.
+ A match service on the internet gives the code (online_service.txt).
+ The others in a match can see your internet address, as in most games.
+
+IF A GAME IS NOT READY
+ The tab "Missing" says what it needs. The two usual reasons:
+ - "ZIP sfa3.zip too, the main version of this game": your ZIP holds only a
+   part of the game. Add that ZIP as well; any folder will do.
+ - "release this launcher plays: ...": your ZIP is good, but of a release
+   of the game that is not supported. The releases that are, are named.
+ Files that are not a game for this launcher are named when you add a folder.
+
+PLEASE CHECK FOR EACH GAME, AND NOTE pass / fail / not tested
+ - one ready entry for each game, no question about an EXE
+ - picture, sound from the speakers, keyboard, a controller
+ - F1 opens the menu, Resume goes on
+ - save and load, in a slot you do not need
+ - close a game in the middle of play, then press Continue
+ - normal exit, two restarts, play history, a favorite and a setting kept
+ Other machines, played by us: Penguin Brothers and Gridlee (MAME), Tetrade
+ (PlayStation), Trogdor and SuDokuL (GameCube), Super Mario 64, Mario Kart 64
+ and Super Smash Bros. (Nintendo 64), Sonic Classic Collection (DS). No disc of a Wii game was tried.
+ Played by us from their ZIP: Cadillacs and Dinosaurs, Final Fight, The
+ Punisher (USA), Street Fighter Alpha, Street Fighter Alpha 3 (USA), and The
+ King of Fighters '97 and '97 Plus. Of all other games we have no copy: we
+ know only that their part of the launcher loads. Those tell us most.
+
+AUTOMATIC CHECK (optional, about five minutes, nothing appears on screen)
+ In this folder, with the folder's address bar: type powershell, Enter, then
+   powershell -ExecutionPolicy Bypass -File test\pilot_play_test.ps1 -Package . -Zip "C:\path\to\dino.zip" -Also "C:\path\to\ffight.zip" -Out "$HOME\Desktop\pilot test"
+ With one game only, leave out -Also and what follows it, up to -Out.
+ It knows dino, ffight, punisher, sfa and sfa3.
+ Send back only results.md. The other files there hold copies of your games.
+
+IF SOMETHING FAILS
+ Note what you did and what the message said. If there is one, look at
+   user\config\neogeo-launcher\cps\<game>\game.log
+ and take out your name and folder names before you send lines from it.
+
+To remove everything: delete this folder. Licences: licenses\README-licences.txt

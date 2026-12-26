@@ -168,6 +168,8 @@ struct MenuConfig {
     // The hint line's name for the buttons that change tab, and for Back (tabbed menu)
     std::string tabsName = "LB/RB";
     std::string backName = "B";
+    // Optional: what the menu is of (the game's name), at its top (the tabbed menu in a font of the host's)
+    std::string title;
     // Optional, the tabbed menu: hotkeys. The name of the key or button the host has given a feature ("": none), shown
     // on its row. With it, Hotkey (kMenuHotkey) on a feature's row has the menu ask for one (Menu::Listening), and the
     // host, given the next key or button, keeps it (hotkey.h) and calls StopListening; in the game the host steps the
@@ -185,6 +187,10 @@ struct MenuFont {
     virtual float Width(const char *s, float size) const = 0;
     // Drawn with its capitals' tops at y
     virtual void Draw(uint32_t *pixels, int width, int height, float x, float y, float size, uint32_t color, const char *s) const = 0;
+    // The same font heavier, for headings and what is chosen (itself: there is none)
+    virtual const MenuFont *Bold() const {
+        return this;
+    }
 };
 
 // Presses, with the arrows repeating while held, for a host that knows whether each button is down: given what is down
@@ -303,6 +309,12 @@ private:
     Chosen ButtonsTabbed(unsigned pressed);
     Chosen MouseTabbed(MenuMouse what, float x, float y);
     void DrawTabbed(uint32_t *pixels, int width, int height) const;
+    // (ArcadeRecomp: the launcher's Settings page over the game, menu_page.inc, for the window look in a font of the host's:
+    // the tabs one under another at the left, so that Up and Down go through them and Right to the rows)
+    void DrawPage(uint32_t *pixels, int width, int height) const;
+    bool AsPage() const {
+        return m_font && !m_compact;
+    }
     void ShowTab(int tab);
     bool InTab(const std::string &page) const;
     bool TabPageShown(const std::string &page) const;
@@ -331,6 +343,8 @@ private:
     };
     mutable std::vector<Hit> m_hits;
     mutable int m_firstShown = 0; // (the tab's first row shown, when they do not all fit)
+    mutable float m_scroll = 0;   // (DrawPage: how far its rows are moved up, and the row that was last brought into view)
+    mutable int m_seenRow = -1;
     bool Favourites(size_t feature) const;
     const MenuPage *PageOf(const std::string &name) const;
     std::string Parent(const std::string &page) const;

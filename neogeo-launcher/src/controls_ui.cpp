@@ -88,7 +88,7 @@ static bool reserved_key(int sc)
 {
     switch (sc) {
     case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F1: case SDL_SCANCODE_F5: case SDL_SCANCODE_F6: case SDL_SCANCODE_F7:
-    case SDL_SCANCODE_F8: case SDL_SCANCODE_F11: case SDL_SCANCODE_F12: case SDL_SCANCODE_TAB:
+    case SDL_SCANCODE_F8: case SDL_SCANCODE_F9: case SDL_SCANCODE_F11: case SDL_SCANCODE_F12: case SDL_SCANCODE_TAB:
         return true;
     default:
         return false;
@@ -166,7 +166,7 @@ static void player_page(neoui::Menu &menu, std::shared_ptr<Ctx> c, int p)
         rows.push_back(neoui::header("KEYBOARD"));
         for (int i = 0; i < NGI_COUNT; i++) {
             Row r = neoui::action(INPUT_NAMES[i], [m, c, p, i]() { start_capture(*m, c, p, false, i); },
-                                  "A: new key, Esc cancels, Del clears");
+                                  "Enter or A: a new key. Esc cancels, Del clears.");
             r.value = [m, c, p, i, waiting]() {
                 return waiting(false, i) ? "PRESS A KEY " + std::to_string(m->capture_seconds_left()) : key_name(c->map->key[p][i]);
             };
@@ -181,7 +181,7 @@ static void player_page(neoui::Menu &menu, std::shared_ptr<Ctx> c, int p)
         rows.push_back(ctl);
         for (int i = 0; i < NGI_COUNT; i++) {
             Row r = neoui::action(INPUT_NAMES[i], [m, c, p, i]() { start_capture(*m, c, p, true, i); },
-                                  "A: new button or trigger");
+                                  "Enter or A: a new button or trigger. Esc cancels, Del clears.");
             r.value = [m, c, p, i, waiting]() {
                 return waiting(true, i) ? "PRESS A BUTTON " + std::to_string(m->capture_seconds_left())
                                         : pad_button_name(c->map->pad[p][i], ps_style(*c, p));

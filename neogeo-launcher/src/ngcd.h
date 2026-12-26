@@ -173,6 +173,7 @@ extern uint32_t video_wide_fb[VIDEO_WIDE_MAX * SCREEN_H];
 extern int video_wide_margin, video_wide_w;
 extern bool video_wide_live;
 extern bool video_wide_always;     /* test: the sides are also filled where no stage is found */
+extern int video_wide_hud;         /* the game's own display over the stage: 1 at the wider picture's edges, 0 in its middle */
 uint16_t video_lspc_read(uint32_t a);
 void video_lspc_write(uint32_t a, uint16_t v);
 void video_end_frame(void);

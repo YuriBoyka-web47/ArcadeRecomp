@@ -1,26 +1,22 @@
-#!/bin/bash
-# TinyCC for the Neo Geo Launcher's translator, built from source at the commit the project pins
-# (tools/build_windows.sh: TCC_COMMIT=79ba9908), into neogeo-launcher/tcc/.
-set -u
-ROOT=/d/Dev/Projects/ArcadeRecomp/neogeo-launcher
-DEPS=/d/Dev/Projects/ArcadeRecomp/deps
-LOG=/d/Dev/Projects/ArcadeRecomp/logs
-mkdir -p "$DEPS" "$LOG"
-[ -d "$DEPS/tinycc" ] || git clone -q https://repo.or.cz/tinycc.git "$DEPS/tinycc" || exit 1
-cd "$DEPS/tinycc" || exit 1
-git checkout -q 79ba9908 || exit 1
-git clean -qfdx
-echo "== configure =="
-./configure --prefix=/ --config-predefs=no --config-bcheck=no --config-backtrace=no > "$LOG/tcc_configure.log" 2>&1; echo "exit $?"
-echo "== make =="
-make -j8 > "$LOG/tcc_make.log" 2>&1; echo "exit $?"
-tail -5 "$LOG/tcc_make.log"
-rm -rf "$DEPS/tcc-stage"
-make install DESTDIR="$DEPS/tcc-stage" > "$LOG/tcc_install.log" 2>&1; echo "install exit $?"
-find "$DEPS/tcc-stage" -maxdepth 2 | head -40
-if [ -f "$DEPS/tcc-stage/tcc.exe" ]; then
-  rm -rf "$ROOT/tcc" && mkdir -p "$ROOT/tcc"
-  cp "$DEPS/tcc-stage/tcc.exe" "$DEPS/tcc-stage/libtcc.dll" "$ROOT/tcc/" 2>/dev/null
-  cp -r "$DEPS/tcc-stage/include" "$DEPS/tcc-stage/lib" "$ROOT/tcc/"
-  "$ROOT/tcc/tcc.exe" -v
-fi
+#!/usr/bin/env bash
+# TinyCC for the Neo Geo Launcher's translator, built from source at the commit the project pins (tools/build_windows.sh:
+# TCC_COMMIT=79ba9908), into neogeo-launcher/tcc/ of this checkout: the program, its licence and its source, never in Git.
+# MSYS2 UCRT64. The source is kept beside Source in deps/tinycc; it is fetched only when it is not there.
+set -euo pipefail
+cd -P "$(dirname "$0")/.."
+to="$PWD/neogeo-launcher/tcc"; deps="$(cd -P .. && pwd)/deps"; commit=79ba9908
+[[ ${MSYSTEM:-} == UCRT64 ]] || { echo "Use MSYS2 UCRT64."; exit 1; }
+[[ ! -e $to ]] || { echo "Already there: $to"; exit 0; }
+mkdir -p "$deps"
+[[ -d $deps/tinycc ]] || git clone -q -c core.autocrlf=false https://repo.or.cz/tinycc.git "$deps/tinycc"
+work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
+git -C "$deps/tinycc" archive --format=tar.gz --prefix=tinycc-$commit/ -o "$work/source.tar.gz" $commit
+tar xzf "$work/source.tar.gz" -C "$work"
+cd "$work/tinycc-$commit"
+./configure --prefix=/ --config-predefs=no --config-bcheck=no --config-backtrace=no > "$work/log" 2>&1 && make -j4 >> "$work/log" 2>&1 &&
+    make install DESTDIR="$work/made" >> "$work/log" 2>&1 || { tail -20 "$work/log"; exit 1; }
+mkdir "$to"
+cp "$work/made/tcc.exe" "$work/made/libtcc.dll" "$work/source.tar.gz" COPYING "$to/"
+cp -r "$work/made/include" "$work/made/lib" "$to/"
+rm -f "$to/lib/"*.o
+"$to/tcc.exe" -v

@@ -1,8 +1,8 @@
 # Arcade Games | Alpha 4 development
 
-**[Start here: development plan and handoff](docs/ALPHA-4-HANDOFF.md)** · [Shareable PDF, rev 1.5](docs/Arcade-Games-Development-Plan.pdf) · [Windows pilot instructions](scripts/PILOT-04A1.md)
+**[Start here: what works, what does not, and what is next](docs/STATUS.md)** · [Testing guide](docs/TESTING-GUIDE.md) · [Development plan and handoff](docs/ALPHA-4-HANDOFF.md) · [Shareable PDF, rev 1.5](docs/Arcade-Games-Development-Plan.pdf) · [Windows pilot instructions](scripts/PILOT-04A1.md)
 
-On `yuri/alpha-4`, the offline pilot has run Cadillacs and Dinosaurs (World 930201) from a complete `dino.zip` without a separate game EXE. Keep the whole built pilot folder and reopen `arcade-launcher.exe` to play again. The pilot is opt-in, not a general release.
+On `yuri/alpha-4`, players add their own game files and press Play: Neo Geo, 63 Capcom games, other arcade games, PlayStation, Wii, GameCube, Nintendo 64 and Nintendo DS. Everything that plays them is in the test package, which is sent to testers and is not on GitHub. It is a test version, not a release: the status page says what was really tested.
 
 **Players:** [Alpha 3 Windows testing release](https://github.com/YuriBoyka-web47/ArcadeRecomp/releases/tag/v0.6.1-alpha.3) predates this pilot. GitHub's source ZIP is not a playable build. Supply your own lawful games and any required BIOS.
 

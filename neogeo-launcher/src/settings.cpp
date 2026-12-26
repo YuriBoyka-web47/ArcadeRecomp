@@ -204,9 +204,14 @@ Settings load_settings()
             s.fullscreen_integer_scale = std::clamp(i, 0, MAX_FULLSCREEN_INTEGER_SCALE);
         else if (k == "aspect") s.aspect = std::clamp(i, 0, 5);
         else if (k == "sides") s.sides = std::clamp(i, 0, 1);
+        else if (k == "wide_hud") s.wide_hud = std::clamp(i, 0, 1);
         else if (k == "picture_v") s.picture_v = i;
         else if (k == "theme") s.theme = std::clamp(i, 0, 1);
         else if (k == "covers") s.covers = std::clamp(i, 0, 1);
+        else if (k == "thumb_style") s.thumb_style = std::clamp(i, 0, 2);
+        else if (k == "thumb_size") s.thumb_size = std::clamp(i, 0, 2);
+        else if (k == "banner_style") s.banner_style = std::clamp(i, 0, 1);
+        else if (k == "library_list") s.library_list = i != 0;
         else if (k == "net_door") s.net_door = std::clamp(i, 0, 3);
         else if (k == "net_players") s.net_players = std::clamp(i, 2, 4);
         else if (k == "net_name") s.net_name = v.substr(0, 10);
@@ -247,7 +252,9 @@ void save_settings(const Settings &s)
     t += "fullscreen_integer_scale=" + std::to_string(s.fullscreen_integer_scale) + "\n";
     t += "picture_width=" + std::to_string(s.picture_width) + "\n";
     t += "sides=" + std::to_string(s.sides) + "\n";
-    t += "picture_v=" + std::to_string(s.picture_v) + "\ntheme=" + std::to_string(s.theme) + "\ncovers=" + std::to_string(s.covers) + "\nnet_door=" + std::to_string(s.net_door) + "\n";
+    t += "wide_hud=" + std::to_string(s.wide_hud) + "\n";
+    t += "picture_v=" + std::to_string(s.picture_v) + "\ntheme=" + std::to_string(s.theme) + "\ncovers=" + std::to_string(s.covers) + "\nthumb_style=" + std::to_string(s.thumb_style) + "\nthumb_size=" + std::to_string(s.thumb_size) +
+         "\nbanner_style=" + std::to_string(s.banner_style) + "\nlibrary_list=" + std::to_string(s.library_list ? 1 : 0) + "\nnet_door=" + std::to_string(s.net_door) + "\n";
     t += "net_name=" + s.net_name + "\nnet_tag=" + s.net_tag + "\nnet_players=" + std::to_string(s.net_players) + "\n";
     t += "frame_rate=" + std::to_string(s.frame_rate) + "\n";
     t += "mvs=" + std::to_string(s.mvs ? 1 : 0) + "\nfree_play=" + std::to_string(s.free_play ? 1 : 0) + "\n";

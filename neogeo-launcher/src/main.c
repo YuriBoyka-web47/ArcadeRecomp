@@ -553,6 +553,16 @@ static bool guide_bound(const NglInputMap *m, int p)
     return false;
 }
 
+/* ArcadeRecomp: 1 starts player 1's game here too, as in every other arcade game, next to Enter: while Enter is still
+   the start key and nobody has given 1 another job */
+static bool one_starts(const NglInputMap *m)
+{
+    if (m->key[0][NGI_START] != SDL_SCANCODE_RETURN) return false;
+    for (int p = 0; p < NGI_PLAYERS; p++)
+        for (int i = 0; i < NGI_COUNT; i++) if (m->key[p][i] == SDL_SCANCODE_1) return false;
+    return true;
+}
+
 /* the Neo Geo inputs of one player from the keyboard and that player's gamepad (input.h); bit i = NGI_UP..NGI_SELECT,
    so the low byte is the joystick and A-D as in REG_P1CNT, bit 8 start, bit 9 select; the combinations are
    folded into the buttons they press */
@@ -569,6 +579,7 @@ static unsigned player_bits(const NglInputMap *m, int p, const Uint8 *k, SDL_Gam
         }
         if (on) v |= 1u << i;
     }
+    if (p == 0 && k[SDL_SCANCODE_1] && one_starts(m)) v |= 1u << NGI_START;
     if (c) {                                      /* the left stick always moves */
         int ax = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX);
         int ay = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
@@ -692,6 +703,7 @@ void present_toggle_menu(void);
 void present_toggle_fullscreen(void);
 int  present_frame(const uint32_t *fb, int w, int h);
 int  present_wide_margin(void);   /* ArcadeRecomp: columns more at each side that the window can show (0: none) */
+int  present_wide_hud(void);      /* ArcadeRecomp: the setting, see video_wide_hud */
 int  present_volume(void);
 void present_close(void);
 void present_game_settings(const char *game_path, int *region, int dip[10], int count[2], int *mvs, int *free_play,
@@ -700,6 +712,7 @@ int  present_state_slot(void);
 void present_state_slot_step(int d);
 void present_state_done(int action, bool ok, const char *msg);
 void present_auto_load_state(void);
+void present_continue(void);
 void present_notify(const char *msg);
 void present_wait(const char *line, const char *code);   /* the wait for the other player, kept on screen; NULL: gone */
 void present_ask(const char *name);                      /* hosting: a player asks to come in ("" if nameless); NULL: nobody */
@@ -709,6 +722,7 @@ int  present_frame_rate_mode(void);   /* 0 original, 1 60 Hz (AUTO resolved) */
 double present_refresh_hz(void);      /* refresh rate of the window's display, 0 = unknown */
 bool present_set_vsync(bool on);      /* true if vsync is active */
 
+#include "ag_core.h"
 int main(int argc, char **argv)
 {
     plat_init();
@@ -719,8 +733,10 @@ int main(int argc, char **argv)
     }
 #endif
     SDL_SetMainReady();
-    bool restarting = getenv("NGL_GAME_RESTART") != NULL;
+    if (argc >= 2 && !strcmp(argv[1], "--ag-core")) return ag_core_main(argc, argv);
+    bool restarting = getenv("NGL_GAME_RESTART") != NULL, go_on = false;
     if (getenv("NGL_WIDE")) { video_wide_margin = atoi(getenv("NGL_WIDE")); video_wide_always = true; }   /* test: the wider view, columns more at each side */
+    if (getenv("NGL_WIDE_HUD")) video_wide_hud = atoi(getenv("NGL_WIDE_HUD"));   /* test, with NGL_WIDE: 0 keeps the game's display in the middle */
     if (restarting) plat_unsetenv("NGL_GAME_RESTART");
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--gui"))) {
         return gui_main(argv[0]);
@@ -763,6 +779,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--aot-strict-68k")) strict_68k = true;
         else if (!strcmp(argv[i], "--interpreter")) force_interp = true;
         else if (!strcmp(argv[i], "--no-auto-recomp")) auto_recomp = false;
+        else if (!strcmp(argv[i], "--continue")) go_on = true;   /* where the game was when it was closed */
         else if (!strcmp(argv[i], "--learn") && i + 1 < argc) learn_dir = argv[++i];
         else if (!strcmp(argv[i], "--print-id")) print_id = true;
         else if (!strcmp(argv[i], "--list-disc-files")) list_files = true;
@@ -1361,7 +1378,8 @@ int main(int argc, char **argv)
         return 1;
     }
     if (present_open(disc, scale, fullscreen) != 0) return 1;   /* present.cpp: OpenGL, shaders, menu */
-    if (!restarting) present_auto_load_state();
+    if (!restarting && !net_on) { if (go_on) present_continue(); else present_auto_load_state(); }
+    const uint64_t first_frame = ng->frame;
 
     SDL_AudioSpec want = { 0 }, have;
     want.freq = sound_output_rate();
@@ -1435,10 +1453,10 @@ int main(int argc, char **argv)
                 }
                 if ((sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_F1) && !menu_was_open) present_toggle_menu();
                 if (sc == SDL_SCANCODE_F11) present_toggle_fullscreen();
-                if (sc == SDL_SCANCODE_F12) save_ppm("neogeo-launcher_screenshot.ppm");
+                if (sc == SDL_SCANCODE_F12) save_ppm("arcade-games_screenshot.ppm");
                 if (!present_menu_active()) {
                     if (sc == SDL_SCANCODE_F5) state_action = 3;
-                    if (sc == SDL_SCANCODE_F8) state_action = 4;
+                    if (sc == SDL_SCANCODE_F9 || sc == SDL_SCANCODE_F8) state_action = 4;   /* F9 as in the CPS games; F8 as before */
                     if (sc == SDL_SCANCODE_F6) present_state_slot_step(-1);
                     if (sc == SDL_SCANCODE_F7) present_state_slot_step(1);
                 }
@@ -1604,7 +1622,7 @@ int main(int argc, char **argv)
         }
 
         int act = present_frame(framebuf, SCREEN_W, SCREEN_H);
-        if (!video_wide_always) video_wide_margin = present_wide_margin();   /* for the next frame */
+        if (!video_wide_always) { video_wide_margin = present_wide_margin(); video_wide_hud = present_wide_hud(); }   /* for the next frame */
         if (act == 3 || act == 4) state_action = act;
         if (net_on && state_action) { state_action = 0; present_notify("NO SAVE STATES IN A MATCH"); }
         if (state_action) {
@@ -1641,6 +1659,9 @@ int main(int argc, char **argv)
             else if (now - next > 100) next = now;
         } else next = now_ms();
     }
+    /* where the player is when the game is closed: for the launcher's Continue. Not a start that went straight back out */
+    if (!net_on && !restart && ng->frame >= first_frame + 600 && !state_save(state_slot_path(STATE_AUTO)))
+        port_log("progress was not saved: %s\n", state_error());
     if (ngl_net_active()) ngl_net_end();          /* the other player is told */
     plat_focus_before_close(!restart && !quit_all);   /* Windows: back to the library window (issue #40) */
     present_close();
