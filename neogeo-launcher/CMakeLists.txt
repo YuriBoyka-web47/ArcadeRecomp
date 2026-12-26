@@ -7,6 +7,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_S
 add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=.)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
+# A file's size and place as 64 bits, everywhere. On Windows "stat" has 32 otherwise, and fails for a file of 2 GB or
+# more: a game on a DVD (most of the PlayStation 2 and the Wii) was never listed.
+add_compile_definitions(_FILE_OFFSET_BITS=64)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
