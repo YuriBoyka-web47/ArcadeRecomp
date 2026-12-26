@@ -6,6 +6,8 @@
 // with it, under any name. It is known by its size and its contents. The launcher keeps a copy of it under the name the
 // engine looks for, in one folder that every engine is shown as its "system" folder. The player's file is read, never
 // changed. A game of a machine that lacks such a file says which one, and plays as soon as it is there.
+// Most are known by a checksum. A machine with very many versions of its BIOS (the PlayStation 2) has no list of them:
+// such a file is known by what it says about itself, as its engine knows it, and of two the later version is kept.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,6 +19,7 @@ struct File {
     uint32_t size, crc;    // (several lines with one name: any of them will do)
     bool needed;           // false: its games start without it
     const char *what;      // "ColecoVision BIOS"
+    uint32_t most = 0;     // not 0: of any size from "size" to this, and known by what is in it (no checksum)
 };
 extern const std::vector<File> all;
 std::string folder();      // where the copies are

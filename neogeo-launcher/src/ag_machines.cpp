@@ -78,6 +78,7 @@ const std::vector<Machine> all = {
     { "dos", "DOS", "DOS", "DOSBox Pure", "dosbox_pure_libretro.dll", "", "DOS", 2, "", "", {}, 1 },
     /* machines that a program of its own plays (ag_engines.h): no library, so the file is "" */
     { "dc", "Dreamcast", "Dreamcast", "Flycast", "", "", "Sega - Dreamcast", 4, "", "", {} },
+    { "ps2", "PlayStation 2", "PS2", "PCSX2", "", "", "Sony - PlayStation 2", 2, "", "", {} },
 };
 const Machine *find(const std::string &id)
 {

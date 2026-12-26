@@ -7,6 +7,7 @@
 #include "miniz.h"
 #include <libchdr/chd.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +27,7 @@ const std::vector<Engine> all = {
     { "nds", "melonDS", "melonDS.exe" },
     /* (these are machines of ag_machines.h as well: their names, their covers and their places in the library are there) */
     { "dc", "Flycast", "flycast.exe" },
+    { "ps2", "PCSX2", "pcsx2-qt.exe" },
 };
 const Engine *find(const std::string &id)
 {
@@ -58,9 +60,11 @@ static std::string newest(const std::string &dir, const std::string &ending)
     }
     return best;
 }
+static std::string ps2_state(const std::string &set);
 bool kept(const std::string &id, const std::string &set)
 {
     if (id == "dc") return !newest(home(id) + "/states/" + set, ".state").empty();   /* (what Flycast saves when the game is closed) */
+    if (id == "ps2") return !ps2_state(set).empty();                                 /* (and PCSX2) */
     return id == "mame" ? there(home(id) + "/states/" + set + "/auto.sta") : !find(id) && machines::find(id) && there(home(id) + "/" + set + "/auto.state");
 }
 
@@ -560,6 +564,118 @@ static std::string dc_picture(const std::string &dir)
     fs::rename(fs::u8path(to + ".part"), fs::u8path(to), x);
     return x ? "" : to;
 }
+/* ---- PlayStation 2: PCSX2 ----
+   It keeps everything below the folder it is told (in a folder "PCSX2" there), so it runs where it is in the package.
+   Its own paths are Windows paths: with "/" in them it does not find its files.
+   Its settings are written once, and are the player's after that. What is not in them is as PCSX2 has it by itself.
+     - No questions at the start or the end: the first-time pages are done, closing the window does not ask.
+     - When the game's window is closed PCSX2 saves where the game is, and Continue starts there. (So it has its main
+       window, with the game in it: with the game in a window of its own, closing that one saves nothing.)
+     - F5 and F9 save and load, as everywhere here. F11 is full screen, P pauses, Esc is PCSX2's own menu (Esc again:
+       back to the game). A disc without a game number cannot be saved so: F5 brings PCSX2's notice, Enter goes on.
+     - Nothing is fetched or sent: no look for updates, no achievements, no Discord.
+     - The BIOS is the player's: the one that ag_bios.h keeps, in its folder.
+     - Player 1: the keys of this launcher as on the first PlayStation (A S D Z X C Q W are Cross, Circle, L1, Square,
+       Triangle, R1, L2, R2; 1 or Enter is Start, 5 Select, the arrows the cross, I J K L the left stick, T F G H the
+       right one, 3 and 4 the sticks pressed), and the first controller. Player 2: the second controller. */
+static std::string ps2_settings()
+{
+    std::string bios;
+    for (const auto &f : bios::all) if (!strcmp(f.machine, "ps2")) bios = f.name;
+    std::string t =
+        "[UI]\nSettingsVersion = 1\nInhibitScreensaver = true\nConfirmShutdown = false\nStartPaused = false\nPauseOnFocusLoss = false\n"
+        "StartFullscreen = false\nDoubleClickTogglesFullscreen = true\nHideMouseCursor = true\nRenderToSeparateWindow = false\n"
+        "HideMainWindowWhenRunning = false\nDisableWindowResize = false\nPreferEnglishGameList = false\nTheme = darkfusionblue\n"
+        "SetupWizardIncomplete = false\n\n"
+        "[AutoUpdater]\nCheckAtStartup = false\n\n"
+        "[Folders]\nBios = ..\\..\\system\n\n"
+        "[Filenames]\nBIOS = " + bios + "\n\n"
+        "[EmuCore]\nSaveStateOnShutdown = true\nEnableDiscordPresence = false\n\n"
+        "[Achievements]\nEnabled = false\n\n"
+        "[InputSources]\nKeyboard = true\nMouse = true\nSDL = true\nDInput = false\nXInput = false\nSDLControllerEnhancedMode = true\nSDLPS5PlayerLED = true\n\n"
+        "[Hotkeys]\nToggleFullscreen = Keyboard/F11\nToggleFullscreen = Keyboard/Alt & Keyboard/Return\nSaveStateToSlot = Keyboard/F5\n"
+        "LoadStateFromSlot = Keyboard/F9\nOpenPauseMenu = Keyboard/Escape\nTogglePause = Keyboard/P\nToggleTurbo = Keyboard/Tab\nScreenshot = Keyboard/F8\n\n"
+        "[Pad]\nMultitapPort1 = false\nMultitapPort2 = false\nPointerXScale = 8\nPointerYScale = 8\n\n";
+    /* a button, its key for player 1, what it is on a controller */
+    static const char *const pad[][3] = {
+        { "Up", "Up", "DPadUp" }, { "Right", "Right", "DPadRight" }, { "Down", "Down", "DPadDown" }, { "Left", "Left", "DPadLeft" },
+        { "Cross", "A", "FaceSouth" }, { "Circle", "S", "FaceEast" }, { "L1", "D", "LeftShoulder" }, { "Square", "Z", "FaceWest" },
+        { "Triangle", "X", "FaceNorth" }, { "R1", "C", "RightShoulder" }, { "L2", "Q", "+LeftTrigger" }, { "R2", "W", "+RightTrigger" },
+        { "Start", "1", "Start" }, { "Select", "5", "Back" }, { "L3", "3", "LeftStick" }, { "R3", "4", "RightStick" },
+        { "LUp", "I", "-LeftY" }, { "LRight", "L", "+LeftX" }, { "LDown", "K", "+LeftY" }, { "LLeft", "J", "-LeftX" },
+        { "RUp", "T", "-RightY" }, { "RRight", "H", "+RightX" }, { "RDown", "G", "+RightY" }, { "RLeft", "F", "-RightX" } };
+    for (int player = 0; player < 2; player++) {
+        const std::string n = std::to_string(player + 1), c = "SDL-" + std::to_string(player) + "/";
+        t += "[Pad" + n + "]\nType = DualShock2\nInvertL = 0\nInvertR = 0\nDeadzone = 0\nAxisScale = 1.33\nLargeMotorScale = 1\nSmallMotorScale = 1\n"
+             "ButtonDeadzone = 0\nPressureModifier = 0.5\n";
+        for (const auto &b : pad) {
+            if (!player) t += std::string(b[0]) + " = Keyboard/" + b[1] + "\n";
+            if (!player && !strcmp(b[0], "Start")) t += "Start = Keyboard/Return\n";
+            t += std::string(b[0]) + " = " + c + b[2] + "\n";
+        }
+        t += "LargeMotor = " + c + "LargeMotor\nSmallMotor = " + c + "SmallMotor\n\n";
+    }
+    return t;
+}
+static std::string windows(std::string p) { std::replace(p.begin(), p.end(), '/', '\\'); return p; }
+/* What PCSX2 saved when a game was closed, "": nothing. It calls that file by the game's own number and a checksum of
+   its program ("SLUS-20328 (833FE0A4).resume.p2s"), which only PCSX2 works out. So each game has a log of its own (told
+   at its start), and PCSX2 says both in it: the last time it says them is the disc that is in. A game without such a
+   number (some that players made) is not saved by it.
+   The log is read again when it has changed, and not more often than every two seconds: PCSX2 writes to it while the
+   game runs. */
+static std::string ps2_state(const std::string &set)
+{
+    struct Known { fs::file_time_type at{}; std::chrono::steady_clock::time_point read{}; std::string file; };
+    static std::mutex lock;
+    static std::map<std::string, Known> known;
+    const std::string own = home("ps2"), log = own + "/games/" + set + ".txt";
+    std::error_code x;
+    const auto at = fs::last_write_time(fs::u8path(log), x);
+    if (x) return "";
+    std::lock_guard<std::mutex> hold(lock);
+    Known &k = known[set];
+    const auto now = std::chrono::steady_clock::now();
+    if (k.at != at && (k.read == std::chrono::steady_clock::time_point{} || now - k.read >= std::chrono::seconds(2))) {
+        k.at = at;
+        k.read = now;
+        k.file.clear();
+        std::ifstream in(fs::u8path(log), std::ios::binary);
+        std::string line, serial, crc;
+        auto said = [&](const char *word, std::string &to) {   /* "[    0.1923]   Serial: XUMP-00110" */
+            const size_t w = line.find(word);
+            if (w == line.npos || line.find_first_not_of(' ', line.find(']') + 1) != w) return;
+            to = line.substr(w + strlen(word));
+            while (!to.empty() && (to.back() == '\r' || to.back() == ' ')) to.pop_back();
+        };
+        while (std::getline(in, line)) { said("Serial: ", serial); said("CRC: ", crc); }
+        const bool hex = crc.size() == 8 && crc.find_first_not_of("0123456789ABCDEF") == crc.npos;
+        if (!serial.empty() && hex && serial.find_first_of("/\\:*?\"<>|") == serial.npos) k.file = own + "/PCSX2/sstates/" + serial + " (" + crc + ").resume.p2s";
+    }
+    return !k.file.empty() && there(k.file) ? k.file : "";
+}
+/* the picture of the screen that PCSX2 puts into what it saves (a ZIP; the picture is in it as it is) */
+static std::string ps2_picture(const std::string &set)
+{
+    const std::string state = ps2_state(set), to = home("ps2") + "/games/" + set + ".png";
+    if (state.empty()) return "";
+    std::error_code x;
+    if (there(to) && fs::last_write_time(fs::u8path(to), x) >= fs::last_write_time(fs::u8path(state), x)) return to;
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    if (!mz_zip_reader_init_file(&z, state.c_str(), 0)) return "";
+    size_t size = 0;
+    void *png = mz_zip_reader_extract_file_to_heap(&z, "Screenshot.png", &size, 0);
+    mz_zip_reader_end(&z);
+    bool ok = png && size > 64 && !memcmp(png, "\x89PNG", 4);
+    if (ok) { std::ofstream o(fs::u8path(to + ".part"), std::ios::binary); ok = !!o.write((const char *)png, (std::streamsize)size); }
+    mz_free(png);
+    if (!ok) return "";
+    fs::remove(fs::u8path(to), x);
+    x.clear();
+    fs::rename(fs::u8path(to + ".part"), fs::u8path(to), x);
+    return x ? "" : to;
+}
 std::vector<std::string> command(const std::string &engine, const std::string &set, const std::string &file, bool fullscreen, bool go_on)
 {
     if (!ready(engine)) return {};
@@ -586,6 +702,17 @@ std::vector<std::string> command(const std::string &engine, const std::string &s
         std::replace(states.begin(), states.end(), '\\', '/');
         return { own + "/" + e->program, "-config", "config:Dreamcast.SavestatePath=\"" + states + "\",config:Dreamcast.AutoSaveState=yes,config:Dreamcast.AutoLoadState="
                  + std::string(go_on ? "yes" : "no") + ",window:fullscreen=" + (fullscreen ? "yes" : "no"), file };
+    }
+    if (engine == "ps2") {
+        std::error_code x;
+        fs::create_directories(fs::u8path(own + "/games"), x);
+        write_once(own + "/PCSX2/inis/PCSX2.ini", ps2_settings());
+        const std::string state = go_on ? ps2_state(set) : "";   /* (asked before the game's log is begun anew) */
+        std::vector<std::string> a = { base + "/" + e->program, "-batch", "-datapath", windows(own), fullscreen ? "-fullscreen" : "-nofullscreen",
+                                       "-logfile", windows(own + "/games/" + set + ".txt") };
+        if (!state.empty()) a.insert(a.end(), { "-statefile", windows(state) });
+        a.insert(a.end(), { "--", windows(file) });
+        return a;
     }
     if (engine == "n64" || engine == "nds") {
         if (!lay_out(base, own)) return {};
@@ -660,6 +787,7 @@ std::string picture(const std::string &engine, const std::string &set)
 {
     if (!find(engine) && machines::find(engine)) return home(engine) + "/" + set + "/picture.bmp";
     if (engine == "dc") return dc_picture(home(engine) + "/states/" + set);
+    if (engine == "ps2") return ps2_picture(set);
     std::error_code x;
     if (engine == "n64") {   /* (the newest one the player took, with F3) */
         std::string best;

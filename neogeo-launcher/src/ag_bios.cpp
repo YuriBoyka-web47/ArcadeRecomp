@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ag_bios.h"
+#include "ag_machines.h"
 #include "ag_paths.h"
 #include "miniz.h"
 #include <cstring>
@@ -35,15 +36,65 @@ const std::vector<File> all = {
     { "saturn", "saturn_bios.bin", 524288, 0xf90f0089, false, "Saturn BIOS" },
     { "saturn", "saturn_bios.bin", 524288, 0x2aba43c2, false, "Saturn BIOS" },
     { "saturn", "saturn_bios.bin", 524288, 0xb3c63c25, false, "Saturn BIOS" },
+    /* PCSX2, pcsx2/ps2/BiosTools.cpp: any of its many versions, 4 to 8 MB, known the way PCSX2 knows one (version(),
+       below). The name is ours: PCSX2 is told it (ag_engines.cpp). It writes two small files beside it (.nvm, .mec:
+       the console's own settings, made for that BIOS). */
+    { "ps2", "ps2-bios.bin", 4u << 20, 0, true, "PlayStation 2 BIOS", 8u << 20 },
 };
 
 std::string folder() { return paths::data() + "/engines/system"; }
 static std::string place(const File &f) { return folder() + "/" + f.name; }
+/* A BIOS that is known by what is in it. The PlayStation 2's has a list of its parts, 16 bytes each: a name of 10, 2
+   more, the part's size. The list begins with the part "RESET", and the parts lie one after the other from the start
+   of the file, each on a line of 16 bytes. The part "ROMVER" says the version: "0160AC20020207" is 1.60.
+   The version as a number (160), or 0: this is none.
+   The list comes right after the first part, the small program the console starts with: 10 KB in, in the versions
+   1.00, 1.60 and 2.00 that were looked at. So a look at the first 64 KB says if a file is worth reading whole: a
+   folder of games has many files of this size, and none of them is read for nothing. */
+static const size_t list_within = 64 * 1024;
+static size_t list(const uint8_t *b, size_t n)
+{
+    for (size_t at = 0; at + 16 <= n && at < list_within; at += 16) if (!memcmp(b + at, "RESET", 6)) return at;
+    return n;
+}
+static int version(const File &f, const uint8_t *b, size_t n)
+{
+    if (strcmp(f.machine, "ps2")) return 0;
+    uint64_t part = 0;
+    for (size_t at = list(b, n); at + 16 <= n && b[at] && memchr(b + at, 0, 10); at += 16) {
+        if (!memcmp(b + at, "ROMVER", 7)) {
+            if (part + 14 > n) return 0;
+            int v = 0;
+            for (int i = 0; i < 4; i++) { if (b[part + i] < '0' || b[part + i] > '9') return 0; v = v * 10 + (b[part + i] - '0'); }
+            return v ? v : 1;
+        }
+        const uint32_t size = b[at + 12] | b[at + 13] << 8 | b[at + 14] << 16 | (uint32_t)b[at + 15] << 24;
+        part += ((uint64_t)size + 15) & ~(uint64_t)15;
+    }
+    return 0;
+}
+/* is a file of this size and name worth a look inside? (one that is called as a console's game is, is not) */
+static bool may_tell(const std::string &name, uint64_t size)
+{
+    bool fits = false;
+    for (const auto &f : all) fits = fits || (f.most && size >= f.size && size <= f.most);
+    if (!fits) return false;
+    const size_t dot = name.rfind('.'), slash = name.find_last_of("/\\");
+    std::string x = dot == name.npos || (slash != name.npos && dot < slash) ? "" : name.substr(dot + 1);
+    for (auto &c : x) c = (char)tolower((unsigned char)c);
+    return !machines::by_ending(x);
+}
+static const File *told(const uint8_t *b, size_t n)
+{
+    for (const auto &f : all) if (f.most && n >= f.size && n <= f.most && version(f, b, n)) return &f;
+    return nullptr;
+}
 static bool there(const File &f)
 {
     std::error_code x;
     const auto n = fs::file_size(fs::u8path(place(f)), x);
     if (x) return false;
+    if (f.most) return n >= f.size && n <= f.most;
     for (const auto &o : all) if (!strcmp(o.machine, f.machine) && !strcmp(o.name, f.name) && o.size == n) return true;
     return false;
 }
@@ -57,8 +108,12 @@ static bool keep(const File &f, const void *data, size_t n)
     if (there(f)) {   /* (one is kept already: it stays, unless this one is the better file) */
         std::ifstream in(fs::u8path(place(f)), std::ios::binary);
         const std::vector<char> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        const File *has = known(b.size(), (uint32_t)mz_crc32(MZ_CRC32_INIT, (const unsigned char *)b.data(), b.size()));
-        if (!has || strcmp(has->machine, f.machine) || has <= &f) return true;
+        if (f.most) {   /* (of two the later version) */
+            if (version(f, (const uint8_t *)b.data(), b.size()) >= version(f, (const uint8_t *)data, n)) return true;
+        } else {
+            const File *has = known(b.size(), (uint32_t)mz_crc32(MZ_CRC32_INIT, (const unsigned char *)b.data(), b.size()));
+            if (!has || strcmp(has->machine, f.machine) || has <= &f) return true;
+        }
     }
     std::error_code x;
     const fs::path to = fs::u8path(place(f)), part = fs::u8path(place(f) + ".part");
@@ -68,6 +123,8 @@ static bool keep(const File &f, const void *data, size_t n)
     x.clear();
     fs::rename(part, to, x);
     if (x) { fs::remove(part, x); return false; }
+    /* (what the engine wrote beside the one before was made for that one: it makes them anew for this one) */
+    if (f.most) for (const char *made : { ".nvm", ".mec" }) fs::remove(fs::path(to).replace_extension(made), x);
     return true;
 }
 
@@ -78,7 +135,7 @@ bool take(const std::string &file, uint64_t size, std::string *what)
     std::string x = dot == name.npos ? "" : name.substr(dot + 1);
     for (auto &c : x) c = (char)tolower((unsigned char)c);
     if (x == "zip") {
-        if (size > 24u << 20) return false;      /* (the biggest of them is 4 MB) */
+        if (size > 64u << 20) return false;      /* (the biggest of them is 8 MB) */
         mz_zip_archive z;
         memset(&z, 0, sizeof z);
         if (!mz_zip_reader_init_file(&z, file.c_str(), 0)) return false;
@@ -88,9 +145,20 @@ bool take(const std::string &file, uint64_t size, std::string *what)
             mz_zip_archive_file_stat s;
             if (!mz_zip_reader_file_stat(&z, i, &s) || s.m_is_directory) continue;
             const File *f = known(s.m_uncomp_size, s.m_crc32);   /* (as the ZIP's own list says: nothing is unpacked to find out) */
-            if (!f) { others++; continue; }
+            bool look = false;
+            if (!f && may_tell(s.m_filename, s.m_uncomp_size)) {   /* (one known by what is in it: first only its beginning is unpacked) */
+                std::vector<uint8_t> head(list_within);
+                if (auto *in = mz_zip_reader_extract_iter_new(&z, i, 0)) {
+                    const size_t got = mz_zip_reader_extract_iter_read(in, head.data(), head.size());
+                    mz_zip_reader_extract_iter_free(in);
+                    look = list(head.data(), got) < got;
+                }
+            }
+            if (!f && !look) { others++; continue; }
             std::vector<uint8_t> b((size_t)s.m_uncomp_size);
-            if (!mz_zip_reader_extract_to_mem(&z, i, b.data(), b.size(), 0) || (uint32_t)mz_crc32(MZ_CRC32_INIT, b.data(), b.size()) != f->crc || !keep(*f, b.data(), b.size())) { others++; continue; }
+            if (!mz_zip_reader_extract_to_mem(&z, i, b.data(), b.size(), 0)) { others++; continue; }
+            if (look) f = told(b.data(), b.size());
+            if (!f || (f->crc && (uint32_t)mz_crc32(MZ_CRC32_INIT, b.data(), b.size()) != f->crc) || !keep(*f, b.data(), b.size())) { others++; continue; }
             if (what && !kept) *what = f->what;
             kept++;
         }
@@ -98,12 +166,21 @@ bool take(const std::string &file, uint64_t size, std::string *what)
         return kept && !others;                  /* (with other files in it, it may be a game as well: the list goes on with it) */
     }
     bool may = false;
-    for (const auto &f : all) may = may || f.size == size;
-    if (!may) return false;
+    for (const auto &f : all) may = may || (!f.most && f.size == size);
+    const bool look = !may && may_tell(name, size);
+    if (!may && !look) return false;
     std::ifstream in(fs::u8path(file), std::ios::binary);
+    if (look) {   /* (first its beginning only: nearly every file of this size is a game) */
+        std::vector<uint8_t> head(list_within);
+        in.read((char *)head.data(), (std::streamsize)head.size());
+        const size_t got = (size_t)in.gcount();
+        if (list(head.data(), got) >= got) return false;
+        in.clear();
+        in.seekg(0);
+    }
     std::vector<uint8_t> b((size_t)size);
     if (!in.read((char *)b.data(), (std::streamsize)b.size())) return false;
-    const File *f = known(size, (uint32_t)mz_crc32(MZ_CRC32_INIT, b.data(), b.size()));
+    const File *f = look ? told(b.data(), b.size()) : known(size, (uint32_t)mz_crc32(MZ_CRC32_INIT, b.data(), b.size()));
     if (!f || !keep(*f, b.data(), b.size())) return false;
     if (what) *what = f->what;
     return true;
@@ -115,7 +192,8 @@ std::string lack(const std::string &machine)
     for (const auto &f : all) {
         if (!f.needed || machine != f.machine || there(f) || (", " + names + ",").find(std::string(", ") + f.name + ",") != std::string::npos) continue;
         if (what.empty()) what = f.what;
-        names += (names.empty() ? "" : ", ") + std::string(f.name);
+        /* (one that has no name of its own: the name here is ours, and the player's file may be called anything) */
+        names += (names.empty() ? "" : ", ") + std::string(f.most ? "any version, from your own console" : f.name);
     }
     return what.empty() ? "" : what + " (" + names + ")";
 }
