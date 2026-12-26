@@ -1,0 +1,90 @@
+LICENCES OF WHAT IS IN THIS INTERNAL TEST PACKAGE
+
+No game, no BIOS and no code made from a game is included.
+
+arcade-launcher.exe, as a whole: GNU General Public License version 3 (GPL-3.0.txt). It is made of
+  Neo Geo Launcher, by vornoff                                 MIT       neogeo-launcher-LICENSE-MIT.txt
+      https://github.com/vornoff/neogeo-launcher
+  Online play code of cps2recomp, by tmcleroy                  GPL-3.0   GPL-3.0.txt
+  ArcadeRecomp, by anskun7-alt, and its Alpha 4 work,          GPL-3.0 / MIT, as each file says
+      by YuriBoyka-web47 and contributors                                ArcadeRecomp-LICENSE.txt
+  neogeorecomp, Musashi, chips, ymfm, Dear ImGui, dr_mp3, libchdr (with LZMA SDK, zstd, miniz)
+                                                               the files of those names here
+
+runtime\ag-<game>-v1.dll, one for each Capcom game, each as a whole: GPL-3.0 (cps2recomp-LICENSE-GPL-3.0.txt)
+  cps2recomp, by tmcleroy, built as interpreters without any game's code
+      https://github.com/tmcleroy/cps2recomp                   its parts: cps2recomp-THIRD_PARTY_NOTICES.md
+  Switchres 2.2.2, by Antonio Giner and others                 GPL-2.0-or-later   source\switchres-2.2.2.tar.gz
+  FAAC 2.2                                                     LGPL-2.1           source\faac-2.2.tar.gz
+
+What prepares Neo Geo games on your PC:
+  m68krecomp.exe, tools\, src\, third_party\neogeorecomp\      as the launcher: its MIT and GPL-3.0 parts above
+  shaders\  read by the launcher, not linked into it           as shaders\LICENSES.md says
+  tcc\  TinyCC, commit 79ba9908, built unchanged               LGPL-2.1  tinycc-COPYING-LGPL-2.1.txt
+                                                                         source\tinycc-79ba9908.tar.gz
+  python\  Python 3.14 as built by MSYS2, without some modules  PSF       python-LICENSE.txt
+      with bzip2, expat, libffi, mpdecimal, xz (0BSD), zstd    the files of those names here
+
+What plays PlayStation games, loaded by the launcher in the window of such a game:
+  cores\pcsx_rearmed_libretro.dll  PCSX ReARMed, by notaz, the PCSX team and the libretro team, commit e18c5746,
+      built unchanged                                          GPL-2.0-or-later  pcsx_rearmed-COPYING-GPL-2.0.txt
+      https://github.com/libretro/pcsx_rearmed                 source\pcsx_rearmed-e18c5746.tar.gz
+      with GNU lightning, Lightrec, libchdr                    lightning- and lightrec-COPYING-LGPL-*.txt, libchdr-LICENSE.txt
+  libretro.h, the way it is spoken to, by the RetroArch team   MIT, as that file says (in the source)
+
+What plays the older consoles, loaded in the same way. Each was built from the commit in the name of its source, unchanged but
+for one part of Gearsystem. Licences: licenses\cores\<name>\. Source: source\cores\. How and from where: source\packaging\build_cores.sh.
+  cores\mesen_libretro.dll           Mesen, by M. Bibaud (Sour): NES                              GPL-3.0            mesen
+      with sound code by Mitsutaka Okazaki and picture filters by Zenju (GPL-3.0), Maxim Stepin, Cameron Zemek, Andrea Mazzoleni
+  cores\bsnes_libretro.dll           bsnes, by byuu and others: Super Nintendo                    GPL-3.0-or-later   bsnes
+      with SameBoy, by Lior Halphon (Expat), and libco, by byuu and the higan team (ISC)
+  cores\mgba_libretro.dll            mGBA, by Jeffrey Pfau: Game Boy, Color, Advance              MPL-2.0            mgba
+      with inih, by Ben Hoyt (BSD)
+  cores\blastem_libretro.dll         BlastEm, by Michael Pavone: Mega Drive                       GPL-3.0-or-later   blastem
+      with libchdr (BSD), LZMA SDK (public domain), zlib
+  cores\gearsystem_libretro.dll      Gearsystem, by Ignacio Sanchez: Master System, Game Gear, SG-1000
+                                                                                        GPL-3.0-or-later   gearsystem
+      changed: the extra sound chip of the Japanese Master System is silent. The code that plays it may not be used
+      commercially; every other part here may. With sound code by Shay Green (LGPL-2.1-or-later, GPL)
+  cores\mednafen_ngp_libretro.dll    Beetle NeoPop, by neopop_uk and the Mednafen team: Neo Geo Pocket   GPL-2.0-or-later   beetle-ngp
+  cores\mednafen_wswan_libretro.dll  Beetle WonderSwan, by Dox and the Mednafen team: WonderSwan  GPL-2.0-or-later   beetle-wswan
+      with the NEC V30MZ emulator by Bryan McPhail
+  cores\mednafen_pce_libretro.dll    Beetle PCE, by the Mednafen team: PC Engine                  GPL-2.0-or-later   beetle-pce
+  cores\stella_libretro.dll          Stella, by Bradford W. Mott, Stephen Anthony and the Stella team: Atari 2600
+                                                                                        GPL-2.0-or-later   stella
+  cores\prosystem_libretro.dll       ProSystem, by Greg Stanton: Atari 7800                       GPL-2.0-or-later   prosystem
+      with the BupChip code by Osman Celimli
+  All were made into such libraries by the libretro team. The GPL-2.0 and LGPL-2.1 texts: pcsx_rearmed- and tinycc-COPYING-*.txt
+
+engines\  programs of their own, as their makers publish them. The launcher starts them; it is not linked with them. The addresses
+and checksums they were fetched with are in source\packaging\get_engines.sh.
+  mame\     MAME 0.289, by the MAMEdev team                    GPL-2.0-or-later  engines\mame\COPYING
+      source: https://github.com/mamedev/mame/archive/refs/tags/mame0289.tar.gz
+      left out: its tools for developers, documents and software lists. arcade-games.tsv is made from its own list.
+  dolphin\  Dolphin 2612, by the Dolphin Emulator Project      GPL-2.0-or-later  engines\dolphin\COPYING, Licenses\
+      source: https://github.com/dolphin-emu/dolphin/tree/2612
+      left out: its updater and DolphinTool
+      msvcp140*.dll, vcruntime140*.dll beside it: Microsoft Visual C++ runtime, redistributable files of Visual Studio
+  n64\      RMG 0.9.1, by Rosalie Wanders, with mupen64plus    GPL-3.0           engines\n64\COPYING-GPL-3.0.txt
+      source: https://github.com/Rosalie241/RMG/archive/refs/tags/v0.9.1.tar.gz
+      left out: the angrylion picture part (its licence allows no commercial use) and the voice control data
+  nds\      melonDS 1.1, by the melonDS team                   GPL-3.0-or-later  engines\nds\COPYING-GPL-3.0.txt
+      source: https://github.com/melonDS-emu/melonDS/archive/refs/tags/1.1.tar.gz
+If one of these addresses is gone, ask the person who gave you this package for the source.
+
+Libraries beside them, as built by the MSYS2 project (UCRT64), unchanged. MSYS2 has the build files and sources of
+each package at https://packages.msys2.org (search the package name); the versions are in build.txt.
+  SDL2.dll, SDL3.dll                                           zlib      SDL2-LICENSE.txt, SDL3-LICENSE.txt
+  zlib1.dll                                                    zlib      zlib-LICENSE.txt
+  libiconv-2.dll                                               LGPL-2.1-or-later  libiconv-COPYING.LIB.txt
+  libgcc_s_seh-1.dll, libstdc++-6.dll                          GPL-3.0 with the GCC Runtime Library Exception
+                                                                         GPL-3.0.txt, gcc-RUNTIME-EXCEPTION.txt
+  libwinpthread-1.dll                                          MIT and BSD  libwinpthread-COPYING.txt
+
+fonts\  Press Start 2P                                         SIL Open Font License   ..\fonts\OFL.txt
+
+SOURCE
+  source\ArcadeRecomp-source.zip   the whole source at the commit named in build.txt
+  source\*.tar.gz                  what was downloaded while building: TinyCC, PCSX ReARMed and two linked libraries
+  source\cores\                    the engines of the older consoles
+  source\packaging\                the scripts that made this package

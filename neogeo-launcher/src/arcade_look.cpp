@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Arcade Launcher's look: see arcade_look.h */
 #include "arcade_look.h"
+#include "ag_machines.h"
 #include "neoui.h"
 #include "imgui_internal.h"   /* ShadeVertsLinearColorGradientKeepAlpha */
 
@@ -16,6 +17,7 @@
 #include <wincodec.h>
 #include <shobjidl.h>
 #include <urlmon.h>
+#include <SDL_syswm.h>
 #endif
 
 namespace arcade {
@@ -88,18 +90,18 @@ std::string nice(const std::string &label)
     bool has_lower = false, has_upper = false;
     for (unsigned char c : label) { has_lower |= islower(c) != 0; has_upper |= isupper(c) != 0; }
     if (has_lower || !has_upper) return label;
-    if (label.find('/') != std::string::npos || label.find('\\') != std::string::npos || label.find('_') != std::string::npos)
+    if ((label.find('/') != std::string::npos && (label.find(':') != std::string::npos || label[0] == '/' || label[0] == '.')) || label.find('\\') != std::string::npos || label.find('_') != std::string::npos)
         return label;
     if (label.find(' ') == std::string::npos && label.find('-') != std::string::npos) return label;   /* a code */
     static const std::map<std::string, std::string> names = {
-        { "CPS", "CPS" }, { "CD", "CD" }, { "MVS", "MVS" }, { "AES", "AES" }, { "USA", "USA" }, { "VRR", "VRR" },
+        { "CPS", "CPS" }, { "MAME", "MAME" }, { "DOLPHIN", "Dolphin" }, { "WII", "Wii" }, { "GAMECUBE", "GameCube" }, { "PLAYSTATION", "PlayStation" }, { "PCSX", "PCSX" }, { "RMG", "RMG" }, { "MELONDS", "melonDS" }, { "DS", "DS" }, { "NES", "NES" }, { "SG", "SG" }, { "REARMED", "ReARMed" }, { "CD", "CD" }, { "MVS", "MVS" }, { "AES", "AES" }, { "USA", "USA" }, { "VRR", "VRR" },
         { "CRT", "CRT" }, { "UDP", "UDP" }, { "LAN", "LAN" }, { "ID", "ID" }, { "PC", "PC" }, { "ROM", "ROM" },
         { "ROMS", "ROMs" }, { "BIOS", "BIOS" }, { "DIP", "DIP" }, { "DIPS", "DIPs" }, { "HZ", "Hz" }, { "FPS", "FPS" },
         { "OK", "OK" }, { "NEO", "Neo" }, { "GEO", "Geo" }, { "CAPCOM", "Capcom" }, { "JAPAN", "Japan" },
         { "EUROPE", "Europe" }, { "UPNP", "UPnP" }, { "WINDOWS", "Windows" }, { "ESC", "Esc" }, { "ENTER", "Enter" },
         { "TAB", "Tab" }, { "LB", "LB" }, { "RB", "RB" }, { "LT", "LT" }, { "RT", "RT" }, { "SEL", "Select" },
-        { "I", "I" }, { "II", "II" }, { "III", "III" }, { "P1", "P1" }, { "P2", "P2" }, { "X", "X" }, { "Y", "Y" },
-        { "A", "A" }, { "B", "B" }, { "F1", "F1" }, { "F2", "F2" }, { "VSYNC", "vsync" },
+        { "I", "I" }, { "II", "II" }, { "III", "III" }, { "IV", "IV" }, { "VI", "VI" }, { "P1", "P1" }, { "P2", "P2" }, { "X", "X" }, { "Y", "Y" },
+        { "A", "A" }, { "B", "B" }, { "CPU", "CPU" }, { "ARH", "ARH" }, { "ARJ", "ARJ" }, { "F1", "F1" }, { "F2", "F2" }, { "VSYNC", "vsync" },
     };
     std::string out;
     bool sentence = true;
@@ -127,8 +129,9 @@ std::string nice(const std::string &label)
             }
         }
         auto it = names.find(word);
-        bool single_letter_key = word.size() == 1 && j < label.size() && label[j] == ':';   /* "A:OK" */
-        if (it != names.end() && (word.size() > 1 || single_letter_key || word == "I")) out += it->second;
+        bool single_letter_key = word.size() == 1 && ((j < label.size() && (label[j] == ':' || label[j] == '+')) || (i && label[i - 1] == '+'));   /* "A:OK", "A+B" */
+        if (single_letter_key) out += word;
+        else if (it != names.end() && (word.size() > 1 || word == "I")) out += it->second;
         else {
             for (auto &ch : word) ch = (char)tolower((unsigned char)ch);
             if (sentence) word[0] = (char)toupper((unsigned char)word[0]);
@@ -161,29 +164,50 @@ bool light_theme() { return g_light; }
 void set_theme(bool light)
 {
     g_light = light;
-    HOT1 = IM_COL32(255, 107, 94, 255);
-    ON_ACCENT = IM_COL32(40, 14, 10, 255);
+    /* the library's jade and red (gui.cpp, draw_shell), so that what is drawn over a game looks like the launcher */
     if (!light) {
-        BG = IM_COL32(10, 9, 21, 255); BG_TOP = IM_COL32(26, 20, 58, 255); BAR = IM_COL32(15, 13, 34, 255);
-        SURFACE = IM_COL32(27, 24, 56, 255); SURFACE_HI = IM_COL32(38, 34, 78, 255);
-        TEXT = IM_COL32(244, 242, 255, 255); SECOND = IM_COL32(178, 173, 214, 255); THIRD = IM_COL32(122, 117, 164, 255);
-        LINE = IM_COL32(52, 47, 100, 255); CONTROL = IM_COL32(36, 32, 76, 255); CONTROL_HOVER = IM_COL32(48, 43, 98, 255);
-        CONTROL_ACTIVE = IM_COL32(60, 54, 120, 255); ACCENT = IM_COL32(92, 225, 230, 255); ACCENT_HOVER = IM_COL32(150, 240, 243, 255);
-        ACCENT_SOFT = IM_COL32(92, 225, 230, 46); HOT2 = IM_COL32(255, 183, 77, 255);
+        BG = BG_TOP = IM_COL32(14, 23, 19, 255); BAR = SURFACE = IM_COL32(21, 34, 28, 255);
+        SURFACE_HI = CONTROL_HOVER = CONTROL_ACTIVE = IM_COL32(42, 61, 52, 255);
+        TEXT = IM_COL32(226, 235, 230, 255); SECOND = THIRD = IM_COL32(180, 198, 188, 255);
+        LINE = ROW_LINE = IM_COL32(55, 74, 65, 255); CONTROL = FIELD = IM_COL32(8, 16, 12, 255);
+        ACCENT = HOT1 = HOT2 = IM_COL32(243, 51, 64, 255); ACCENT_HOVER = IM_COL32(255, 96, 104, 255);
+        ON_ACCENT = IM_COL32(0, 0, 0, 255); DISABLED = IM_COL32(21, 34, 28, 255);
         DANGER = IM_COL32(255, 107, 122, 255); SUCCESS = IM_COL32(110, 231, 160, 255); WARN = IM_COL32(255, 200, 87, 255);
-        ROW_LINE = IM_COL32(40, 36, 82, 255); FIELD = IM_COL32(20, 18, 44, 255); DISABLED = DISABLED;
     } else {
-        BG = IM_COL32(243, 241, 250, 255); BG_TOP = IM_COL32(226, 221, 248, 255); BAR = IM_COL32(255, 255, 255, 255);
-        SURFACE = IM_COL32(255, 255, 255, 255); SURFACE_HI = IM_COL32(244, 241, 255, 255);
-        TEXT = IM_COL32(28, 24, 58, 255); SECOND = IM_COL32(86, 80, 126, 255); THIRD = IM_COL32(130, 124, 166, 255);
-        LINE = IM_COL32(216, 211, 236, 255); CONTROL = IM_COL32(236, 233, 248, 255); CONTROL_HOVER = IM_COL32(226, 222, 244, 255);
-        CONTROL_ACTIVE = IM_COL32(210, 205, 236, 255); ACCENT = IM_COL32(12, 134, 156, 255); ACCENT_HOVER = IM_COL32(8, 104, 124, 255);
-        ACCENT_SOFT = IM_COL32(12, 134, 156, 34); HOT2 = IM_COL32(255, 170, 60, 255);
+        BG = BG_TOP = IM_COL32(218, 228, 222, 255); BAR = SURFACE = IM_COL32(201, 216, 207, 255);
+        SURFACE_HI = CONTROL_HOVER = CONTROL_ACTIVE = IM_COL32(184, 205, 193, 255);
+        TEXT = IM_COL32(18, 34, 26, 255); SECOND = THIRD = IM_COL32(55, 78, 65, 255);
+        LINE = ROW_LINE = IM_COL32(153, 175, 163, 255); CONTROL = FIELD = IM_COL32(235, 242, 238, 255);
+        ACCENT = HOT1 = HOT2 = IM_COL32(174, 19, 40, 255); ACCENT_HOVER = IM_COL32(144, 12, 33, 255);
+        ON_ACCENT = IM_COL32(255, 255, 255, 255); DISABLED = IM_COL32(201, 216, 207, 255);
         DANGER = IM_COL32(204, 44, 66, 255); SUCCESS = IM_COL32(20, 146, 88, 255); WARN = IM_COL32(184, 112, 0, 255);
-        ROW_LINE = IM_COL32(224, 220, 240, 255); FIELD = IM_COL32(236, 233, 248, 255); DISABLED = IM_COL32(236, 234, 244, 255);
     }
+    ACCENT_SOFT = IM_COL32(243, 51, 64, 32);
 }
 static const bool g_theme_ready = (set_theme(false), true);
+
+void title_bar(SDL_Window *win)
+{
+#ifdef _WIN32
+    using Set = HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+    static const Set set = []() {
+        const HMODULE m = LoadLibraryExA("dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return m ? reinterpret_cast<Set>(reinterpret_cast<void *>(GetProcAddress(m, "DwmSetWindowAttribute"))) : nullptr;
+    }();
+    SDL_SysWMinfo info;
+    SDL_VERSION(&info.version);
+    if (!win || !set || !SDL_GetWindowWMInfo(win, &info)) return;
+    const HWND h = info.info.win.window;
+    const BOOL dark = !g_light;
+    const COLORREF back = BG & 0xffffff, words = TEXT & 0xffffff, edge = LINE & 0xffffff;   /* (ImU32 without its alpha is a COLORREF) */
+    if (FAILED(set(h, 20, &dark, sizeof dark))) set(h, 19, &dark, sizeof dark);   /* DWMWA_USE_IMMERSIVE_DARK_MODE; 19 before Windows 10 2004 */
+    set(h, 35, &back, sizeof back);          /* DWMWA_CAPTION_COLOR, _TEXT_COLOR, _BORDER_COLOR: Windows 11 */
+    set(h, 36, &words, sizeof words);
+    set(h, 34, &edge, sizeof edge);
+#else
+    (void)win;
+#endif
+}
 
 void grad_rect(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 c0, ImU32 c1, float rounding, ImDrawFlags corners, bool down)
 {
@@ -204,14 +228,13 @@ void glow(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 col, float rounding, float s
 bool button(ImDrawList *dl, ImVec2 a, ImVec2 b, const std::string &label, ButtonKind kind, float s, bool enabled)
 {
     bool hot = enabled && over(a, b);
-    float h = b.y - a.y, size = (h >= 44 * s ? 16.0f : 14.0f) * s, r = std::min(h / 2, 14 * s);
+    float h = b.y - a.y, size = (h >= 44 * s ? 16.0f : 14.0f) * s, r = 4 * s;
     ImU32 fg = TEXT;
     if (!enabled) {
         if (kind != GHOST) { dl->AddRectFilled(a, b, DISABLED, r); dl->AddRect(a, b, LINE, r, 0, 1.0f); }
         fg = THIRD;
-    } else if (kind == PRIMARY) {      /* coral to amber, with a light under it */
-        glow(dl, ImVec2(a.x + 6 * s, a.y + 6 * s), ImVec2(b.x - 6 * s, b.y + 2 * s), IM_COL32(255, 120, 90, hot ? 110 : 70), r, 10 * s);
-        grad_rect(dl, a, b, hot ? IM_COL32(255, 128, 112, 255) : HOT1, hot ? IM_COL32(255, 200, 110, 255) : HOT2, r);
+    } else if (kind == PRIMARY) {
+        dl->AddRectFilled(a, b, hot ? ACCENT_HOVER : ACCENT, r);
         fg = ON_ACCENT;
     } else if (kind == SECONDARY) {
         grad_rect(dl, a, b, hot ? CONTROL_ACTIVE : CONTROL_HOVER, hot ? CONTROL_HOVER : CONTROL, r, 0, true);
@@ -323,6 +346,63 @@ bool pick_folder_native(void *owner, std::string &folder)
     return ok;
 }
 
+static std::string path_of(IShellItem *item)
+{
+    PWSTR p = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) || !p) return "";
+    std::string s((size_t)std::max(WideCharToMultiByte(CP_UTF8, 0, p, -1, nullptr, 0, nullptr, nullptr), 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, p, -1, &s[0], (int)s.size(), nullptr, nullptr);
+    CoTaskMemFree(p);
+    s.resize(strlen(s.c_str()));
+    for (auto &c : s) if (c == '\\') c = '/';
+    while (s.size() > 3 && s.back() == '/') s.pop_back();
+    return s;
+}
+/* "Add the whole folder" in the window for game files: the folders that are marked there, or else the one that is open */
+struct FolderButton : IFileDialogEvents, IFileDialogControlEvents {
+    std::vector<std::string> folders;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override
+    {
+        *out = id == IID_IFileDialogControlEvents ? (void *)static_cast<IFileDialogControlEvents *>(this)
+             : id == IID_IFileDialogEvents || id == IID_IUnknown ? (void *)static_cast<IFileDialogEvents *>(this) : nullptr;
+        return *out ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }   /* (it lives on the stack, longer than the window) */
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog *, IShellItem *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnFolderChange(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnSelectionChange(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnShareViolation(IFileDialog *, IShellItem *, FDE_SHAREVIOLATION_RESPONSE *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnOverwrite(IFileDialog *, IShellItem *, FDE_OVERWRITE_RESPONSE *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnItemSelected(IFileDialogCustomize *, DWORD, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnCheckButtonToggled(IFileDialogCustomize *, DWORD, BOOL) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnControlActivating(IFileDialogCustomize *, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnButtonClicked(IFileDialogCustomize *c, DWORD) override
+    {
+        IFileOpenDialog *d = nullptr;
+        if (FAILED(c->QueryInterface(IID_IFileOpenDialog, (void **)&d))) return S_OK;
+        auto take = [this](IShellItem *item) {
+            SFGAOF is = 0;
+            if (FAILED(item->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM | SFGAO_FILESYSTEM, &is))) return;   /* (a ZIP is a folder with a stream) */
+            if ((is & SFGAO_FOLDER) && (is & SFGAO_FILESYSTEM) && !(is & SFGAO_STREAM)) if (auto p = path_of(item); !p.empty()) folders.push_back(p);
+        };
+        IShellItemArray *marked = nullptr;
+        if (SUCCEEDED(d->GetSelectedItems(&marked)) && marked) {
+            DWORD n = 0;
+            marked->GetCount(&n);
+            for (DWORD i = 0; i < n; i++) { IShellItem *item = nullptr; if (SUCCEEDED(marked->GetItemAt(i, &item))) { take(item); item->Release(); } }
+            marked->Release();
+        }
+        IShellItem *open = nullptr;
+        if (folders.empty() && SUCCEEDED(d->GetFolder(&open)) && open) { take(open); open->Release(); }
+        if (!folders.empty()) d->Close(S_OK);
+        d->Release();
+        return S_OK;
+    }
+};
+
 bool pick_files_native(void *owner, const std::string &title, int which, std::vector<std::string> &files)
 {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -334,30 +414,37 @@ bool pick_files_native(void *owner, const std::string &title, int which, std::ve
     std::wstring wt((size_t)MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, nullptr, 0), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, &wt[0], (int)wt.size());
     d->SetTitle(wt.c_str());
-    static const COMDLG_FILTERSPEC games[] = { { L"Games (.zip, .neo, .chd, .cue, .iso, .exe)", L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar" }, { L"All files", L"*.*" } },
+    static const std::wstring kinds = []() {
+        std::wstring k = L"*.zip;*.neo;*.chd;*.cue;*.iso;*.exe;*.7z;*.rar;*.rvz;*.wbfs;*.gcm;*.wia;*.ciso;*.dol;*.pbp;*.z64;*.n64;*.v64;*.nds";
+        for (const auto &m : ag::machines::all) for (const char *c = m.endings; *c; c++) if (*c != ' ') k += c[-1] == ' ' ? std::wstring(L";*.") + (wchar_t)*c : std::wstring(1, (wchar_t)*c);
+        return k;
+    }();
+    static const COMDLG_FILTERSPEC games[] = { { L"Games", kinds.c_str() }, { L"All files", L"*.*" } },
                                    sets[] = { { L"ROM sets (.zip)", L"*.zip" }, { L"All files", L"*.*" } },
                                    programs[] = { { L"Game programs (.exe)", L"*.exe" }, { L"All files", L"*.*" } };
     static const COMDLG_FILTERSPEC images[] = { { L"Profile pictures (PNG, JPEG)", L"*.png;*.jpg;*.jpeg" } };
     if (which == 3) d->SetFileTypes(1, images);
     else d->SetFileTypes(2, which == 1 ? sets : which == 2 ? programs : games);
-    if (SUCCEEDED(d->Show((HWND)owner))) {
+    FolderButton whole;
+    DWORD told = 0;
+    if (IFileDialogCustomize *more = nullptr; which == 0 && SUCCEEDED(d->QueryInterface(IID_IFileDialogCustomize, (void **)&more))) {
+        more->AddPushButton(1, L"Add the whole folder");
+        more->MakeProminent(1);
+        more->Release();
+        d->Advise(&whole, &told);
+    }
+    const HRESULT shown = d->Show((HWND)owner);
+    if (told) d->Unadvise(told);
+    if (!whole.folders.empty()) files = whole.folders;
+    else if (SUCCEEDED(shown)) {
         IShellItemArray *items = nullptr;
         if (SUCCEEDED(d->GetResults(&items))) {
             DWORD n = 0;
             items->GetCount(&n);
             for (DWORD i = 0; i < n; i++) {
                 IShellItem *item = nullptr;
-                PWSTR p = nullptr;
                 if (FAILED(items->GetItemAt(i, &item))) continue;
-                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) {
-                    int len = WideCharToMultiByte(CP_UTF8, 0, p, -1, nullptr, 0, nullptr, nullptr);
-                    std::string s((size_t)std::max(len, 1), '\0');
-                    WideCharToMultiByte(CP_UTF8, 0, p, -1, &s[0], len, nullptr, nullptr);
-                    s.resize(strlen(s.c_str()));
-                    for (auto &ch : s) if (ch == '\\') ch = '/';
-                    if (!s.empty()) files.push_back(s);
-                    CoTaskMemFree(p);
-                }
+                if (auto s = path_of(item); !s.empty()) files.push_back(s);
                 item->Release();
             }
             items->Release();

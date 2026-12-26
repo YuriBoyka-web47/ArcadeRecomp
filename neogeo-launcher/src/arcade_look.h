@@ -20,6 +20,8 @@ extern ImU32 BG, BG_TOP, BAR, SURFACE, SURFACE_HI, TEXT, SECOND, THIRD, LINE, CO
              ACCENT, ACCENT_HOVER, ON_ACCENT, ACCENT_SOFT, HOT1, HOT2, DANGER, SUCCESS, WARN, ROW_LINE, FIELD, DISABLED;
 void set_theme(bool light);
 bool light_theme();
+/* the window's own title bar in the colours of the theme (Windows 11; on Windows 10 dark or light) */
+void title_bar(SDL_Window *win);
 
 /* a rounded box filled with a colour that runs from c0 to c1 (left to right, or top to bottom) */
 void grad_rect(ImDrawList *dl, ImVec2 a, ImVec2 b, ImU32 c0, ImU32 c1, float rounding, ImDrawFlags corners = 0, bool down = false);

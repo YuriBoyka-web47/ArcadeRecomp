@@ -424,9 +424,9 @@ static int newest_slot_first(const void *a, const void *b)
 
 int state_load_latest(void)
 {
-    StateSlot slots[STATE_SLOTS];
+    StateSlot slots[STATE_SLOTS + 1];
     int count = 0;
-    for (int slot = 1; slot <= STATE_SLOTS; slot++) {
+    for (int slot = STATE_AUTO; slot <= STATE_SLOTS; slot++) {
         FILE *file = plat_fopen(state_slot_path(slot), "rb");
         if (!file) continue;
         FileHeader header;
@@ -441,5 +441,5 @@ int state_load_latest(void)
         if (state_load(state_slot_path(slot))) return slot;
         port_log("Auto-load slot %d failed: %s\n", slot, state_error());
     }
-    return count ? -1 : 0;
+    return count ? -1 : -2;
 }

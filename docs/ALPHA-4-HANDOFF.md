@@ -1,6 +1,8 @@
 # Arcade Games development plan
 
-Version 3 · Alpha 4 · Windows x64 · Revision 1.5 · 25 December 2026
+Version 3 · Alpha 4 · Windows x64 · Revision 1.6 · 26 December 2026
+
+**New in revision 1.6**, at the end, added by Ans and waiting for Yuri's review: [every machine in one launcher](#every-machine-in-one-launcher), [the main goal, one engine for every game](#the-main-goal-one-engine-for-every-game), the [speed plan](#speed-plan) and the [size plan](#size-plan). The chapters before them are revision 1.5 as Yuri wrote it. How far the work has come since then is in [STATUS.md](STATUS.md).
 
 ## Start here: build once, play again
 
@@ -202,3 +204,174 @@ Redesign the CPS F1 menu shown in the pilot, then the Neo Geo menu. Align Resume
 ### 10 / Publish only after Yuri approves (15)
 
 Review the branch, merge into `main` after approval and retest the exact release commit. Tag a new prerelease, not Alpha 3. Publish the verified ZIP, SHA-256 checksum, matching source and limitations on GitHub Releases. Test the downloaded asset on a clean PC. Players extract the app once, keep their game ZIPs intact and click Play. No branch switching or developer setup.
+
+## Every machine in one launcher
+
+> Added in revision 1.6. The easy machines came first and are done. "Easy" and "hard" are about playing on one PC: online play needs work and tests of its own for each engine.
+
+### In the launcher now: 26 machines, 17 engines
+
+| Machines | Engine | How it runs |
+|---|---|---|
+| Neo Geo, Neo Geo CD | Neo Geo Launcher | our Neo Geo player |
+| Capcom CPS-1 and CPS-2 | cps2recomp | our Capcom player |
+| PlayStation | PCSX ReARMed | a library in our player |
+| Game Boy, Game Boy Color, Game Boy Advance | mGBA | a library in our player, new |
+| NES | Mesen | a library in our player, new |
+| Super Nintendo | bsnes | a library in our player, new |
+| Mega Drive | BlastEm | a library in our player, new |
+| Master System, Game Gear, SG-1000 | Gearsystem | a library in our player, new |
+| Neo Geo Pocket and Color | Beetle NeoPop | a library in our player, new |
+| WonderSwan and Color | Beetle WonderSwan | a library in our player, new |
+| PC Engine | Beetle PCE | a library in our player, new |
+| Atari 2600 | Stella | a library in our player, new |
+| Atari 7800 | ProSystem | a library in our player, new |
+| Other arcade games | MAME | a separate program |
+| Wii, GameCube | Dolphin | a separate program |
+| Nintendo 64 | RMG | a separate program |
+| Nintendo DS | melonDS | a separate program |
+
+The ten new engines need no BIOS for games on cartridges. All 16 new machines were tried with free games only: [ENGINES.md](ENGINES.md) has the results, versions and licences. What was played on the others is in [STATUS.md](STATUS.md); no Wii game was tried yet.
+
+### Still to come, easier ones first
+
+| Machine | Engine | How hard | What it needs |
+|---|---|---|---|
+| Virtual Boy, Atari Lynx, ColecoVision, Vectrex, Game & Watch, Pokémon mini, MSX, Jaguar | one small engine each | probably easy | not looked at closely yet; some need a BIOS |
+| PC Engine CD | Beetle PCE, already in | medium | the player's own BIOS file; disc images |
+| Sega CD and 32X | BlastEm, already in | medium | the player's own BIOS files; disc images |
+| PSP | PPSSPP | medium | 3D pictures in the player. Being worked on. Revision 1.5 put PSP on hold: Yuri decides when it goes in |
+| Dreamcast, NAOMI, Atomiswave | Flycast | medium | 3D pictures; a BIOS for the arcade games |
+| Adventure games | ScummVM | medium | games are folders, not files; the mouse |
+| DOS games | DOSBox Pure | hard | keyboard and mouse games; a setup for each game |
+| Commodore 64 | VICE | hard | a keyboard on the screen; tapes and disks |
+| Amiga | PUAE | hard | the player's own Kickstart file; several disks; the mouse |
+| Sega Saturn | Beetle Saturn | hard | BIOS, a strong PC, games on several discs |
+| Sega Model 3 | Supermodel | hard | 3D pictures; wheels and light guns |
+| PlayStation 2 | PCSX2 | hard | BIOS and a strong PC |
+| 3DO | Opera | not possible now | its licence forbids commercial use, ours allows it |
+
+### Rules for a new machine
+
+**Licence first.** The engine's licence must fit GPL-3.0, with all its parts. Read the files, not a list on a website. What does not fit stays out, or runs as a separate program.
+
+**A library, not another program.** A new machine is added as a library in our own player. Then it has our menu, keys, saving and Continue from the first day, and nothing has to be merged later.
+
+**Nothing to download for the player.** The engine is in the package with its licence and its source. A BIOS never is: the launcher says which file is missing, and the player adds their own.
+
+**Played before it counts.** At least one free game or a tester's own copy, from adding it to Continue. Its speed, memory and size go into the table in [ENGINES.md](ENGINES.md).
+
+## The main goal: one engine for every game
+
+> Today a game opens in one of seven ways: our Neo Geo player, our Capcom player, our player for libraries, or one of four separate programs with windows, menus and keys of their own. The goal is one Arcade Games engine: every game opens in the same window with the same menu, keys, saved games and online play.
+
+### What "one engine" means
+
+**One player.** Window, picture, sound, controllers, F1 menu, saving, Continue, pictures for the library and online play are written once. That player exists: it is `ag_core.cpp`, and 11 of the 17 engines already run in it.
+
+**One plug.** Each engine is connected through the same small interface, libretro's. It says: start this game, run one picture, here are the buttons, save, load.
+
+**One part for each machine.** The code that imitates a console's chips stays a part of its own behind that plug. Mixing the code of 17 projects into one would only add faults, and their updates could no longer be taken over. The player of the game never sees the parts.
+
+**One list.** `ag_machines.cpp` says for each machine: its name, its files, its engine, its buttons. Adding a machine is one line there and one library.
+
+### The steps, M1 to M8
+
+Each step is one pull request. After each one everything that worked still works, so the work can stop at any step.
+
+| Step | What is done | What goes away |
+|---|---|---|
+| M1, done | Older consoles in our player | nothing: they came straight into it |
+| M2 | Nintendo DS as a library; the mouse is the pen | the program melonDS |
+| M3 | 3D pictures (OpenGL) in the player and a page for engine settings; then PSP, Dreamcast and Nintendo 64 as libraries | the program RMG |
+| M4 | MAME as a library, built with only the arcade machines | the program MAME |
+| M5 | Dolphin as a library | the last separate program |
+| M6 | Neo Geo and Capcom behind the same plug; the 63 Capcom parts share their common code | two of the three players, two copies of the menu |
+| M7 | One online play for all machines: the same rooms, codes and match service | online code written twice |
+| M8 | Clean up: one place for settings and saved games; old saved games are carried over | everything that is left twice |
+
+**The order.** The Capcom half of M6 first: it waits for nothing and makes the package smaller by more than any other step. Then M3, because PSP is being worked on already. Then M2, M4 and M5, and the Neo Geo half of M6. M7 grows with them: each engine gets its online test when it is in the player. M8 is last. New machines from the list above can come in between, as libraries from the start.
+
+### Online for every machine
+
+A match works when both PCs compute exactly the same game. For each engine this is tested first, before any menu offers it: the same keys must give the same game twice, and a saved game must come back exactly. Engines that are fast enough go back a few pictures and compute them again when the other player's keys arrive late, as our Neo Geo and Capcom games do. For slow engines both sides wait a few pictures instead. Until an engine has passed, its games say that they are for one PC.
+
+### What can get in the way
+
+**Licences.** Two parts cannot be merged before a question is settled. The Nintendo 64 picture part GLideN64 says "version 2" of the GPL without "or any later version", which does not fit our version 3. MAME's own files say both. We ask their authors, take another part, or leave these as separate programs.
+
+**Strength of the PC.** Wii, PlayStation 2 and Saturn games need a strong PC whatever the launcher does. The library will say so before such a game is started.
+
+**A crash.** Every game runs in a second copy of the launcher. If an engine fails, the library stays open.
+
+## Speed plan
+
+> First measure, then change, then measure again. A change stays only when the numbers are better and the pictures are still the same.
+
+### Where we are
+
+Measured on 26 December, one thing at a time, on an Intel Core i7-10850H with its built-in graphics.
+
+| What | Now |
+|---|---|
+| The launcher, from its start to its window | 0.15 seconds; 0.4 seconds with 1,000 games in the list |
+| The launcher when nobody touches it | 1 to 3% of one processor core, about 45 MB of memory |
+| The ten new engines | 5.7 times as fast as needed (Super Nintendo) to 79 times (Game Boy Color), each with its slowest game; no single picture took over 8 ms, and 16 are allowed |
+| Going back for online play | 7 pictures or more on every new machine but the Super Nintendo, which reaches 0 to 2 |
+| MAME, Dolphin, RMG, melonDS | not measured: they are programs of their own |
+
+The launcher and the small engines are fast enough today. But the free games we measured with are simple: real ones can ask more.
+
+### The steps, S1 to S7
+
+| Step | What is done | Aim |
+|---|---|---|
+| S1 | The same measurement on a second, weaker PC, and before every package: `test_cores.sh` prints it | every engine at least 2 times as fast as needed on the weakest PC we want to support. Yuri and Ans choose that PC |
+| S2 | Super Nintendo: bringing back a saved game takes 10 to 15 ms, because bsnes switches the console off and on each time. It has a quicker way, which it uses inside itself: use that one for online play | 4 pictures or more, enough for online play |
+| S3 | The heavier engines (bsnes, Mesen, BlastEm, later MAME) are compiled a second time with what a test run showed about them (profile-guided optimization) | faster without a change in their code. Not tried yet: kept only if it helps |
+| S4 | 3D pictures stay on the graphics card from the engine to the window (with step M3) | PSP, Dreamcast and Nintendo 64 at full speed on built-in graphics |
+| S5 | Neo Geo games are prepared by a program of ours in place of Python | less waiting after adding a game, and a smaller package |
+| S6 | The time from a key to the picture is measured. Where an engine has time to spare, it can hide one picture of delay (run-ahead) | the same feeling as the console |
+| S7 | The common Capcom code is compiled once, not 63 times (with step M6) | a full build in minutes. It takes about an hour now |
+
+**Rule.** The free games of `get_free_games.sh` run before and after each step. Pictures, saved games and Continue must be the same.
+
+## Size plan
+
+> With the older consoles in it the package is a ZIP of 391 MB, and 1 GB unpacked. Much of that is the same code several times. The aim is under 150 MB with every machine still in it.
+
+### Where the size is
+
+| Part | In the ZIP | Unpacked |
+|---|---|---|
+| 63 Capcom parts, each with the same common code | 156 MB | 342 MB |
+| MAME | 89 MB | 312 MB |
+| Nintendo 64 (RMG) | 48 MB | 121 MB |
+| Wii and GameCube (Dolphin) | 24 MB | 57 MB |
+| Source code, which the licences ask for | 27 MB | 29 MB |
+| Nintendo DS (melonDS) | 18 MB | 42 MB |
+| Python, for preparing Neo Geo games | 7 MB | 21 MB |
+| The ten new engines, 16 machines | 7 MB | 35 MB |
+| Everything else | 14 MB | 45 MB |
+| **The whole package of 26 December** | **391 MB** | **1,004 MB** |
+
+### The steps, Z1 to Z6
+
+| Step | What is done | The ZIP gets smaller by | How sure |
+|---|---|---|---|
+| Z1 | The common Capcom code once, and a small file for each game (with step M6) | about 149 MB, and 326 MB unpacked | a trial link of 61 of the 63 games gave 10 MB for all of them. They were not run in that form yet |
+| Z2 | The source code in a second ZIP beside the package | 27 MB | sure. Both must be offered at the same place |
+| Z3 | Nintendo 64, DS and Dolphin as libraries (steps M2, M3, M5) | about 70 MB | from the sizes of the libretro project's own builds |
+| Z4 | MAME with only the arcade machines, as a library (step M4) | not known yet | needs a trial build |
+| Z5 | Neo Geo games prepared without Python (step S5) | about 6 MB | an estimate |
+| Z6 | Packed as one block (`.7z`) in place of a ZIP | about 210 MB on its own, much of it the same as Z1 | measured. Windows 11 opens `.7z` by itself, Windows 10 does not |
+
+With Z1, Z2, Z3 and Z5 the ZIP is about 140 MB, even if MAME stays as it is. Z6 helps at once: the download would be about 180 MB today. But the folder on the PC stays as big, and players on Windows 10 need a program to open it. That is a decision for Yuri and Ans.
+
+### Keeping it small
+
+**A table and a limit.** `stage_pilot.sh` prints how big each part is and stops when the ZIP is over its limit: 400 MB now. The limit goes down after each step. Raising it is a decision, with the reason in the pull request.
+
+**Nothing twice.** One copy of each library in the package. Unused parts of an engine are left out of its build and of its source: that took the sources of the ten new engines from 33 to 8 MB.
+
+**On the player's PC.** A prepared Neo Geo game takes about 140 MB there. A page in Settings will show how much each game takes and remove what can be made again. Saved games and favorites are never touched by it.
