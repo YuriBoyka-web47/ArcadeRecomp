@@ -24,6 +24,10 @@ engine fails.
 | Atari 7800 | `.a78` | ProSystem `8a880142` | GPL-2.0-or-later | 0.05 MB |
 | PlayStation | `.cue` `.chd` `.pbp` `.iso` | PCSX ReARMed (`scripts/build_ps1.sh`) | GPL-2.0-or-later | 0.8 MB |
 
+A game is known by what is in its file, or by the ending. Atari 2600 games say nothing about themselves, and many other files
+end in `.bin` too: such a file is taken when you add it with "+ Add games", not when it only lies in the games folder. With the
+ending `.a26` both ways work.
+
 All games of cartridges also start from a ZIP, `.7z` or `.rar`, one or many. No BIOS is needed for any of these. The engines
 are built unchanged, with one exception: the extra sound chip of the Japanese Master System is silent, because the code that
 plays it may not be used commercially and our licence allows that to everybody. Master System games have their normal sound;
