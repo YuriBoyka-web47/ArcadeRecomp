@@ -18,8 +18,9 @@ export PATH="$t/tools:$PATH" SYSTEMROOT="$t/windows" MSYSTEM=UCRT64 HOME="$t/hom
 mkdir -p "$HOME"
 
 # Every file on the list, as a stand-in; the source ones in a small repository
+trim() { local s=${!1}; s=${s#"${s%%[! ]*}"}; printf -v "$1" %s "${s%"${s##*[! ]}"}"; }
 while IFS='|' read -r kind from _; do
-    kind=$(xargs <<< "$kind"); from=$(sed 's/^ *//; s/ *$//' <<< "$from")
+    trim kind; trim from
     case $kind in pilot) f="$pilot/$from";; repo) f="$src/$from";; ucrt) f="$notices/$from";;
         module) mkdir -p "$pilot/$from"; for game in dino ffight; do echo "module $game" > "$pilot/$from/ag-$game-v1.dll"; done; continue;;
         tree) f="$pilot/$from/inside/file.txt";; *) continue;; esac
@@ -31,11 +32,19 @@ g init -q -b yuri/alpha-4 && g add -A && g commit -q -m source
 printf '%s\n' "commit=$(g rev-parse HEAD)" source=clean compiler=1 > "$pilot/build.txt"
 cat > "$pilot/arcade-launcher.exe" <<'FAKE'
 #!/bin/bash
-[[ $PATH == *System32* && $PATH != *tools* && -s runtime/ag-$3-v1.dll ]] || exit 9
+[[ $PATH == *System32* && $PATH != *tools* ]] || exit 9
+if [[ $1 == --ag-core ]]; then
+    [[ $# == 2 && $2 == engines && -s cores/mesen_libretro.dll ]] || exit 9
+    echo "${CORE:-OK} mesen_libretro.dll Mesen 0.9"; [[ ${CORE:-OK} == OK ]]; exit
+fi
+[[ -s runtime/ag-$3-v1.dll ]] || exit 9
 [[ $2 == check ]] && echo "Arcade Games: interpreter module loaded ($3 v1)" || echo "${FRAMES:-600} frames in 1.00 s: 600 a second (cpu: interp)"
 FAKE
 for f in m68krecomp.exe python/python.exe tcc/tcc.exe; do printf '%s\n' '#!/bin/bash' '[[ $PATH != *tools* ]] || exit 126' > "$pilot/$f"; chmod +x "$pilot/$f"; done
-for f in tcc/libtcc.dll src/recomp_rt.h; do echo stand-in > "$pilot/$f"; done
+more=(tcc/libtcc.dll src/recomp_rt.h engines/mame/arcade-games.tsv engines/dolphin/{Dolphin.exe,Qt6Core.dll,QtPlugins/platforms/qwindows.dll,Sys/a.ini,msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll}
+    engines/n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} engines/nds/melonDS.exe)
+for f in "${more[@]}"; do mkdir -p "$(dirname "$pilot/$f")"; echo stand-in > "$pilot/$f"; done
+printf '%s\n' '#!/bin/bash' '[[ $PATH != *tools* ]] || exit 126' 'echo "pacman \"${MAME_SAYS:-Pac-Man (Midway)}\""' > "$pilot/engines/mame/mame.exe"; chmod +x "$pilot/engines/mame/mame.exe"
 mkdir -p "$pilot/python/inside/__pycache__"; echo "$HOME" > "$pilot/python/inside/__pycache__/file.pyc"   # written while it ran: never goes along
 # What must never go along: a player's ZIP, settings and logs in the pilot folder
 echo game > "$pilot/games/dino.zip"; echo mine > "$pilot/user/config/launcher.ini"; echo log > "$pilot/smoke.log"
@@ -45,9 +54,10 @@ stops() { local why=$1; shift; if run "$@"; then echo "not stopped: $why"; exit 
 
 run '/some where/dino.zip' '/some where/ffight.zip' || { cat "$t/out"; exit 1; }
 for game in dino ffight; do grep -q "PASS: $game, 600 offline interpreter frames from the package" "$t/out"; done
+grep -Eq '^ +[0-9.]+ +[0-9.]+  engines/mame$' "$t/out" && grep -Eq 'all; the limit is [0-9]+$' "$t/out" || { cat "$t/out"; echo "no table of sizes"; exit 1; }
 made=$(find "$root" -name 'ArcadeLauncher-*.zip'); first=$(sha256sum < "$made")
 (cd "$(dirname "$made")" && sha256sum -c --quiet ./*.sha256)
-python3 - "$made" pilot_package_files.txt <<'PY'
+python3 - "$made" pilot_package_files.txt "${more[@]}" <<'PY'
 import sys, zipfile
 have = {n[len("ArcadeLauncher/"):] for n in zipfile.ZipFile(sys.argv[1]).namelist()}
 want = set()
@@ -55,7 +65,7 @@ for l in open(sys.argv[2], encoding="utf-8"):
     if l.count("|") != 2 or l.startswith("#"): continue
     kind, _, to = (p.strip() for p in l.split("|"))
     want |= {f"{to}/ag-{g}-v1.dll" for g in ("dino", "ffight")} if kind == "module" else {to + "/inside/file.txt"} if kind == "tree" else {to}
-want |= {"python/python.exe", "tcc/tcc.exe", "tcc/libtcc.dll", "src/recomp_rt.h"}
+want |= {"python/python.exe", "tcc/tcc.exe", "engines/mame/mame.exe"} | set(sys.argv[3:])
 want.add("source/ArcadeRecomp-source.zip")
 assert have == want, (have - want, want - have)
 PY
@@ -74,6 +84,11 @@ mv "$pilot/runtime/ag-ffight-v1.dll" "$t/"; stops 'Missing file:'; mv "$t/ag-ffi
 mv "$pilot/python" "$t/"; stops 'Missing folder:'; mv "$t/python" "$pilot/"
 mv "$pilot/python/python.exe" "$t/"; stops 'Missing file:'; printf '%s\n' '#!/bin/bash' 'exit 3' > "$pilot/python/python.exe"; stops 'Python does not start'; mv "$t/python.exe" "$pilot/python/"
 mv "$pilot/SDL3.dll" "$t/"; stops 'Missing file:'; mv "$t/SDL3.dll" "$pilot/"
+export MAME_SAYS=nothing; stops 'The packed MAME does not start'; unset MAME_SAYS
+mv "$pilot/engines/nds/melonDS.exe" "$t/"; stops 'No engines/nds/melonDS.exe in the package'; mv "$t/melonDS.exe" "$pilot/engines/nds/"
+export AG_PACKAGE_MB=0; stops 'The ZIP is too big'; export AG_PACKAGE_MB=big; stops 'is a number of MB'; unset AG_PACKAGE_MB
+export CORE=NO; stops 'An engine in cores does not load from the package'; unset CORE
+mv "$pilot/cores/mesen_libretro.dll" "$t/"; stops 'Missing file:'; mv "$t/mesen_libretro.dll" "$pilot/cores/"
 cp "$pilot/runtime/ag-dino-v1.dll" "$t/module"; echo "built in $HOME/work" >> "$pilot/runtime/ag-dino-v1.dll"; stops 'A private path is in'; cp "$t/module" "$pilot/runtime/ag-dino-v1.dll"
 echo changed >> "$src/cps2recomp/main.cpp"; stops 'The source changed since'; g checkout -q -- cps2recomp
 echo "other | World | 1 | 1 | offline | no" >> "$src/scripts/pilot_titles.txt"; stops 'The source changed since'; g checkout -q -- scripts

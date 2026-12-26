@@ -32,6 +32,30 @@ What plays PlayStation games, loaded by the launcher in the window of such a gam
       with GNU lightning, Lightrec, libchdr                    lightning- and lightrec-COPYING-LGPL-*.txt, libchdr-LICENSE.txt
   libretro.h, the way it is spoken to, by the RetroArch team   MIT, as that file says (in the source)
 
+What plays the older consoles, loaded in the same way. Each was built from the commit in the name of its source, unchanged but
+for one part of Gearsystem. Licences: licenses\cores\<name>\. Source: source\cores\. How and from where: source\packaging\build_cores.sh.
+  cores\mesen_libretro.dll           Mesen, by M. Bibaud (Sour): NES                              GPL-3.0            mesen
+      with sound code by Mitsutaka Okazaki and picture filters by Zenju (GPL-3.0), Maxim Stepin, Cameron Zemek, Andrea Mazzoleni
+  cores\bsnes_libretro.dll           bsnes, by byuu and others: Super Nintendo                    GPL-3.0-or-later   bsnes
+      with SameBoy, by Lior Halphon (Expat), and libco, by byuu and the higan team (ISC)
+  cores\mgba_libretro.dll            mGBA, by Jeffrey Pfau: Game Boy, Color, Advance              MPL-2.0            mgba
+      with inih, by Ben Hoyt (BSD)
+  cores\blastem_libretro.dll         BlastEm, by Michael Pavone: Mega Drive                       GPL-3.0-or-later   blastem
+      with libchdr (BSD), LZMA SDK (public domain), zlib
+  cores\gearsystem_libretro.dll      Gearsystem, by Ignacio Sanchez: Master System, Game Gear, SG-1000
+                                                                                        GPL-3.0-or-later   gearsystem
+      changed: the extra sound chip of the Japanese Master System is silent. The code that plays it may not be used
+      commercially; every other part here may. With sound code by Shay Green (LGPL-2.1-or-later, GPL)
+  cores\mednafen_ngp_libretro.dll    Beetle NeoPop, by neopop_uk and the Mednafen team: Neo Geo Pocket   GPL-2.0-or-later   beetle-ngp
+  cores\mednafen_wswan_libretro.dll  Beetle WonderSwan, by Dox and the Mednafen team: WonderSwan  GPL-2.0-or-later   beetle-wswan
+      with the NEC V30MZ emulator by Bryan McPhail
+  cores\mednafen_pce_libretro.dll    Beetle PCE, by the Mednafen team: PC Engine                  GPL-2.0-or-later   beetle-pce
+  cores\stella_libretro.dll          Stella, by Bradford W. Mott, Stephen Anthony and the Stella team: Atari 2600
+                                                                                        GPL-2.0-or-later   stella
+  cores\prosystem_libretro.dll       ProSystem, by Greg Stanton: Atari 7800                       GPL-2.0-or-later   prosystem
+      with the BupChip code by Osman Celimli
+  All were made into such libraries by the libretro team. The GPL-2.0 and LGPL-2.1 texts: pcsx_rearmed- and tinycc-COPYING-*.txt
+
 engines\  programs of their own, as their makers publish them. The launcher starts them; it is not linked with them. The addresses
 and checksums they were fetched with are in source\packaging\get_engines.sh.
   mame\     MAME 0.289, by the MAMEdev team                    GPL-2.0-or-later  engines\mame\COPYING
@@ -62,4 +86,5 @@ fonts\  Press Start 2P                                         SIL Open Font Lic
 SOURCE
   source\ArcadeRecomp-source.zip   the whole source at the commit named in build.txt
   source\*.tar.gz                  what was downloaded while building: TinyCC, PCSX ReARMed and two linked libraries
+  source\cores\                    the engines of the older consoles
   source\packaging\                the scripts that made this package

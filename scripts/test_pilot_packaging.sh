@@ -15,6 +15,9 @@ grep -E '^(dino|ffight) ' pilot_titles.txt > "$src/scripts/pilot_titles.txt"
 neo="$src/neogeo-launcher"
 mkdir -p "$neo/"{tools,src/rt,tcc/include,tcc/lib,ps1core,engines/mame,engines/dolphin/{Sys,QtPlugins/platforms},engines/n64/{Core,Plugin/GFX,Plugin/Input,platforms},engines/nds,third_party/neogeorecomp/include,third_party/shaders} "$t/tools/lib/python3.14/"{lib-dynload,test,__pycache__}
 for f in tools/recomp_ngcd.py tools/recomp_z80.py src/recomp_rt.h src/z80_game.h src/rt/a.h tcc/libtcc.dll tcc/source.tar.gz tcc/COPYING tcc/include/a.h tcc/lib/a.def ps1core/{pcsx_rearmed_libretro.dll,source.tar.gz,COPYING,lightning-COPYING.LESSER,lightrec-COPYING} engines/mame/arcade-games.tsv engines/dolphin/{Dolphin.exe,Qt6Core.dll,QtPlugins/platforms/qwindows.dll,msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll} engines/n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} engines/nds/melonDS.exe third_party/neogeorecomp/include/a.h third_party/shaders/a.glsl; do echo "$f" > "$neo/$f"; done
+mkdir -p "$neo/cores/"{licenses/mesen,source}
+for f in cores/mesen_libretro.dll cores/licenses/mesen/LICENSE cores/source/mesen.tar.gz; do echo "$f" > "$neo/$f"; done
+printf '    { "x", "%s" },\n' pcsx_rearmed_libretro.dll mesen_libretro.dll mesen_libretro.dll > "$neo/src/ag_machines.cpp"
 for f in os.py test/a.py __pycache__/os.pyc lib-dynload/zlib.pyd lib-dynload/_ssl.pyd; do echo "$f" > "$t/tools/lib/python3.14/$f"; done
 echo fixture > "$t/tools/libpython3.14.dll"; echo fixture > "$t/tools/zlib1.dll"
 starts() { printf '%s\n' '#!/bin/bash' '[[ $PATH == "$SYSTEMROOT/System32:$SYSTEMROOT" ]] || exit 126' "exit \${$1:-$2}" > "$3"; chmod +x "$3"; }
@@ -31,6 +34,12 @@ echo stale > "$old/SDL3.dll"
 cat > "$old/arcade-launcher.exe" <<'FAKE'
 #!/bin/bash
 set -eu
+if [[ $1 == --ag-core ]]; then
+    [[ $PATH == "$SYSTEMROOT/System32:$SYSTEMROOT" && $# == 2 && $2 == engines && -s cores/mesen_libretro.dll ]]
+    [[ ${CORE:-OK} != silent ]] || exit 0
+    echo "${CORE:-OK} mesen_libretro.dll Mesen 0.9"
+    [[ ${CORE:-OK} == OK ]]; exit
+fi
 [[ $PATH == "$SYSTEMROOT/System32:$SYSTEMROOT" && $1 == --ag-cps ]]
 for lib in SDL2.dll SDL3.dll libiconv-2.dll libcharset-1.dll runtime/{ag-dino-v1,ag-ffight-v1,SDL3,libiconv-2,libcharset-1,libwinpthread-1}.dll; do
     [[ -s $lib ]]
@@ -82,7 +91,7 @@ grep -q 'The games: dino ffight' "$t/out"
 "${base[@]}" "${old##*/}" 'ffight=/fixture games/ffight.zip' > "$t/out"
 grep -q 'PASS: ffight, 600' "$t/out"
 made=$(sed -n 's/^Test folder: //p' "$t/out")
-for f in m68krecomp.exe tools/recomp_ngcd.py src/rt/a.h third_party/neogeorecomp/include/a.h shaders/a.glsl tcc/lib/a.def cores/pcsx_rearmed_libretro.dll engines/mame/arcade-games.tsv engines/dolphin/Dolphin.exe licenses/pcsx_rearmed-COPYING.txt python/python.exe python/zlib1.dll python/lib/python3.14/os.py; do
+for f in m68krecomp.exe tools/recomp_ngcd.py src/rt/a.h third_party/neogeorecomp/include/a.h shaders/a.glsl tcc/lib/a.def cores/pcsx_rearmed_libretro.dll cores/mesen_libretro.dll licenses/cores/mesen/LICENSE engines/mame/arcade-games.tsv engines/dolphin/Dolphin.exe licenses/pcsx_rearmed-COPYING.txt python/python.exe python/zlib1.dll python/lib/python3.14/os.py; do
     [[ -s $made/$f ]] || { echo "not staged: $f"; exit 1; }
 done
 [[ ! -e $made/python/lib/python3.14/test && ! -e $made/python/lib/python3.14/__pycache__ && ! -e $made/python/lib/python3.14/lib-dynload/_ssl.pyd ]]
@@ -108,6 +117,18 @@ mv "$neo/engines" "$t/engines"
 if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
 grep -q 'The engines are not all there' "$t/out"
 mv "$t/engines" "$neo/engines"
+for how in NO silent; do
+    if CORE=$how "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+    grep -qE 'An engine of the older consoles does not load|The engines of the older consoles were not tried' "$t/out"
+done
+mv "$neo/cores/mesen_libretro.dll" "$t/"
+if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+grep -q 'No mesen_libretro.dll yet' "$t/out"
+mv "$t/mesen_libretro.dll" "$neo/cores/"
+mv "$neo/cores/licenses" "$t/corelicenses"
+if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
+grep -q 'have no licences or source' "$t/out"
+mv "$t/corelicenses" "$neo/cores/licenses"
 mv "$neo/ps1core" "$t/ps1core"
 if "${retry[@]}" > "$t/out" 2>&1; then exit 1; fi
 grep -q 'No PlayStation part yet' "$t/out"

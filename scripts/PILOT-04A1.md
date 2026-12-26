@@ -26,6 +26,11 @@ is fetched from repo.or.cz at the pinned commit):
 
     bash scripts/build_tcc.sh
 
+The engines of the older consoles are built once too, in about ten minutes. Each comes
+from a pinned commit; docs/ENGINES.md says what they are and how to test them:
+
+    bash scripts/build_cores.sh
+
 CMake fetches the existing pinned FAAC and Switchres sources at build time.
 A normal build makes fresh Build-04A1-* and Pilot-04A1-* folders beside Source.
 With all games it takes about an hour. After a small change, go on in the same
@@ -78,6 +83,9 @@ notices and the source of that commit. It stops when the source changed since
 the build, a listed file is missing, a needed DLL is not listed, or a private
 path is in a file. The ZIP is unpacked and run again before it gets its name.
 The same input gives the same ZIP. It is for testers only: never commit it.
+At the end it prints how big each part is, and stops when the ZIP is over the
+limit written at its top (400 MB). Raise that only on purpose: the plan wants
+it to go down.
 
 Then unpack it and run the repeat-play and bad-input tests. They need only
 Windows PowerShell, so they also run on the clean PC (about seven minutes for

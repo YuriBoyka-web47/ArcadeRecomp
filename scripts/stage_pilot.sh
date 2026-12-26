@@ -8,6 +8,10 @@
 # That file is never in Git.
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
+# The ZIP may not be bigger than this many MB. Raise it only on purpose, and write in docs/ENGINES.md what the new MB are for;
+# lower it after every step that makes the package smaller.
+most=${AG_PACKAGE_MB:-400}
+[[ $most =~ ^[0-9]+$ ]] || die "AG_PACKAGE_MB is a number of MB."
 [[ ${MSYSTEM:-} == UCRT64 ]] || die "Use MSYS2 UCRT64."
 cd -P "$(dirname "$0")/.."
 [[ ${PWD,,} == */"version 3/source" ]] || die "Run only in version 3/Source."
@@ -46,8 +50,9 @@ git diff --quiet "$commit" -- cps2recomp neogeo-launcher scripts/pilot_catalog.p
 out=$(mktemp -d "$project/Package-04A1-XXXXXX")
 root="$out/ArcadeLauncher"
 mkdir "$root"
+trim() { local s=${!1}; s=${s#"${s%%[! ]*}"}; printf -v "$1" %s "${s%"${s##*[! ]}"}"; }   # (no program for it: there are many lines)
 while IFS='|' read -r kind from to; do
-    kind=$(xargs <<< "$kind"); from=$(sed 's/^ *//; s/ *$//' <<< "$from"); to=$(sed 's/^ *//; s/ *$//' <<< "$to")
+    trim kind; trim from; trim to
     [[ -n $kind && $kind != \#* ]] || continue
     case $kind in
         pilot) from="$pilot/$from";;
@@ -73,7 +78,7 @@ while IFS='|' read -r kind from to; do
     [[ $to != /* && $to != *..* && -n $to ]] || die "Bad place in the file list: $to"
     [[ -f $from && ! -L $from && -s $from ]] || die "Missing file: $from"
     [[ ! -e "$root/$to" ]] || die "Named twice in the file list: $to"
-    mkdir -p "$(dirname "$root/$to")"
+    [[ $to != */* || -d "$root/${to%/*}" ]] || mkdir -p "$root/${to%/*}"
     cp "$from" "$root/$to"
 done < scripts/pilot_package_files.txt
 
@@ -124,7 +129,9 @@ rm -r -- "$root"
 try="$out/checked copy"
 python3 -m zipfile -e "$out/$name.unchecked" "$try"
 cd "$try/ArcadeLauncher"
-chmod +x engines/mame/mame.exe engines/dolphin/Dolphin.exe engines/n64/RMG.exe engines/nds/melonDS.exe arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe
+programs=(engines/mame/mame.exe engines/dolphin/Dolphin.exe engines/n64/RMG.exe engines/nds/melonDS.exe arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe)
+for f in "${programs[@]}"; do [[ -s $f ]] || die "No $f in the package."; done
+chmod +x "${programs[@]}"
 # What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.
 neo_geo_tools() {
     local alone="$1"
@@ -144,6 +151,8 @@ for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-v
     [[ -e engines/$f ]] || die "No engines/$f in the package."
 done
 echo "PASS: the packed MAME starts; the packed Dolphin, RMG and melonDS are whole."
+said=$(PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-core engines < /dev/null 2>&1) && grep -q '^OK ' <<< "$said" || die "An engine in cores does not load from the package: $said"
+echo "PASS: $(grep -c '^OK ' <<< "$said") packed engines in cores load."
 run() { PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
 while read -r id version; do
     log="$out/check-$id.log"
@@ -159,6 +168,20 @@ for pair in ${zips[@]+"${zips[@]}"}; do
 done
 cd "$out"
 rm -r -- "$try"
+# How big each part is, largest first, and the limit
+python3 - "$name.unchecked" "$most" <<'PY' || die "The ZIP is too big: see the table."
+import os, sys, zipfile
+parts = {}
+for i in zipfile.ZipFile(sys.argv[1]).infolist():
+    p = i.filename.split("/")[1:]
+    p = "/".join(p[:2]) if p[0] in ("engines", "source") and len(p) > 1 else p[0]
+    a = parts.setdefault(p, [0, 0]); a[0] += i.compress_size; a[1] += i.file_size
+print("MB in the ZIP, MB unpacked:")
+for p, (z, u) in sorted(parts.items(), key=lambda x: -x[1][0])[:14]: print(f"{z / 1048576:8.1f} {u / 1048576:8.1f}  {p}")
+size = os.path.getsize(sys.argv[1]) / 1048576
+print(f"{size:8.1f} {sum(u for _, u in parts.values()) / 1048576:8.1f}  all; the limit is {sys.argv[2]}")
+sys.exit(size > int(sys.argv[2]))
+PY
 mv "$name.unchecked" "$name.zip"
 sha256sum "$name.zip" | tee "$name.zip.sha256"
 echo "Package: $out/$name.zip"

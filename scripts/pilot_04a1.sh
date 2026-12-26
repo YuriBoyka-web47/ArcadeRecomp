@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Developer build only. Run with bash from the Version 3 Source checkout. Builds the games of pilot_titles.txt.
 # and what prepares Neo Geo games (Python from UCRT64, TinyCC from scripts/build_tcc.sh), so that both kinds play. What
-# plays PlayStation games (scripts/build_ps1.sh), other arcade games, Wii, GameCube, Nintendo 64 and DS (scripts/get_engines.sh) goes in too.
+# plays PlayStation games (scripts/build_ps1.sh), the older consoles (scripts/build_cores.sh), other arcade games, Wii,
+# GameCube, Nintendo 64 and DS (scripts/get_engines.sh) goes in too.
 # A first build of every game takes about an hour. --continue goes on in an earlier build folder: only what changed is
 # built again. --repack builds nothing.
 #   bash scripts/pilot_04a1.sh [--continue Build-04A1-XXXXXX | --repack Pilot-04A1-XXXXXX] ["/absolute/dino.zip"] ["/absolute/ffight.zip"] ["sfa3=/absolute/sfa3u.zip"]
@@ -23,6 +24,11 @@ neo=neogeo-launcher
 [[ -s $neo/tcc/tcc.exe && -s $neo/tcc/libtcc.dll && -s $neo/tcc/source.tar.gz ]] || die "No TinyCC yet: run bash scripts/build_tcc.sh once."
 ps1=$neo/ps1core
 [[ -s $ps1/pcsx_rearmed_libretro.dll && -s $ps1/source.tar.gz ]] || die "No PlayStation part yet: run bash scripts/build_ps1.sh once."
+cores=$neo/cores
+for core in $(sed -nE 's/.*"([a-z_]+_libretro\.dll)".*/\1/p' $neo/src/ag_machines.cpp | sort -u); do
+    [[ $core == pcsx_rearmed_libretro.dll || -s $cores/$core ]] || die "No $core yet: run bash scripts/build_cores.sh once."
+done
+[[ -d $cores/licenses && -d $cores/source ]] || die "The engines of the older consoles have no licences or source: run bash scripts/build_cores.sh."
 engines=$neo/engines
 [[ -s $engines/mame/mame.exe && -s $engines/mame/arcade-games.tsv && -s $engines/dolphin/Dolphin.exe && -s $engines/n64/RMG.exe && -s $engines/nds/melonDS.exe ]] || die "The engines are not all there: run bash scripts/get_engines.sh once."
 python=
@@ -129,6 +135,9 @@ cp "$ps1/pcsx_rearmed_libretro.dll" "$stage/cores/"
 cp "$ps1/COPYING" "$stage/licenses/pcsx_rearmed-COPYING.txt"
 cp "$ps1/lightning-COPYING.LESSER" "$stage/licenses/lightning-COPYING.LESSER.txt"
 cp "$ps1/lightrec-COPYING" "$stage/licenses/lightrec-COPYING.txt"
+# The older consoles: ten parts of the same kind, with the same plug
+cp "$cores/"*_libretro.dll "$stage/cores/"
+cp -r "$cores/licenses" "$stage/licenses/cores"
 # Other arcade games, Wii, GameCube, Nintendo 64 and DS: programs of their own, unchanged, which the launcher starts
 cp -r "$engines" "$stage/engines"
 # Python: without its tests, tools and the modules that need more libraries; no compiled files, which hold paths
@@ -145,6 +154,7 @@ if [[ -f $record && -d $deps ]]; then
     cp -r "$deps" "$stage/source-deps"
     cp "$neo/tcc/source.tar.gz" "$stage/source-deps/tinycc-79ba9908.tar.gz"
     cp "$ps1/source.tar.gz" "$stage/source-deps/pcsx_rearmed-e18c5746.tar.gz"
+    cp -r "$cores/source" "$stage/source-deps/cores"
 fi
 
 # sdl2-compat loads SDL3 dynamically during process startup, before the
@@ -181,7 +191,7 @@ bundle_imports() {
 bundle_imports "$stage" "$stage/arcade-launcher.exe" "$stage/SDL2.dll" "$stage/SDL3.dll"
 bundle_imports "$stage/runtime" "${built[@]}"
 bundle_imports "$stage" "$stage/m68krecomp.exe"
-bundle_imports "$stage/cores" "$stage/cores/pcsx_rearmed_libretro.dll"
+bundle_imports "$stage/cores" "$stage/cores/"*_libretro.dll
 bundle_imports "$stage/tcc" "$stage/tcc/tcc.exe" "$stage/tcc/libtcc.dll"
 bundle_imports "$stage/python" "$stage/python/python.exe" "$stage/python/lib$v.dll" "$stage/python/lib/$v/lib-dynload/"*.pyd
 # What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.
@@ -206,12 +216,19 @@ engines_start() {
     done
     echo "PASS: MAME starts, Dolphin, RMG and melonDS are whole."
 }
+# every engine the launcher's table names loads from the package itself
+cores_load() {
+    local said; said=$(PATH="$1" ./arcade-launcher.exe --ag-core engines < /dev/null 2>&1) || die "An engine of the older consoles does not load in $PWD: $said"
+    grep -q '^OK ' <<< "$said" || die "The engines of the older consoles were not tried in $PWD: $said"
+    echo "PASS: $(grep -c '^OK ' <<< "$said") engines in cores load."
+}
 cd "$stage"
 # Keep the developer's PATH out of both tests. Capture GUI subprocess output
 # and require the explicit marker, not just a shell prompt or zero exit.
 run() { PATH="$system:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
 neo_geo_tools "$system:$windows"
 engines_start "$system:$windows"
+cores_load "$system:$windows"
 while read -r id version; do
     run check "$id" < /dev/null 2>&1 | tee "check-$id.log" || die "Runtime check failed. See $stage/check-$id.log"
     grep -Fq "Arcade Games: interpreter module loaded ($id v$version)" "check-$id.log" ||
