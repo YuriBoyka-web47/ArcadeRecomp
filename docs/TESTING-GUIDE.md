@@ -31,6 +31,22 @@ prepared at their first Play). That took under a minute here. After that a game 
 | Trogdor: Reburninated (GameCube) | https://github.com/Mode8fx/Trogdor-Reburninated/releases | the `gamecube` ZIP, unpacked; add its `.dol` |
 | SuDokuL (GameCube) | https://github.com/Mode8fx/SuDokuL/releases | the `gamecube` ZIP, unpacked; add its `.dol` |
 
+**Games of the older consoles.** Free as well, from their authors' own pages, and all of them ran here:
+
+| Console | Game | Where |
+|---|---|---|
+| NES | Nova the Squirrel, Thwaite | https://github.com/NovaSquirrel/NovaTheSquirrel/releases, https://github.com/pinobatch/thwaite-nes/releases |
+| Super Nintendo | Castle Platformer | https://github.com/undisbeliever/castle_platformer/releases |
+| Game Boy, Color | Libbet and the Magic Floor, µCity | https://github.com/pinobatch/libbet/releases, https://github.com/AntonioND/ucity/releases |
+| Game Boy Advance | Celeste Classic | https://github.com/JeffRuLz/Celeste-Classic-GBA/releases |
+| Mega Drive | Miniplanets, Speedrun Tower | https://github.com/sikthehedgehog/miniplanets, https://github.com/huguesjohnson/speedrun-tower/releases |
+| Master System, Game Gear, SG-1000, Neo Geo Pocket, WonderSwan and Color, Atari 7800 | Cracky, Mazy 2 | http://inufuto.web.fc2.com |
+| WonderSwan Color | WonderCell | https://github.com/joffb/wondercell/releases |
+| PC Engine | three small sample programs | https://github.com/yhzmr442/P.C.Engine |
+| Atari 2600 | 2048, Berta and Butterflies | https://github.com/unwiredben/2048-2600, https://github.com/vandalton/BertaAndButterflies/releases |
+
+Developers get all 38 test files at once with `bash scripts/get_free_games.sh "/a/new/folder"`.
+
 **Capcom games:** we know of no free ones. Please test with the ZIPs you already own. We played `dino`, `ffight`, `sfa`,
 `sfa3u` and `punisheru`. The other 58 Capcom games in the package were only built and loaded, so your copies of those
 tell us most. Please do not put game files in Git, issues or pull requests.
@@ -63,6 +79,10 @@ Everything that plays them is in the package. Nothing is downloaded: you only ad
 - **Nintendo 64** games (`.z64`, `.n64`, `.v64`, also in a ZIP) are played by RMG. F5 saves, F9 loads. F3 takes a picture,
   which the library then shows.
 - **Nintendo DS** games (`.nds`, also in a ZIP) are played by melonDS. The mouse is the pen. Shift+F1 saves, F1 loads.
+- **Older consoles** (NES, Super Nintendo, Game Boy, Color and Advance, Mega Drive, Master System, Game Gear, SG-1000,
+  Neo Geo Pocket, WonderSwan, PC Engine, Atari 2600 and 7800): add the game's file, also in a ZIP. No BIOS. F1, F5, F9 and
+  Continue are the same as in our own games, and F1, Controls, names every button. We had free games only, so **your own
+  cartridge games tell us most**: please note the game, whether picture and sound are right, and whether it saves.
 - The keys of each are in `READ ME FIRST.txt`. None of these machines is online here.
 
 ## Online, with two PCs

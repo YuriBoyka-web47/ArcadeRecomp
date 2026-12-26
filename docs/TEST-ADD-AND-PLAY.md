@@ -30,6 +30,8 @@ Games of other machines (26 December, launcher built from this change):
 | Trogdor: Reburninated, SuDokuL (free, MIT) | GameCube, Dolphin 2612 | .dol | added, run to their title screens, close normally |
 | Super Mario 64, Mario Kart 64, Super Smash Bros. (USA) | Nintendo 64, RMG 0.9.1 | a player's own .z64 in a ZIP | added, start, Start pressed with the key 1, saved with F5, picture with F3 shown in the library |
 | Sonic Classic Collection (USA) | Nintendo DS, melonDS 1.1 | a player's own .nds in a ZIP | added, starts, menus used with keys, its saves stay in the launcher's folder |
+| 38 free games and test programs, each for its own console | 16 older consoles, ten engines | the console's own files, some in a ZIP | all start, save, load and continue; the single results are in [ENGINES.md](ENGINES.md) |
+| One of them for each of the 16 consoles | the same | the same | added, played with keys in the launcher's window, F5, F9, F1, closed, Continue |
 
 All of these programs were in the package's folder; nothing was downloaded. On this PC Dolphin took Microsoft's runtime files
 from its own folder, so a PC without them should run it too (not tried on such a PC).
