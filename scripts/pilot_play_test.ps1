@@ -39,6 +39,7 @@ public class HiddenRun : IDisposable {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktopW(string n, IntPtr a, IntPtr b, int f, uint access, IntPtr s);
     [DllImport("user32")] static extern bool CloseDesktop(IntPtr d);
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool CreateHardLink(string made, string from, IntPtr none);
     delegate bool Each(IntPtr w, IntPtr l);
     [DllImport("user32")] static extern bool EnumDesktopWindows(IntPtr d, Each e, IntPtr l);
     [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr w, out int pid);
@@ -141,7 +142,12 @@ function EnvBlock([hashtable]$more) {
     (($e.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`0") + "`0`0"
 }
 function NewCopy([string]$name) {
-    $d = "$Out\$name"; New-Item -ItemType Directory $d | Out-Null; Get-ChildItem -LiteralPath $Package | Where-Object { $_.Name -ne 'runtime' } | Copy-Item -Destination $d -Recurse
+    $d = "$Out\$name"; New-Item -ItemType Directory $d | Out-Null; Get-ChildItem -LiteralPath $Package | Where-Object { $_.Name -notin 'runtime', 'engines' } | Copy-Item -Destination $d -Recurse
+    # The engines are 540 MB and only read here: every copy shares them by hard links. On another drive, where that cannot be, they are left out
+    if ((Test-Path -LiteralPath "$Package\engines") -and [IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Package).ProviderPath) -eq [IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $d).ProviderPath)) {
+        $from = (Resolve-Path -LiteralPath $Package).ProviderPath.TrimEnd('\')
+        foreach ($f in Get-ChildItem -LiteralPath "$from\engines" -Recurse -File) { $to = $d + $f.FullName.Substring($from.Length); [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to)); if (-not [HiddenRun]::CreateHardLink($to, $f.FullName, [IntPtr]::Zero)) { throw "cannot link $to" } }
+    }
     # The modules of the games under test only: every copy with all of them would be hundreds of megabytes
     New-Item -ItemType Directory "$d\runtime" | Out-Null; $mine = @($Zips | ForEach-Object { $Games[[IO.Path]::GetFileNameWithoutExtension($_).ToLower()].Module })
     Get-ChildItem -LiteralPath "$Package\runtime" | Where-Object { $_.Name -notlike 'ag-*.dll' -or $_.Name -in $mine } | Copy-Item -Destination "$d\runtime"

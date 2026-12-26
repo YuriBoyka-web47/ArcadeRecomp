@@ -34,7 +34,7 @@ Games of other machines (26 December, launcher built from this change):
 All of these programs were in the package's folder; nothing was downloaded. On this PC Dolphin took Microsoft's runtime files
 from its own folder, so a PC without them should run it too (not tried on such a PC).
 
-Library with a game of eight kinds: every tab has room at 900, 1280 and 1920 points wide.
+Library with eight games of six kinds: every tab has room at 760, 900, 1280 and 1920 points wide.
 
 No Wii game and no real GameCube or PlayStation disc was tried: we have none.
 
