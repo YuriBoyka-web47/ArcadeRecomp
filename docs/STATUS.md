@@ -72,6 +72,7 @@ is `cps2recomp/recomp-common/menu_page.inc`.
 | Speed of their engines on this PC (Intel Core i7-10850H) | 5.7 times as fast as needed or more, measured one after another |
 | Online: Cadillacs for 2, 3 and 4; Final Fight, The Punisher, Street Fighter Alpha, Alpha 3 and Neo Geo for 2 | works through the real match service, but every launcher was on one PC |
 | Wide screen in Neo Geo games | works |
+| The whole package, a ZIP of 391 MB | made here; its own checks pass, and 131 of 131 cases of its play test with two Capcom games |
 | One look on every page, and one menu in Capcom, Neo Geo, PlayStation and older console games | works |
 
 The single results are in [TEST-ADD-AND-PLAY.md](TEST-ADD-AND-PLAY.md), those of the older consoles in [ENGINES.md](ENGINES.md).
@@ -87,8 +88,6 @@ The single results are in [TEST-ADD-AND-PLAY.md](TEST-ADD-AND-PLAY.md), those of
 - Full screen in MAME, Dolphin, RMG and melonDS.
 - A commercial game on any of the 16 older consoles: we used free ones only. Games with extra chips in the cartridge may
   behave differently. Two players there, and a game made only for the first Game Boy or the first Neo Geo Pocket.
-- A whole package with the older consoles in it. Its parts were built and loaded, and its scripts pass their own tests with
-  stand-ins, but the ZIP itself was not made yet.
 
 ## Not done
 
@@ -108,8 +107,10 @@ The single results are in [TEST-ADD-AND-PLAY.md](TEST-ADD-AND-PLAY.md), those of
 - Warrior Man needs its `.neo` file; the file for flash cartridges does not play.
 - MAME shows a short notice at the first start of some games and waits for a key.
 - MAME plays only sets as version 0.289 names them. It says which file is missing.
+- MAME draws with Direct3D 9. Where Windows does not offer it (some remote or virtual screens) the game closes at once, and
+  the launcher says that it did not start.
 - The extra music of a few Japanese Master System games is silent. The rest of their sound plays.
-- The package is big: about 390 MB as a ZIP, 1 GB unpacked. The plan says how it gets to about 140 MB.
+- The package is big: 391 MB as a ZIP, 1 GB unpacked. The plan says how it gets to about 140 MB.
 
 ## The plan
 
@@ -125,7 +126,7 @@ The steps are those of [ALPHA-4-HANDOFF.md](ALPHA-4-HANDOFF.md), revision 1.6.
 | 04B, 05: storage and identity | not started |
 | 06: Profile, Friends, Rooms | mostly done |
 | 07: online tests with two PCs on two networks | not started |
-| 08: one menu in the games | done for Capcom, Neo Geo and PlayStation |
+| 08: one menu in the games | done for Capcom, Neo Geo, PlayStation and the older consoles |
 | 09, 10: one download, then publishing | not started; needs Yuri's approval |
 | M1: older consoles in our own player | done, waits for Yuri's review |
 | M2 to M8: one engine for every game | not started. PSP, a part of M3, is being worked on |

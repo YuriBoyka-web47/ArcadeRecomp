@@ -338,7 +338,7 @@ The launcher and the small engines are fast enough today. But the free games we 
 
 ## Size plan
 
-> With the older consoles in it the package is a ZIP of about 390 MB, and 1 GB unpacked. Much of that is the same code several times. The aim is under 150 MB with every machine still in it.
+> With the older consoles in it the package is a ZIP of 391 MB, and 1 GB unpacked. Much of that is the same code several times. The aim is under 150 MB with every machine still in it.
 
 ### Where the size is
 
@@ -353,7 +353,7 @@ The launcher and the small engines are fast enough today. But the free games we 
 | Python, for preparing Neo Geo games | 7 MB | 21 MB |
 | The ten new engines, 16 machines | 7 MB | 35 MB |
 | Everything else | 14 MB | 45 MB |
-| **Together** | **390 MB** | **1,004 MB** |
+| **The whole package of 26 December** | **391 MB** | **1,004 MB** |
 
 ### The steps, Z1 to Z6
 

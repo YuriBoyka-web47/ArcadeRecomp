@@ -38,6 +38,15 @@ from its own folder, so a PC without them should run it too (not tried on such a
 
 Library with eight games of six kinds: every tab has room at 760, 900, 1280 and 1920 points wide.
 
+The package with the older consoles in it (26 December, 391 MB, `ArcadeLauncher-04A1-test-2409a67.zip`) was made from the
+change that adds them, with the Capcom parts that were built for pull request 4 (their source is the same). Its own checks
+pass, and `pilot_play_test.ps1` with `dino.zip` and `ffight.zip`: 131 of 131.
+
+From the same package, added and played in one library: NeoBaja (Neo Geo), Tetrade (PlayStation), Trogdor: Reburninated
+(GameCube), Penguin Brothers (MAME), Super Mario 64 (Nintendo 64) and Sonic Classic Collection (Nintendo DS). All start, show
+their picture and close normally. MAME draws with Direct3D 9, which the hidden desktop of these tests does not have; there it
+was started with `-video gdi`.
+
 No Wii game and no real GameCube or PlayStation disc was tried: we have none.
 
 The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
