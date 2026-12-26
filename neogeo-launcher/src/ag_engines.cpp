@@ -117,7 +117,9 @@ bool arcade(const std::string &zip, Match &m)
     if (!load_list()) return false;
     const auto has = checksums(zip);
     if (has.empty()) return false;
-    /* how much of each set is in the ZIP: all of its own files first, then the most files, then the ZIP's name */
+    /* how much of each set is in the ZIP: all of its own files first, then the ZIP's name, then the most files.
+       (The name alone does not say it: a ZIP called as the main set is may hold the whole of another version, its two
+       own files and the main set's. It is that version then, not a main set with parts missing.) */
     std::map<const std::pair<const std::string, Set> *, int> found;
     for (const uint32_t c : has) for (auto [a, b] = g_by_crc.equal_range(c); a != b; ++a) found[a->second]++;
     const std::string called = lower(fs::u8path(zip).stem().u8string());
@@ -128,7 +130,7 @@ bool arcade(const std::string &zip, Match &m)
         const std::set<uint32_t> need(own.begin(), own.end());
         const double part = (double)n / (double)need.size();
         if (part < 0.5) continue;
-        const double score = (part >= 1 ? 1000 : part * 100) + n + (s->first == called ? 2000 : 0) + (s->second.also.empty() ? 0.5 : 0);
+        const double score = (part >= 1 ? 5000 : part * 100) + n + (s->first == called ? 2000 : 0) + (s->second.also.empty() ? 0.5 : 0);
         if (score > most) { most = score; best = s; }
     }
     if (!best) return false;
