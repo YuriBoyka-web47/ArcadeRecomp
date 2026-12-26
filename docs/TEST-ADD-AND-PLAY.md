@@ -37,6 +37,8 @@ All of these programs were in the package's folder; nothing was downloaded. On t
 from its own folder, so a PC without them should run it too (not tried on such a PC).
 
 Library with eight games of six kinds: every tab has room at 760, 900, 1280 and 1920 points wide.
+With 41 games of 21 machines the row of tabs still fits at these widths. The consoles that have no room are in the list
+"More"; at 760 points it scrolls to the last one with the keys, and the console chosen there gets a tab.
 
 The package with the older consoles in it (26 December, 391 MB, `ArcadeLauncher-04A1-test-2409a67.zip`) was made from the
 change that adds them, with the Capcom parts that were built for pull request 4 (their source is the same). Its own checks
