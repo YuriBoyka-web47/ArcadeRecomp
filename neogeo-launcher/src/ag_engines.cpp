@@ -24,6 +24,8 @@ const std::vector<Engine> all = {
     { "dolphin", "Dolphin", "Dolphin.exe" },
     { "n64", "RMG", "RMG.exe" },
     { "nds", "melonDS", "melonDS.exe" },
+    /* (these are machines of ag_machines.h as well: their names, their covers and their places in the library are there) */
+    { "dc", "Flycast", "flycast.exe" },
 };
 const Engine *find(const std::string &id)
 {
@@ -41,9 +43,25 @@ bool ready(const std::string &id) { const auto *e = find(id); const auto *m = ma
 std::string name(const std::string &id) { const auto *e = find(id); const auto *m = machines::find(id); return e ? e->name : m ? m->engine : id; }
 static std::string home(const std::string &id) { return root() + "/" + id + "-saves"; }
 std::string log(const std::string &id) { std::error_code x; fs::create_directories(fs::u8path(home(id)), x); return home(id) + "/last game.log"; }
+/* the newest file of a folder whose name ends so; "": none */
+static std::string newest(const std::string &dir, const std::string &ending)
+{
+    std::error_code x;
+    std::string best;
+    fs::file_time_type at{};
+    for (const auto &p : fs::directory_iterator(fs::u8path(dir), x)) {
+        const std::string n = p.path().filename().u8string();
+        if (n.size() <= ending.size() || n.compare(n.size() - ending.size(), ending.size(), ending)) continue;
+        std::error_code y;
+        const auto t = p.last_write_time(y);
+        if (best.empty() || t > at) { best = p.path().u8string(); at = t; }
+    }
+    return best;
+}
 bool kept(const std::string &id, const std::string &set)
 {
-    return id == "mame" ? there(home(id) + "/states/" + set + "/auto.sta") : machines::find(id) && there(home(id) + "/" + set + "/auto.state");
+    if (id == "dc") return !newest(home(id) + "/states/" + set, ".state").empty();   /* (what Flycast saves when the game is closed) */
+    return id == "mame" ? there(home(id) + "/states/" + set + "/auto.sta") : !find(id) && machines::find(id) && there(home(id) + "/" + set + "/auto.state");
 }
 
 /* ---- MAME's own list, made short by scripts/mame_list.py when the package is made: one line for each arcade game ----
@@ -502,10 +520,50 @@ static const char mame_picture[] =
     "at_the_end = emu.add_machine_stop_notifier(take)\n"
     "emu.wait(20)\n"
     "take()\n";
+/* ---- Dreamcast: Flycast ----
+   It keeps what it saves beside itself, so it runs from its folder of saved games, as RMG does. Nothing is sent to anybody.
+   The four controllers are plugged in, each with a memory card: the first real controller is player 1 (with the keys),
+   the second player 2, and so on.
+   It draws on the thread that plays (rend.ThreadedRendering = no): with a thread of its own for drawing, Flycast 2.7 often
+   stood still for good after a saved game was loaded while the game ran (F9), on the PC this was made on. So it did not
+   in any of the runs with one thread. A player with a slow PC may switch it back in Flycast's own settings. */
+static const char dc_settings[] =
+    "[config]\nDiscordPresence = no\nFetchBoxart = no\nUploadCrashLogs = no\nrend.ThreadedRendering = no\n\n"
+    "[input]\ndevice2 = 0\ndevice2.1 = 1\ndevice3 = 0\ndevice3.1 = 1\ndevice4 = 0\ndevice4.1 = 1\n";
+/* the keys of this launcher for player 1 (the numbers are the keys' places, as USB names them): A S D Z are A B X Y,
+   Q W the triggers, 1 is Start, the arrows the cross, I J K L the stick, Tab its menu. One key for one button: it takes
+   no second one. F5 and F9 are its quick save and load, which are a file of their own (not the one it writes at the end). */
+static const char dc_keys[] =
+    "[analog]\n\n[combo]\n\n[digital]\n"
+    "bind0 = 4:btn_a\nbind1 = 22:btn_b\nbind2 = 7:btn_x\nbind3 = 29:btn_y\nbind4 = 20:btn_trigger_left\nbind5 = 26:btn_trigger_right\n"
+    "bind6 = 30:btn_start\nbind7 = 82:btn_dpad1_up\nbind8 = 81:btn_dpad1_down\nbind9 = 80:btn_dpad1_left\nbind10 = 79:btn_dpad1_right\n"
+    "bind11 = 12:btn_analog_up\nbind12 = 14:btn_analog_down\nbind13 = 13:btn_analog_left\nbind14 = 15:btn_analog_right\n"
+    "bind15 = 43:btn_menu\nbind16 = 62:btn_quick_save_ram\nbind17 = 66:btn_jump_state_ram\n\n"
+    "[emulator]\ndead_zone = 10\nmapping_name = Keyboard\nrumble_power = 100\nsaturation = 100\nversion = 4\n";
+/* It puts a picture of the screen into what it saves: "FLYSAVE1", a date, a version, the picture's size, the picture (PNG) */
+static std::string dc_picture(const std::string &dir)
+{
+    const std::string state = newest(dir, ".state"), to = dir + "/picture.png";
+    if (state.empty()) return "";
+    std::error_code x;
+    if (there(to) && fs::last_write_time(fs::u8path(to), x) >= fs::last_write_time(fs::u8path(state), x)) return to;
+    std::ifstream in(fs::u8path(state), std::ios::binary);
+    uint8_t h[24];
+    if (!in.read((char *)h, sizeof h) || memcmp(h, "FLYSAVE1", 8)) return "";
+    const uint32_t size = h[20] | h[21] << 8 | h[22] << 16 | (uint32_t)h[23] << 24;
+    if (size < 64 || size > 16u << 20) return "";
+    std::vector<char> png(size);
+    if (!in.read(png.data(), size) || memcmp(png.data(), "\x89PNG", 4)) return "";
+    { std::ofstream o(fs::u8path(to + ".part"), std::ios::binary); if (!o.write(png.data(), size)) return ""; }
+    fs::remove(fs::u8path(to), x);
+    x.clear();
+    fs::rename(fs::u8path(to + ".part"), fs::u8path(to), x);
+    return x ? "" : to;
+}
 std::vector<std::string> command(const std::string &engine, const std::string &set, const std::string &file, bool fullscreen, bool go_on)
 {
     if (!ready(engine)) return {};
-    if (const auto *m = machines::find(engine)) {
+    if (const auto *m = find(engine) ? nullptr : machines::find(engine)) {
         std::vector<std::string> a = { plat_exe_path(), "--ag-core", core(*m), file, home(engine), set, "--machine", m->id, "--system", bios::folder() };
         std::error_code x;
         fs::create_directories(fs::u8path(bios::folder()), x);
@@ -515,6 +573,20 @@ std::vector<std::string> command(const std::string &engine, const std::string &s
     }
     const auto *e = find(engine);
     const std::string own = home(engine), base = folder(*e);
+    if (engine == "dc") {
+        if (!lay_out(base, own)) return {};
+        write_once(own + "/emu.cfg", dc_settings);
+        write_once(own + "/mappings/SDL_Keyboard.cfg", dc_keys);
+        /* What it saves is called as the game's file is, and two games may be called the same ("disc.gdi"): each game has
+           its folder. When the game is closed it saves where it is, and Continue starts there. These are told for this
+           start only: its own settings file stays the player's. */
+        std::string states = own + "/states/" + set;
+        std::error_code x;
+        fs::create_directories(fs::u8path(states), x);
+        std::replace(states.begin(), states.end(), '\\', '/');
+        return { own + "/" + e->program, "-config", "config:Dreamcast.SavestatePath=\"" + states + "\",config:Dreamcast.AutoSaveState=yes,config:Dreamcast.AutoLoadState="
+                 + std::string(go_on ? "yes" : "no") + ",window:fullscreen=" + (fullscreen ? "yes" : "no"), file };
+    }
     if (engine == "n64" || engine == "nds") {
         if (!lay_out(base, own)) return {};
         std::vector<std::string> a = { own + "/" + e->program };
@@ -569,7 +641,7 @@ std::string why(const std::string &engine, const std::string &log)
 {
     std::ifstream f(fs::u8path(log));
     std::string line, first;
-    if (machines::find(engine)) {   /* (ag_core.cpp; what its engine said comes just before) */
+    if (!find(engine) && machines::find(engine)) {   /* (ag_core.cpp; what its engine said comes just before) */
         while (std::getline(f, line)) {
             if (line.rfind("The game does not load", 0) == 0) return "The game does not start. Its file is damaged, or of a kind that " + name(engine) + " does not know" + (first.empty() ? "." : ": " + first.substr(0, 160));
             if (line.rfind("The engine stopped by itself", 0) == 0) return name(engine) + " stopped by itself in this game. The game goes on from where it was last saved. Tell us which game it was.";
@@ -586,7 +658,8 @@ std::string why(const std::string &engine, const std::string &log)
 }
 std::string picture(const std::string &engine, const std::string &set)
 {
-    if (machines::find(engine)) return home(engine) + "/" + set + "/picture.bmp";
+    if (!find(engine) && machines::find(engine)) return home(engine) + "/" + set + "/picture.bmp";
+    if (engine == "dc") return dc_picture(home(engine) + "/states/" + set);
     std::error_code x;
     if (engine == "n64") {   /* (the newest one the player took, with F3) */
         std::string best;

@@ -76,6 +76,8 @@ const std::vector<Machine> all = {
       { { "I", A }, { "II", B }, { "III", Y }, { "IV", X }, { "V", L }, { "VI", R }, { "2 OR 6 BUTTONS", L2 } } },
     /* computers: the keys are the computer's own, and its engine opens the player's file itself (a ZIP is the whole game) */
     { "dos", "DOS", "DOS", "DOSBox Pure", "dosbox_pure_libretro.dll", "", "DOS", 2, "", "", {}, 1 },
+    /* machines that a program of its own plays (ag_engines.h): no library, so the file is "" */
+    { "dc", "Dreamcast", "Dreamcast", "Flycast", "", "", "Sega - Dreamcast", 4, "", "", {} },
 };
 const Machine *find(const std::string &id)
 {

@@ -650,9 +650,10 @@ int ag_core_main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[2], "what")) {   // --ag-core what file file: what each one is, for tests
         for (int i = 3; i < argc; i++) {
             ag::engines::Match m;
-            // (a cartridge, or a disc of a machine whose engine is a library here)
+            // (a cartridge, or a disc of a machine of the table: where a program of its own plays it, that is named, not a library)
             const bool is = ag::engines::console(argv[i], m, true) || (ag::engines::disc(argv[i], m) && ag::machines::find(m.engine));
-            printf("%s\t%s\t%s\t%s\t%s\n", is ? m.engine.c_str() : "-", is ? ag::machines::find(m.engine)->file : "-", is ? m.set.c_str() : "-", is ? m.title.c_str() : "-", argv[i]);
+            const char *by = !is ? "-" : *ag::machines::find(m.engine)->file ? ag::machines::find(m.engine)->file : ag::machines::find(m.engine)->engine;
+            printf("%s\t%s\t%s\t%s\t%s\n", is ? m.engine.c_str() : "-", by, is ? m.set.c_str() : "-", is ? m.title.c_str() : "-", argv[i]);
         }
         return 0;
     }
@@ -667,7 +668,7 @@ int ag_core_main(int argc, char **argv)
         int missing = 0;
         std::set<std::string> seen;
         for (const auto &m : ag::machines::all) {
-            if (!seen.insert(m.file).second) continue;
+            if (!*m.file || !seen.insert(m.file).second) continue;   // (no library: a program of its own, ag_engines.h)
             retro_system_info info{};
             const bool is = open_core((ag::paths::package() + "/cores/" + m.file).c_str());
             if (is) core.info(&info);

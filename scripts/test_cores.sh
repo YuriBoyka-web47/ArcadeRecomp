@@ -25,6 +25,7 @@ export KEYS_PC="200:Return 300:Space 400-460:Right 500:Return 560-620:Down 700:R
 one() {
     IFS=$'\t' read -r machine dll set title file <<< "$1"
     [[ $machine != - ]] || { echo "SKIP not a console's game by its file: ${file##*/}" > "$out/x-$RANDOM$RANDOM.txt"; return; }
+    [[ $dll == *.dll ]] || { echo "SKIP a program of its own plays it, not a library ($machine, $dll): ${file##*/}" > "$out/x-$RANDOM$RANDOM.txt"; return; }
     local id=$machine-$set keys=$KEYS_ALL save=$out/saves/$machine
     local again=99999:1
     # (a DOS game with several programs waits in its engine's list for the player, and a saved game is taken once a program
