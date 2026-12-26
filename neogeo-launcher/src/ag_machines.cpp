@@ -74,6 +74,8 @@ const std::vector<Machine> all = {
       { { "A", B }, { "B", A }, { "C", R }, { "X", Y }, { "Y", X }, { "Z", L }, { "L", L2 }, { "R", R2 } } },
     { "pcecd", "PC Engine CD", "PC Engine CD", "Beetle PCE", "mednafen_pce_libretro.dll", "", "NEC - PC Engine CD - TurboGrafx-CD", 2, "RUN", "SELECT",
       { { "I", A }, { "II", B }, { "III", Y }, { "IV", X }, { "V", L }, { "VI", R }, { "2 OR 6 BUTTONS", L2 } } },
+    /* computers: the keys are the computer's own, and its engine opens the player's file itself (a ZIP is the whole game) */
+    { "dos", "DOS", "DOS", "DOSBox Pure", "dosbox_pure_libretro.dll", "", "DOS", 2, "", "", {}, 1 },
 };
 const Machine *find(const std::string &id)
 {

@@ -36,6 +36,7 @@ pokemini|https://github.com/libretro/PokeMini.git|132111b76343559860532a1ccc094f
 virtualjaguar|https://github.com/libretro/virtualjaguar-libretro.git|fe9b5a01ab8db0dcd18839565bc4d5136a92cf68|libretro.c libretro_core_options.h libretro_core_options_intl.h Makefile Makefile.common link.T exports.list src libretro-common deps LICENSE README.md|LICENSE src/bios/budboot/LICENSE deps/libchdr/LICENSE.txt deps/libchdr/deps/lzma-25.01/LICENSE
 yabause|https://github.com/libretro/yabause.git|80f30ebb54f5799b5eab577cef4fffb94c9f5ece|README.md yabause :^yabause/src/android :^yabause/src/cocoa :^yabause/src/dreamcast :^yabause/src/gtk :^yabause/src/qt :^yabause/src/runner :^yabause/src/gllibs :^yabause/src/play :^yabause/l10n|yabause/COPYING yabause/AUTHORS yabause/src/musashi/readme.txt yabause/src/libchdr/LICENSE.txt yabause/src/libchdr/deps/flac-1.3.3/COPYING.Xiph yabause/src/libchdr/deps/lzma-19.00/LICENSE yabause/src/libchdr/deps/zlib-1.2.11/README
 clownmdemu|https://github.com/Clownacy/clownmdemu-libretro.git|a4e557c73258e890fd94542d88c6249d8d98ed75|.|LICENCE.txt common/LICENCE.txt common/core/LICENCE.txt common/core/libraries/clown68000/LICENCE.txt common/core/libraries/clownz80/LICENCE.txt common/core/libraries/clowncommon/licence.txt common/clowncd/LICENCE.txt common/clowncd/libraries/clownresampler/LICENCE.txt common/clowncd/libraries/chd/libchdr/LICENSE.txt mcd-boot-rom-source/LICENSE
+dosbox-pure|https://codeberg.org/schelling/dosbox-pure.git|9f829672c0260b2cf0171a2fd2a297ae85a7dc51|. :^.github :^images :^jni|LICENSE DOSBOX-AUTHORS DOSBOX-THANKS
 "
 # what an engine has built in and keeps the source of somewhere else: name | address | commit | its folder in the source
 extras="
@@ -117,6 +118,7 @@ one() {   # builds the engine of this name in $work/name, and puts it, its licen
         vecx) make_it "$short" HAS_GPU=0;;       # (it draws itself: the launcher's player takes plain pictures)
         yabause) cd yabause/src/libretro; make_it "$short";;
         virtualjaguar) make_it "$short" GC_STYLE=none;;   # (as it is set, 23 MB of empty memory are written into the library)
+        dosbox-pure) nice -n 10 make platform=windows CXX="g++ -static" -j"$jobs";;   # (its build knows MSYS2 by that word)
         blastem)
             # (its own settings link on one processor: ten minutes)
             nice -n 10 make libblastem.dll OS=Windows CC=gcc CPU=x86_64 LIBRETRO=1 PYTHON=python3 OPT="-O2 -flto=$jobs" -j"$jobs"

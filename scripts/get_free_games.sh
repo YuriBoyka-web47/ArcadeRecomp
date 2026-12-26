@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Free games and test programs for the older consoles, for scripts/test_cores.sh and for trying the launcher: at least one
-# for each console that has one. Their own authors give them out at these addresses; nothing here is a commercial game, and
+# Free games and test programs for the older consoles and computers, for scripts/test_cores.sh and for trying the launcher: at
+# least one for each machine that has one. Their own authors give them out at these addresses; nothing here is a commercial game, and
 # none of it is in this repository or in the package. A file is kept only when its SHA-256 is the one written here.
 #   bash scripts/get_free_games.sh "/a/new/folder"
 # Git Bash or MSYS2. About 30 MB are fetched.
@@ -75,6 +75,9 @@ vb/SPONG.zip|bcce59ef7a8c766ae71cddb134a4b5ddd8478214864d84a67f0b436ea27be874,$g
 vb/Virtual Breakout.vb|e00cde58e710a60d75dbc7ee844f6fe35c074ade0c96941dd2e8298f1ddea09f,$raw/czarh85/virtual-breakout/da8634cbc79d71e99d4bd48d59cf4d8a3866ec88/download/virtual-breakout.vb
 pokemini/Controller Test.min|35d5098667f8ce4aa05b34162c585461cd2aecc0d0508b80220654f67d51c408,$git/gus33000/pokemon-mini-controller-test/releases/download/v1.0.0/controllertest.min
 pokemini/Mini Cookie.min|a26c317f07029a32996c49f1a85222c710cf6fa74ab9b5695f347ad81262bcb1,http://sebastianmihai.com/downloads/minicookie/minicookie.min
+dos/SkyRoads.zip|24762fe14196a642224288fe2063c9d0c0033be9c5b4b2f97fded09390803ee4,http://www.bluemoon.ee/history/skyroads/skyroads.zip
+dos/Jetpack.zip|03f4979149bdeeb43091517e0f33f92b14cc2e5d7531e0c524749c3383fc9d4c,https://www.adeptsoftware.com/jetpack/jetpak15.zip
+dos/Kazugrid.zip|0806db3a549b5fa696ce19d75c09ce8e68e37b174e22666e18a23286de936991,https://mateusz.fr/kazugrid/kazugrid-1.0.zip
 "
 fetched=$(mktemp -d); trap 'rm -rf -- "$fetched"' EXIT
 get() {   # SHA-256, address

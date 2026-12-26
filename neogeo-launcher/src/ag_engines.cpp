@@ -323,8 +323,58 @@ bool disc(const std::string &file, Match &m)
     return (wii.count(x) && nintendo_disc(file, m)) || (ps.count(x) && playstation_disc(file, m)) || (other.count(x) && console_disc(file, m)) || cartridge(file, m);
 }
 
+/* A game for DOS: a ZIP with DOS programs in it and no Windows ones, or a .dosz, which is such a ZIP. Its engine opens
+   the ZIP itself, and what the game writes goes to the saves folder: the player's file stays as it is. */
+static bool dos_game(const std::string &file, Match &m)
+{
+    const fs::path p = fs::u8path(file);
+    const std::string x = lower(p.extension().u8string());
+    if ((x != ".zip" && x != ".dosz") || !machines::find("dos")) return false;
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    if (!mz_zip_reader_init_file(&z, file.c_str(), 0)) return false;
+    int dos = 0, windows = 0;
+    bool packed = false;                 /* with the settings of DOSBox in it: packed as a DOS game, whatever else is there */
+    uint32_t mark = 2166136261u;         /* of what is in it: two games in ZIPs of the same name stay two */
+    mz_zip_archive_file_stat s;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && i < 20000; i++) {
+        if (!mz_zip_reader_file_stat(&z, i, &s) || s.m_is_directory) continue;
+        mark = (mark ^ (uint32_t)s.m_crc32) * 16777619u;
+        mark = (mark ^ (uint32_t)s.m_uncomp_size) * 16777619u;
+        const std::string name = lower(s.m_filename), e = name.size() > 4 ? name.substr(name.size() - 4) : "";
+        if (e == ".com" && s.m_uncomp_size > 2 && s.m_uncomp_size < 65280) dos++;
+        else if (e == "conf" && name.find("dosbox") != name.npos) packed = true;
+        else if (e == ".exe" && s.m_uncomp_size > 64 && dos + windows < 60) {
+            /* both begin with "MZ"; a Windows program says "PE" or "NE" where its newer part begins */
+            uint8_t b[4096];
+            size_t n = 0;
+            if (auto *in = mz_zip_reader_extract_iter_new(&z, i, 0)) { n = mz_zip_reader_extract_iter_read(in, b, sizeof b); mz_zip_reader_extract_iter_free(in); }
+            if (n < 64 || !((b[0] == 'M' && b[1] == 'Z') || (b[0] == 'Z' && b[1] == 'M'))) continue;
+            const uint32_t at = b[0x3c] | b[0x3d] << 8 | b[0x3e] << 16 | (uint32_t)b[0x3f] << 24;
+            const bool newer = b[0x18] >= 0x40 && at >= 0x40 && at + 2 <= n && ((b[at] == 'P' && b[at + 1] == 'E') || (b[at] == 'N' && b[at + 1] == 'E'));
+            newer ? windows++ : dos++;
+        }
+    }
+    mz_zip_reader_end(&z);
+    if (x != ".dosz" && (!dos || (windows && !packed))) return false;
+    const std::string stem = p.stem().u8string();
+    m = {};
+    m.engine = "dos";
+    m.title = machines::title(stem);
+    m.cover = stem;
+    m.named = true;                      /* (no arcade set has programs for DOS in it) */
+    m.players = machines::find("dos")->players;
+    for (const unsigned char l : stem) m.set += isalnum(l) || l >= 0x80 ? (char)l : '_';
+    size_t cut = std::min<size_t>(m.set.size(), 54);
+    while (cut && cut < m.set.size() && ((unsigned char)m.set[cut] & 0xc0) == 0x80) cut--;
+    char end[12];
+    snprintf(end, sizeof end, "_%08x", (unsigned)mark);
+    m.set = m.set.substr(0, cut) + end;
+    return true;
+}
 bool console(const std::string &file, Match &m, bool added)
 {
+    if (dos_game(file, m)) return true;
     machines::Cartridge c;
     if (!machines::cartridge(file, c) || (c.guess && !added)) return false;
     m = {};

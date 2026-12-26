@@ -6,6 +6,7 @@
 // the same plug (libretro), so one player (ag_core.cpp) runs them all, and a new machine is one more line in the table.
 // A cartridge is known by its contents where they name the machine, and by the ending of its file where they do not. It
 // may be in a ZIP. A disc is known by what is on it (ag_discs.h). The player's files are read, never changed.
+// A computer has a keyboard and a mouse besides: in its games the keys are its keys, and the launcher keeps F11 and F12.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ struct Machine {
     int players;           // at one PC, with what the player has
     const char *start, *select;     // what the keys 1 and 5 are there ("": nothing)
     std::vector<Button> buttons;    // the keys A S D Z X C Q W of player 1, F G H V B N R T of player 2
+    int computer = 0;      // 1: a computer, the keys are its keyboard. 2: one played with a joystick: the arrow keys are that at first
 };
 extern const std::vector<Machine> all;
 const Machine *find(const std::string &id);

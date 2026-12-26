@@ -4,6 +4,7 @@
 // A process of its own, as every game is. The core draws and sounds; the window, the controls, the menu (F1) and the
 // saved games (F5, F9) are the launcher's. Folder: where it keeps the memory card, the saved games and the picture.
 // Machine: a line of ag_machines.cpp, which says what is a cartridge and which key is which button; PlayStation without it.
+// A computer's game gets the keyboard and the mouse as its own: the launcher keeps F12 (the menu) and F11 there.
 #include "ag_core.h"
 #include "ag_discs.h"
 #include "ag_engines.h"
@@ -63,7 +64,13 @@ bool playstation;               // (its engine keeps the choices it was tested w
 neoui::Menu menu;               // the menu over a game, as in the other games
 std::string said;
 Uint32 said_until;
-void say(const std::string &s) { said = s; said_until = SDL_GetTicks() + 2500; }
+void say(const std::string &s, Uint32 ms = 2500) { said = s; said_until = SDL_GetTicks() + ms; }
+// A computer: the keys are its keyboard, and the mouse is its mouse once the picture is clicked (the menu gives it back).
+bool computer, joy_keys;        // joy_keys: the arrow keys, Right Ctrl and Right Shift are its joystick, not keys
+retro_keyboard_event_t key_event;
+bool key_down[RETROK_LAST];     // as its engine was told last
+struct Mouse { bool ours, wait; int dx, dy, wheel, turned; Uint32 buttons; } mouse;   // ours: the computer has it; wait: until the click that gave it is over
+std::vector<char> going_on;     // "Continue" on a computer whose engine takes a saved game only once a program runs: kept until it does
 
 // A disc is opened by its engine. A cartridge is read here, out of its ZIP too, and given to the engine whole.
 std::vector<uint8_t> rom;       // (it stays as long as the game runs: some engines play from it)
@@ -82,10 +89,13 @@ void RETRO_CALLCONV core_log(retro_log_level level, const char *format_, ...)
 {
     static const bool all = getenv("AG_CORE_TEST_LOG") != nullptr;   // tests: everything the engine says, not only what went wrong
     if (level < RETRO_LOG_WARN && !all) return;
+    char line[2048];
     va_list a;
     va_start(a, format_);
-    vprintf(format_, a);
+    vsnprintf(line, sizeof line, format_, a);
     va_end(a);
+    const size_t n = strlen(line);
+    printf(n && line[n - 1] != '\n' ? "%s\n" : "%s", line);   // (a line of its own, also when the engine does not end it)
     fflush(stdout);
 }
 bool RETRO_CALLCONV environment(unsigned what, void *data)
@@ -121,6 +131,7 @@ bool RETRO_CALLCONV environment(unsigned what, void *data)
         return true;
     case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT: *(const retro_game_info_ext **)data = &rom_info; return !rom.empty();
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
+    case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: key_event = ((const retro_keyboard_callback *)data)->callback; return true;
     case RETRO_ENVIRONMENT_SHUTDOWN: quit = true; return true;
     case RETRO_ENVIRONMENT_SET_MESSAGE: say(((const retro_message *)data)->msg); printf("%s\n", said.c_str()); return true;
     default: return false;
@@ -168,8 +179,9 @@ double picture_time()
 void RETRO_CALLCONV audio(int16_t l, int16_t r) { const int16_t s[2] = { l, r }; audio_batch(s, 1); }
 void RETRO_CALLCONV poll() {}
 
-// Tests: keys pressed by the clock instead of by hand, "60:1 200-260:Right 300:A" (frames, key)
-struct Press { int from, to; SDL_Scancode key; };
+// Tests: keys pressed by the clock instead of by hand, "60:1 200-260:Right 300:A" (frames, key). A key with two words in
+// its name: "Left_Ctrl". A computer's mouse: MouseLeft MouseRight MouseUp MouseDown move it, MouseL and MouseR are its buttons.
+struct Press { int from, to; SDL_Scancode key; int mouse; };
 std::vector<Press> script;
 void read_script()
 {
@@ -178,7 +190,10 @@ void read_script()
         Press p{};
         int used = 0;
         if (sscanf(t, " %d-%d:%15s%n", &p.from, &p.to, key, &used) != 3) { if (sscanf(t, " %d:%15s%n", &p.from, key, &used) != 2) break; p.to = p.from + 5; }
-        p.key = SDL_GetScancodeFromName(key);
+        static const char *const mice[] = { "MouseLeft", "MouseRight", "MouseUp", "MouseDown", "MouseL", "MouseR" };
+        for (int i = 0; i < 6; i++) if (!strcmp(key, mice[i])) p.mouse = i + 1;
+        for (char *c = key; *c; c++) if (*c == '_') *c = ' ';
+        p.key = p.mouse ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(key);
         script.push_back(p);
         t += used;
     }
@@ -195,8 +210,68 @@ bool held(SDL_Scancode k)
     for (const auto &p : script) if (p.key == k && count >= p.from && count <= p.to) return true;
     return script.empty() && SDL_GetKeyboardState(nullptr)[k];
 }
+// A computer's keyboard: what engines call each key, by where the key is (as on a keyboard with American letters)
+unsigned retro_key(int s)
+{
+    if (s >= SDL_SCANCODE_A && s <= SDL_SCANCODE_Z) return RETROK_a + (unsigned)(s - SDL_SCANCODE_A);
+    if (s >= SDL_SCANCODE_1 && s <= SDL_SCANCODE_9) return RETROK_1 + (unsigned)(s - SDL_SCANCODE_1);
+    if (s >= SDL_SCANCODE_F1 && s <= SDL_SCANCODE_F10) return RETROK_F1 + (unsigned)(s - SDL_SCANCODE_F1);   // (F11 and F12 are the launcher's)
+    if (s >= SDL_SCANCODE_KP_1 && s <= SDL_SCANCODE_KP_9) return RETROK_KP1 + (unsigned)(s - SDL_SCANCODE_KP_1);
+    static const struct { int s; unsigned k; } other[] = {
+        { SDL_SCANCODE_0, RETROK_0 }, { SDL_SCANCODE_RETURN, RETROK_RETURN }, { SDL_SCANCODE_ESCAPE, RETROK_ESCAPE }, { SDL_SCANCODE_BACKSPACE, RETROK_BACKSPACE },
+        { SDL_SCANCODE_TAB, RETROK_TAB }, { SDL_SCANCODE_SPACE, RETROK_SPACE }, { SDL_SCANCODE_MINUS, RETROK_MINUS }, { SDL_SCANCODE_EQUALS, RETROK_EQUALS },
+        { SDL_SCANCODE_LEFTBRACKET, RETROK_LEFTBRACKET }, { SDL_SCANCODE_RIGHTBRACKET, RETROK_RIGHTBRACKET }, { SDL_SCANCODE_BACKSLASH, RETROK_BACKSLASH },
+        { SDL_SCANCODE_NONUSHASH, RETROK_BACKSLASH }, { SDL_SCANCODE_SEMICOLON, RETROK_SEMICOLON }, { SDL_SCANCODE_APOSTROPHE, RETROK_QUOTE }, { SDL_SCANCODE_GRAVE, RETROK_BACKQUOTE },
+        { SDL_SCANCODE_COMMA, RETROK_COMMA }, { SDL_SCANCODE_PERIOD, RETROK_PERIOD }, { SDL_SCANCODE_SLASH, RETROK_SLASH }, { SDL_SCANCODE_CAPSLOCK, RETROK_CAPSLOCK },
+        { SDL_SCANCODE_PRINTSCREEN, RETROK_PRINT }, { SDL_SCANCODE_SCROLLLOCK, RETROK_SCROLLOCK }, { SDL_SCANCODE_PAUSE, RETROK_PAUSE }, { SDL_SCANCODE_INSERT, RETROK_INSERT },
+        { SDL_SCANCODE_HOME, RETROK_HOME }, { SDL_SCANCODE_PAGEUP, RETROK_PAGEUP }, { SDL_SCANCODE_DELETE, RETROK_DELETE }, { SDL_SCANCODE_END, RETROK_END },
+        { SDL_SCANCODE_PAGEDOWN, RETROK_PAGEDOWN }, { SDL_SCANCODE_RIGHT, RETROK_RIGHT }, { SDL_SCANCODE_LEFT, RETROK_LEFT }, { SDL_SCANCODE_DOWN, RETROK_DOWN }, { SDL_SCANCODE_UP, RETROK_UP },
+        { SDL_SCANCODE_NUMLOCKCLEAR, RETROK_NUMLOCK }, { SDL_SCANCODE_KP_DIVIDE, RETROK_KP_DIVIDE }, { SDL_SCANCODE_KP_MULTIPLY, RETROK_KP_MULTIPLY }, { SDL_SCANCODE_KP_MINUS, RETROK_KP_MINUS },
+        { SDL_SCANCODE_KP_PLUS, RETROK_KP_PLUS }, { SDL_SCANCODE_KP_ENTER, RETROK_KP_ENTER }, { SDL_SCANCODE_KP_0, RETROK_KP0 }, { SDL_SCANCODE_KP_PERIOD, RETROK_KP_PERIOD },
+        { SDL_SCANCODE_NONUSBACKSLASH, RETROK_OEM_102 }, { SDL_SCANCODE_KP_EQUALS, RETROK_KP_EQUALS }, { SDL_SCANCODE_LCTRL, RETROK_LCTRL }, { SDL_SCANCODE_LSHIFT, RETROK_LSHIFT },
+        { SDL_SCANCODE_LALT, RETROK_LALT }, { SDL_SCANCODE_LGUI, RETROK_LSUPER }, { SDL_SCANCODE_RCTRL, RETROK_RCTRL }, { SDL_SCANCODE_RSHIFT, RETROK_RSHIFT },
+        { SDL_SCANCODE_RALT, RETROK_RALT }, { SDL_SCANCODE_RGUI, RETROK_RSUPER }, { SDL_SCANCODE_APPLICATION, RETROK_MENU } };
+    for (const auto &o : other) if (o.s == s) return o.k;
+    return RETROK_UNKNOWN;
+}
+bool joystick_key(int s)   // on a computer's keyboard, when the player wants a joystick there
+{
+    return joy_keys && (s == SDL_SCANCODE_UP || s == SDL_SCANCODE_DOWN || s == SDL_SCANCODE_LEFT || s == SDL_SCANCODE_RIGHT || s == SDL_SCANCODE_RCTRL || s == SDL_SCANCODE_RSHIFT);
+}
+// Before every picture of a computer: its engine hears which keys went down or up, and what the mouse did meanwhile.
+// With the menu open or the game paused every key is up.
+void computer_frame()
+{
+    if (!computer) return;
+    const bool off = !menu.empty() || paused;
+    bool now[RETROK_LAST] = {};
+    for (int s = SDL_SCANCODE_A; !off && s <= SDL_SCANCODE_RGUI; s++)
+        if (const unsigned k = retro_key(s); k && !joystick_key(s) && held((SDL_Scancode)s)) now[k] = true;
+    const uint16_t with = (uint16_t)((now[RETROK_LSHIFT] || now[RETROK_RSHIFT] ? RETROKMOD_SHIFT : 0) | (now[RETROK_LCTRL] || now[RETROK_RCTRL] ? RETROKMOD_CTRL : 0) |
+                                     (now[RETROK_LALT] || now[RETROK_RALT] ? RETROKMOD_ALT : 0) | (now[RETROK_LSUPER] || now[RETROK_RSUPER] ? RETROKMOD_META : 0));
+    for (unsigned k = 1; k < RETROK_LAST; k++) if (now[k] != key_down[k]) { key_down[k] = now[k]; if (key_event) key_event(now[k], k, 0, with); }
+    mouse.dx = mouse.dy = 0; mouse.buttons = 0; mouse.turned = mouse.wheel; mouse.wheel = 0;
+    for (const auto &p : script) if (p.mouse && count >= p.from && count <= p.to) switch (p.mouse) {   // (tests)
+        case 1: mouse.dx -= 3; break;
+        case 2: mouse.dx += 3; break;
+        case 3: mouse.dy -= 3; break;
+        case 4: mouse.dy += 3; break;
+        case 5: mouse.buttons |= SDL_BUTTON_LMASK; break;
+        default: mouse.buttons |= SDL_BUTTON_RMASK; break;
+    }
+    if (!mouse.ours || off) return;
+    mouse.buttons = SDL_GetRelativeMouseState(&mouse.dx, &mouse.dy);
+    if (mouse.wait) { mouse.wait = mouse.buttons != 0; mouse.buttons = 0; }
+}
+void mouse_to(bool the_computer)
+{
+    if (mouse.ours == the_computer) return;
+    mouse.ours = mouse.wait = the_computer;
+    SDL_SetRelativeMouseMode(the_computer ? SDL_TRUE : SDL_FALSE);
+    SDL_GetRelativeMouseState(nullptr, nullptr);   // (what it moved before is not the computer's)
+}
 // The keys of the launcher: arrows + A S D Z X C Q W for player 1, I J K L + F G H V B N R T for player 2, in the order
-// of the machine's buttons
+// of the machine's buttons. On a computer the keys are the computer's, but for its joystick when the player wants that.
 const SDL_Scancode ways[2][4] = { { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT }, { SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_L } },
     keys[2][8] = { { SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_Q, SDL_SCANCODE_W },
                    { SDL_SCANCODE_F, SDL_SCANCODE_G, SDL_SCANCODE_H, SDL_SCANCODE_V, SDL_SCANCODE_B, SDL_SCANCODE_N, SDL_SCANCODE_R, SDL_SCANCODE_T } };
@@ -204,13 +279,20 @@ bool button(int player, unsigned id)
 {
     if (!menu.empty() || paused) return false;
     if (upright && !count && !player && id == RETRO_DEVICE_ID_JOYPAD_SELECT) return true;   // (its engine turns the picture and the controls by this button)
-    if (player < 2) {
-        if (id >= RETRO_DEVICE_ID_JOYPAD_UP && id <= RETRO_DEVICE_ID_JOYPAD_RIGHT && held(ways[player][id - RETRO_DEVICE_ID_JOYPAD_UP])) return true;
-        if (id == RETRO_DEVICE_ID_JOYPAD_START && held(player ? SDL_SCANCODE_2 : SDL_SCANCODE_1)) return true;
-        if (id == RETRO_DEVICE_ID_JOYPAD_SELECT && held(player ? SDL_SCANCODE_6 : SDL_SCANCODE_5)) return true;
-        for (size_t i = 0; i < machine->buttons.size(); i++) if (machine->buttons[i].id == (int)id && held(keys[player][i])) return true;
+    if (computer) {
+        if (!player && joy_keys) {
+            if (id >= RETRO_DEVICE_ID_JOYPAD_UP && id <= RETRO_DEVICE_ID_JOYPAD_RIGHT && held(ways[0][id - RETRO_DEVICE_ID_JOYPAD_UP])) return true;
+            if ((id == RETRO_DEVICE_ID_JOYPAD_B && held(SDL_SCANCODE_RCTRL)) || (id == RETRO_DEVICE_ID_JOYPAD_A && held(SDL_SCANCODE_RSHIFT))) return true;
+        }
+    } else {
+        if (player < 2) {
+            if (id >= RETRO_DEVICE_ID_JOYPAD_UP && id <= RETRO_DEVICE_ID_JOYPAD_RIGHT && held(ways[player][id - RETRO_DEVICE_ID_JOYPAD_UP])) return true;
+            if (id == RETRO_DEVICE_ID_JOYPAD_START && held(player ? SDL_SCANCODE_2 : SDL_SCANCODE_1)) return true;
+            if (id == RETRO_DEVICE_ID_JOYPAD_SELECT && held(player ? SDL_SCANCODE_6 : SDL_SCANCODE_5)) return true;
+            for (size_t i = 0; i < machine->buttons.size(); i++) if (machine->buttons[i].id == (int)id && held(keys[player][i])) return true;
+        }
+        if (id == RETRO_DEVICE_ID_JOYPAD_START && !player && held(SDL_SCANCODE_RETURN) && !(SDL_GetModState() & KMOD_ALT)) return true;
     }
-    if (id == RETRO_DEVICE_ID_JOYPAD_START && !player && held(SDL_SCANCODE_RETURN) && !(SDL_GetModState() & KMOD_ALT)) return true;
     if (player >= (int)pads.size()) return false;
     static const SDL_GameControllerButton b[] = { SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
         SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_Y,
@@ -234,6 +316,17 @@ int16_t RETRO_CALLCONV state(unsigned player, unsigned device, unsigned index, u
     }
     if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG && index < 2 && player < pads.size() && menu.empty() && !paused)
         return SDL_GameControllerGetAxis(pads[player], (SDL_GameControllerAxis)(index * 2 + (id == RETRO_DEVICE_ID_ANALOG_Y)));
+    if (computer && (device & RETRO_DEVICE_MASK) == RETRO_DEVICE_KEYBOARD) return id < RETROK_LAST && key_down[id];
+    if (computer && (device & RETRO_DEVICE_MASK) == RETRO_DEVICE_MOUSE) switch (id) {   // (what it did since the last picture)
+        case RETRO_DEVICE_ID_MOUSE_X: return (int16_t)std::clamp(mouse.dx, -32767, 32767);
+        case RETRO_DEVICE_ID_MOUSE_Y: return (int16_t)std::clamp(mouse.dy, -32767, 32767);
+        case RETRO_DEVICE_ID_MOUSE_LEFT: return (mouse.buttons & SDL_BUTTON_LMASK) != 0;
+        case RETRO_DEVICE_ID_MOUSE_RIGHT: return (mouse.buttons & SDL_BUTTON_RMASK) != 0;
+        case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (mouse.buttons & SDL_BUTTON_MMASK) != 0;
+        case RETRO_DEVICE_ID_MOUSE_WHEELUP: return mouse.turned > 0;
+        case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return mouse.turned < 0;
+        default: return 0;
+    }
     return 0;
 }
 
@@ -292,25 +385,34 @@ void keep_card()   // when the game wrote to it
 std::string slot_file(int n) { return n == 1 ? "quick.state" : "slot" + std::to_string(n) + ".state"; }
 void keep_settings()
 {
-    const std::string t = std::string(wide ? "wide\n" : "") + (sharp ? "sharp\n" : "smooth\n");
+    const std::string t = std::string(wide ? "wide\n" : "") + (sharp ? "sharp\n" : "smooth\n") + (!computer ? "" : joy_keys ? "joystick keys\n" : "typing keys\n");
     put(dir + "/picture.txt", t.data(), t.size());
 }
-void save_slot() { menu.say(save_state(slot_file(slot)) ? "Saved in slot " + std::to_string(slot) + "." : "It could not be saved."); say("Saved in slot " + std::to_string(slot)); }
+void save_slot()
+{
+    const bool ok = save_state(slot_file(slot));
+    const std::string t = ok ? "Saved in slot " + std::to_string(slot) : computer ? "It can be saved once the game runs" : "It could not be saved";
+    menu.say(t + "."); say(t);
+    if (ok) going_on.clear();
+}
 void load_slot()
 {
-    if (load_state(slot_file(slot))) { menu.clear(); say("Loaded"); }
-    else { menu.say("Nothing is saved in slot " + std::to_string(slot) + "."); say("Nothing is saved in slot " + std::to_string(slot)); }
+    const auto b = get(saves + "/" + slot_file(slot));
+    if (!b.empty() && core.restore(b.data(), b.size())) { going_on.clear(); menu.clear(); say("Loaded"); return; }
+    const std::string t = b.empty() ? "Nothing is saved in slot " + std::to_string(slot) : computer ? "It can be loaded once the game runs: start the game first" : "It could not be loaded";
+    menu.say(t + "."); say(t);
 }
 void full_screen(SDL_Window *win) { full = !full; SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); }
 void open_menu(SDL_Window *win)
 {
+    mouse_to(false);
     menu.clear();
     menu.on_close = []() { menu.clear(); };
     menu.commands = {
-        { "Save", "Saves the game in the slot shown, over what is in it. F5 does the same.", [](int) { save_slot(); }, nullptr },
-        { "Load", "Goes back to what is saved in the slot shown. F9 does the same.", [](int) { load_slot(); }, nullptr },
+        { "Save", computer ? "Saves the game in the slot shown, over what is in it." : "Saves the game in the slot shown, over what is in it. F5 does the same.", [](int) { save_slot(); }, nullptr },
+        { "Load", computer ? "Goes back to what is saved in the slot shown." : "Goes back to what is saved in the slot shown. F9 does the same.", [](int) { load_slot(); }, nullptr },
         { "Slot", "The slot that Save and Load use.", [](int d) { slot = (slot + 7 + d) % 8 + 1; }, []() { return "Slot " + std::to_string(slot); } },
-        { "Reset", "Starts the game again from the beginning.", [](int) { core.reset(); switched_on(); menu.clear(); }, nullptr, false, true },
+        { "Reset", "Starts the game again from the beginning.", [](int) { core.reset(); switched_on(); going_on.clear(); menu.clear(); }, nullptr, false, true },
         { "Quit", "Closes the game and goes back to the library. You can go on from here the next time.", [](int) { quit = true; }, nullptr, false, true },
         { "Resume", "Back to the game.", [](int) { menu.clear(); }, nullptr, true },
     };
@@ -322,6 +424,14 @@ void open_menu(SDL_Window *win)
                 neoui::choice("LOOK", { "SMOOTH", "SHARP PIXELS" }, []() { return sharp ? 1 : 0; }, [](int v) { sharp = v != 0; keep_settings(); }) };
         } },
         { "Controls", []() {
+            if (computer) return std::vector<neoui::Row>{
+                neoui::header("KEYBOARD AND MOUSE"),
+                neoui::info("KEYS", "They are the computer's keys. F12: this menu. F11: full screen."),
+                neoui::choice("ARROW KEYS", { "THE COMPUTER'S KEYS", "ITS JOYSTICK" }, []() { return joy_keys ? 1 : 0; }, [](int v) { joy_keys = v != 0; keep_settings(); },
+                              "As its joystick: the arrow keys steer, Right Ctrl is the fire button and Right Shift the second button."),
+                neoui::info("MOUSE", "Click the picture: the mouse is the computer's then. F12 gives it back."),
+                neoui::header("CONTROLLERS"),
+                neoui::info("CONNECTED", std::to_string(pads.size())) };
             const bool two = machine->players > 1;
             auto both = [two](const std::string &what, const char *one, const char *other) { return neoui::info(what, two ? std::string(one) + "   |   " + other : one); };
             std::vector<neoui::Row> r = { neoui::header(two ? "KEYS: PLAYER 1   |   PLAYER 2" : "KEYS"), both("DIRECTIONS", "Arrows", "I, K, J, L") };
@@ -394,16 +504,37 @@ void check(int frames, const char *picture_file, bool go_on)
     // (the first two pictures do not count: a state may be from the middle of drawing one. On the Vectrex five: its picture
     // is lines that glow on for a while, and those lines are not in a state: they are all there again two pictures later)
     const int settle = !strcmp(machine->id, "vectrex") ? 5 : 2;
-    auto play = [settle](int n) { uint64_t h = 0; for (int i = 0; i < n; i++) { core.run(); ++count; if (i >= settle) h = hash(frame, h + 1); } return h; };
+    // (each: every picture by itself, in short: to see whether two runs show the same pictures, one of them a little later)
+    auto play = [settle](int n, std::string *each = nullptr) {
+        uint64_t h = 0;
+        for (int i = 0; i < n; i++) {
+            computer_frame(); core.run(); ++count;
+            if (i >= settle) h = hash(frame, h + 1);
+            char one[8];
+            snprintf(one, sizeof one, "%s%04x", i ? "," : "", (unsigned)(hash(frame) & 0xffff));
+            if (each) *each += one;
+        }
+        return h;
+    };
     std::set<uint64_t> pictures;
     double slowest = 0, all = 0;
+    // (a computer's engine may start its machine on a thread of its own, by the clock: here the pictures come as fast as
+    // they go, so the first ones wait for it. Else a key of the test comes before there is anything to take it.)
     heard.on = true;
+    for (int i = 0; computer && i < 30; i++) { play(1); SDL_Delay(10); }
     if (go_on) {
         play(2);
-        const bool there = load_state("auto.state");
-        printf("continue: %s, next %016llx\n", there ? "yes" : "no", (unsigned long long)play(30));
+        bool there = load_state("auto.state");
+        // (a computer's engine may take it only once the game runs: with one program in the game's file it starts that itself)
+        if (computer && !there) going_on = get(saves + "/auto.state");
+        for (int i = 0; !there && !going_on.empty() && i < 900; i++) { play(1); there = core.restore(going_on.data(), going_on.size()); }
+        going_on.clear();
+        std::string each;
+        const uint64_t next = play(30, &each);
+        printf("continue: %s, next %016llx %s\n", there ? "yes" : "no", (unsigned long long)next, each.c_str());
     }
     for (int i = 0; i < frames && !quit; i++) {
+        computer_frame();
         const Uint64 a = SDL_GetPerformanceCounter();
         core.run();
         const double t = (double)(SDL_GetPerformanceCounter() - a) * tick;
@@ -417,12 +548,22 @@ void check(int frames, const char *picture_file, bool go_on)
     printf("picture: %d x %d, shape %.3f, %.3f a second, %d different ones\n", fw, fh, shape(), av.timing.fps, (int)pictures.size());
     printf("speed: %.1f times, slowest frame %.1f ms\n", all > 0 ? frames / av.timing.fps / all : 0, slowest * 1000);
     printf("sound: %.0f Hz, %.1f%% of it came, loudest %d\n", av.timing.sample_rate, 100.0 * (double)heard.n / (seconds * av.timing.sample_rate), heard.loudest);
+    // A computer's engine may work ahead on a thread of its own (DOSBox Pure): a state is from between two pictures only
+    // when that thread is at rest, as it is when a player saves. Here the pictures come as fast as they go: so wait.
+    auto rest = []() { if (computer) SDL_Delay(25); };
     std::vector<uint8_t> now(core.save_size()), one, two;
     const int at = count;
+    rest();
     bool back = !now.empty() && core.save(now.data(), now.size());
     std::vector<uint64_t> seen[2];          // the 90 pictures after the state, and after going back to it
+    const bool look = getenv("AG_CORE_TEST_LOG") != nullptr;   // (then the last picture of both ways is kept, to look at)
     auto later = [&](std::vector<uint8_t> &s, std::vector<uint64_t> &pictures) {
-        for (int i = 0; i < 90; i++) { core.run(); ++count; pictures.push_back(hash(frame)); }
+        for (int i = 0; i < 90; i++) { computer_frame(); core.run(); ++count; pictures.push_back(hash(frame)); }
+        if (SDL_Surface *p = !look || frame.empty() ? nullptr : SDL_CreateRGBSurfaceWithFormatFrom(frame.data(), fw, fh, 0, fpitch, sdl_format())) {
+            SDL_SaveBMP(p, (std::string(picture_file) + (&pictures == &seen[0] ? ".on.bmp" : ".back.bmp")).c_str());
+            SDL_FreeSurface(p);
+        }
+        rest();
         s.resize(core.save_size());
         return core.save(s.data(), s.size());
     };
@@ -432,8 +573,22 @@ void check(int frames, const char *picture_file, bool go_on)
     int other = 0, first_other = 0;         // (the first ones do not count: play)
     for (size_t i = (size_t)settle; back && i < seen[0].size(); i++) if (seen[0][i] != seen[1][i]) { if (!other++) first_other = (int)i + 1; }
     std::string how = back && one != two ? " (its pictures; not every byte)" : "";
-    if (other) { back = false; how = " (" + std::to_string(other) + " of 90 pictures are others, the first is picture " + std::to_string(first_other) + ")"; }
+    if (other) {
+        back = false;
+        how = " (" + std::to_string(other) + " of 90 pictures are others, the first is picture " + std::to_string(first_other) + ")";
+        // the same pictures, only earlier or later? (then the game is where it was, and what is off is when a picture is shown)
+        bool found = false;
+        for (int k = 1; k <= 8 && !found; k++) for (int way = 0; way < 2 && !found; way++) {
+            bool same = true;
+            for (size_t i = (size_t)settle; same && i + k < seen[0].size(); i++) same = seen[way][i] == seen[1 - way][i + k];
+            if (!same) continue;
+            found = true;
+            how.pop_back();
+            how += "; they are the same ones, " + std::to_string(k) + (way ? " earlier)" : " later)");
+        }
+    }
     printf("state: %d bytes, goes back: %s%s\n", (int)now.size(), back ? "yes" : "NO", how.c_str());
+    if (look && other) for (int w = 0; w < 2; w++) { printf(w ? "back:" : "on:  "); for (size_t i = 0; i < 24 && i < seen[w].size(); i++) printf(" %04x", (unsigned)(seen[w][i] & 0xffff)); printf("\n"); }
     if (back) {   /* for online play: when a key comes late, how many pictures can be done again before the next one is due? */
         const Uint64 a = SDL_GetPerformanceCounter();
         for (int i = 0; i < 20; i++) core.save(now.data(), now.size());
@@ -449,7 +604,12 @@ void check(int frames, const char *picture_file, bool go_on)
 #endif
     if (SDL_Surface *s = frame.empty() ? nullptr : SDL_CreateRGBSurfaceWithFormatFrom(frame.data(), fw, fh, 0, fpitch, sdl_format())) { SDL_SaveBMP(s, picture_file); SDL_FreeSurface(s); }
     picture();
-    if (save_state("auto.state")) printf("kept: next %016llx\n", (unsigned long long)play(30));
+    rest();
+    if (save_state("auto.state")) {
+        std::string each;
+        const uint64_t next = play(30, &each);
+        printf("kept: next %016llx %s\n", (unsigned long long)next, each.c_str());
+    }
 }
 #ifdef _WIN32
 LONG WINAPI stopped(EXCEPTION_POINTERS *e)   // an engine that breaks off: where, for the log
@@ -534,6 +694,8 @@ int ag_core_main(int argc, char **argv)
     }
     if (!machine) { printf("No such machine.\n"); return 2; }
     playstation = !strcmp(machine->id, "ps1");
+    computer = machine->computer != 0;
+    joy_keys = machine->computer == 2;
     read_script();
     std::error_code x;
     fs::create_directories(fs::u8path(saves), x);
@@ -567,7 +729,8 @@ int ag_core_main(int argc, char **argv)
     if (test_picture) { check(test_frames, test_picture, go_on); keep_card(); core.unload(); core.deinit(); fflush(stdout); return 0; }
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER)) { printf("%s\n", SDL_GetError()); return 5; }
-    { const auto t = get(dir + "/picture.txt"); const std::string l(t.begin(), t.end()); wide = l.find("wide") != l.npos; sharp = l.find("sharp") != l.npos || (!rom.empty() && l.find("smooth") == l.npos); }
+    { const auto t = get(dir + "/picture.txt"); const std::string l(t.begin(), t.end()); wide = l.find("wide") != l.npos; sharp = l.find("sharp") != l.npos || (!rom.empty() && l.find("smooth") == l.npos);
+      if (l.find("joystick keys") != l.npos) joy_keys = true; else if (l.find("typing keys") != l.npos) joy_keys = false; }
     SDL_Rect usable = { 0, 0, 1280, 960 };
     SDL_GetDisplayUsableBounds(0, &usable);
     const double looks = rom.empty() ? 4.0 / 3.0 : upright ? 1 / shape() : shape();
@@ -586,6 +749,7 @@ int ag_core_main(int argc, char **argv)
     ImGui_ImplSDL2_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer2_Init(ren);
     open_sound();
+    if (computer) say("F12 opens the menu. Click the picture to use the mouse.", 6000);
 
     const char *test_menu = getenv("AG_CORE_TEST_MENU");   // test: "frame:keys:file.bmp" opens the menu, presses its keys (1-8) and keeps a picture
     int slow = 0, no_sound = 0;            // tests: how often it came too late
@@ -614,14 +778,18 @@ int ag_core_main(int argc, char **argv)
             } else if (e.type == SDL_KEYDOWN) {
                 const auto k = e.key.keysym.scancode;
                 const bool once = !e.key.repeat;
-                if (k == SDL_SCANCODE_F1 || (k == SDL_SCANCODE_ESCAPE && menu.empty())) { if (once) { if (menu.empty()) open_menu(win); else menu.clear(); } }
-                else if (k == SDL_SCANCODE_F5) { if (once) save_slot(); }
-                else if (k == SDL_SCANCODE_F9) { if (once) load_slot(); }
-                else if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT))) { if (once) full_screen(win); }
+                // (a computer's games use F1, F5, F9, Esc and P themselves)
+                if (computer ? k == SDL_SCANCODE_F12 : k == SDL_SCANCODE_F1 || (k == SDL_SCANCODE_ESCAPE && menu.empty())) { if (once) { if (menu.empty()) open_menu(win); else menu.clear(); } }
+                else if (k == SDL_SCANCODE_F5 && !computer) { if (once) save_slot(); }
+                else if (k == SDL_SCANCODE_F9 && !computer) { if (once) load_slot(); }
+                else if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT) && !computer)) { if (once) full_screen(win); }
                 else if (!menu.empty()) menu.key_event(&e);
-                else if (k == SDL_SCANCODE_P && once) paused = !paused;
-            }
+                else if (k == SDL_SCANCODE_P && once && !computer) paused = !paused;
+            } else if (computer && e.type == SDL_MOUSEBUTTONDOWN && menu.empty()) mouse_to(true);
+            else if (computer && e.type == SDL_MOUSEWHEEL) mouse.wheel += e.wheel.y;
+            else if (computer && e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) mouse_to(false);
         }
+        computer_frame();
         if (!menu.empty()) menu.poll(pads);
         const double step = menu.empty() && !paused ? picture_time() : 1.0 / 60;
         if (menu.empty() && !paused) {
@@ -629,7 +797,14 @@ int ag_core_main(int argc, char **argv)
             core.run();
             ++count;
             open_sound();
-            if (!started && count == 2) { started = true; if (load_state("auto.state")) say("Going on where you left off"); }
+            if (!started && count == 2) {
+                started = true;
+                if (load_state("auto.state")) say("Going on where you left off");
+                else if (computer) going_on = get(saves + "/auto.state");
+            } else if (!going_on.empty() && count % 6 == 0) {
+                if (core.restore(going_on.data(), going_on.size())) { going_on.clear(); say("Going on where you left off"); }
+                else if (count == 240) say("Start the game: it goes on where you left off.", 8000);
+            }
             if (count % 300 == 0) keep_card();
         } else if (sound) SDL_ClearQueuedAudio(sound);
         if (test_frames && count >= test_frames) quit = true;
@@ -693,8 +868,10 @@ int ag_core_main(int argc, char **argv)
         else if (after - next > 0.25) { next = after; slow++; }
     }
     if (test_frames) printf("%d frames, %d x %d, %.2f a second (%.2f by the clock), behind %d times, sound ran out %d times\n", count, fw, fh, av.timing.fps, count / ((double)SDL_GetPerformanceCounter() * tick - begun), slow, no_sound);
-    picture();
-    save_state("auto.state");
+    if (!computer) { picture(); save_state("auto.state"); }
+    else if (save_state("auto.state")) picture();
+    // (no program runs on the computer: nothing to go on with from this time. A saved game that was not taken yet stays.)
+    else if (going_on.empty()) remove((saves + "/auto.state").c_str());
     keep_card();
     core.unload();
     core.deinit();
