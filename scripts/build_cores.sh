@@ -3,7 +3,7 @@
 # written here, into neogeo-launcher/cores/ of this checkout: the libraries, their licences and their source, never in Git.
 # What a machine's maker wrote (a BIOS) and what may not be sold is taken out of them first: scripts/cores/ has what
 # takes its place, and docs/ENGINES.md says why. Only the builder runs this, once. MSYS2 UCRT64 with cmake, ninja and
-# python3. What is fetched is kept in deps/ beside Source. About fifteen minutes.
+# python3. What is fetched is kept in deps/ beside Source. About twenty minutes.
 #   bash scripts/build_cores.sh              all of them
 #   bash scripts/build_cores.sh mgba stella  only these, again, into the folder that is there
 # JOBS=1 leaves more of the PC free. Three are built at a time, each with JOBS programs (4).
@@ -34,6 +34,12 @@ vecx|https://github.com/libretro/libretro-vecx.git|12140f798801cff7e4d132b4eb6f0
 gw|https://github.com/libretro/gw-libretro.git|864cffd1a73acfecc79c9e9daec9f45d71b44efd|. :^.github :^tests|LICENSE gwlua/LICENSE gwrom/LICENSE retroluxury/LICENSE bzip2/LICENSE lua/src/lua.h
 pokemini|https://github.com/libretro/PokeMini.git|132111b76343559860532a1ccc094f93f1ed5650|. :^.github|LICENSE
 virtualjaguar|https://github.com/libretro/virtualjaguar-libretro.git|fe9b5a01ab8db0dcd18839565bc4d5136a92cf68|libretro.c libretro_core_options.h libretro_core_options_intl.h Makefile Makefile.common link.T exports.list src libretro-common deps LICENSE README.md|LICENSE src/bios/budboot/LICENSE deps/libchdr/LICENSE.txt deps/libchdr/deps/lzma-25.01/LICENSE
+yabause|https://github.com/libretro/yabause.git|80f30ebb54f5799b5eab577cef4fffb94c9f5ece|README.md yabause :^yabause/src/android :^yabause/src/cocoa :^yabause/src/dreamcast :^yabause/src/gtk :^yabause/src/qt :^yabause/src/runner :^yabause/src/gllibs :^yabause/src/play :^yabause/l10n|yabause/COPYING yabause/AUTHORS yabause/src/musashi/readme.txt yabause/src/libchdr/LICENSE.txt yabause/src/libchdr/deps/flac-1.3.3/COPYING.Xiph yabause/src/libchdr/deps/lzma-19.00/LICENSE yabause/src/libchdr/deps/zlib-1.2.11/README
+clownmdemu|https://github.com/Clownacy/clownmdemu-libretro.git|a4e557c73258e890fd94542d88c6249d8d98ed75|.|LICENCE.txt common/LICENCE.txt common/core/LICENCE.txt common/core/libraries/clown68000/LICENCE.txt common/core/libraries/clownz80/LICENCE.txt common/core/libraries/clowncommon/licence.txt common/clowncd/LICENCE.txt common/clowncd/libraries/clownresampler/LICENCE.txt common/clowncd/libraries/chd/libchdr/LICENSE.txt mcd-boot-rom-source/LICENSE
+"
+# what an engine has built in and keeps the source of somewhere else: name | address | commit | its folder in the source
+extras="
+clownmdemu|https://github.com/Clownacy/clownmdemu-mcd-boot.git|ebdf03cda77383bda3d1c9e4d69f89a1d19d7233|mcd-boot-rom-source
 "
 line() { grep "^$1|" <<< "$engines"; }
 make_it() { local v=$1; shift; nice -n 10 make platform=win CC="gcc -static" CXX="g++ -static" GIT_VERSION="-$v" -j"$jobs" "$@"; }
@@ -47,6 +53,26 @@ one() {   # builds the engine of this name in $work/name, and puts it, its licen
     git -C "$src" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$src" fetch -q origin "$commit"
     mkdir "$work/$name"
     git -C "$src" archive --prefix="$name-$short/" "$commit" -- $parts | tar x -C "$work/$name"
+    if git -C "$src" ls-tree -r "$commit" | grep -q '^160000 '; then
+        # it has parts that are repositories of their own: each one at the commit that this one names
+        git -C "$src" -c advice.detachedHead=false checkout -q --detach "$commit"
+        git -C "$src" submodule -q update --init --recursive
+        git -C "$src" submodule -q foreach --recursive "git -c core.autocrlf=false archive --prefix=$name-$short/\$displaypath/ \$sha1 | tar x -C $work/$name"
+    fi
+    while IFS='|' read -r _ address commit parts; do
+        [[ -n $address ]] || continue
+        x="$deps/$(basename "$address" .git)"
+        if [[ ! -d $x ]]; then git clone -q -c core.autocrlf=false "$address" "$x.part"; mv "$x.part" "$x"; fi
+        git -C "$x" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$x" fetch -q origin "$commit"
+        git -C "$x" archive --prefix="$name-$short/$parts/" "$commit" | tar x -C "$work/$name"
+    done < <(grep "^$name|" <<< "$extras" || true)
+    IFS='|' read -r _ address commit parts licences <<< "$(line "$name")"
+    if [[ $name == clownmdemu ]]; then
+        # Its Sega CD starts with a small program of the engine's own makers, not with Sega's: it is built in as numbers
+        # (common/core/source/mega-cd-boot-rom.c), and the program it was made from is mcd-boot-rom-source here.
+        # (22 MB of sounds for trying out a part that turns one sound speed into another: not for the engine)
+        rm -r -- "$tree/common/clowncd/libraries/clownresampler/tests" "$tree/common/clowncd/libraries/clownresampler/examples"
+    fi
     if [[ $name == gearsystem ]]; then
         # The extra sound chip of the Japanese Master System is code of Genesis Plus GX, which may not be sold or used
         # commercially. The launcher's licence allows that to everybody, so a silent chip takes its place.
@@ -89,6 +115,7 @@ one() {   # builds the engine of this name in $work/name, and puts it, its licen
         stella) cd src/os/libretro; make_it "$short";;
         gearsystem|gearcoleco) cd platforms/libretro; make_it "$short";;
         vecx) make_it "$short" HAS_GPU=0;;       # (it draws itself: the launcher's player takes plain pictures)
+        yabause) cd yabause/src/libretro; make_it "$short";;
         virtualjaguar) make_it "$short" GC_STYLE=none;;   # (as it is set, 23 MB of empty memory are written into the library)
         blastem)
             # (its own settings link on one processor: ten minutes)

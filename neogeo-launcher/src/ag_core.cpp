@@ -5,6 +5,7 @@
 // saved games (F5, F9) are the launcher's. Folder: where it keeps the memory card, the saved games and the picture.
 // Machine: a line of ag_machines.cpp, which says what is a cartridge and which key is which button; PlayStation without it.
 #include "ag_core.h"
+#include "ag_discs.h"
 #include "ag_engines.h"
 #include "ag_machines.h"
 #include "ag_paths.h"
@@ -58,6 +59,7 @@ int fw, fh, fpitch;
 bool quit, paused, picture_new, full, wide, sharp;   // wide: over the whole window; sharp: square points
 int slot = 1, count;            // count: the frames played
 const ag::machines::Machine *machine;
+bool playstation;               // (its engine keeps the choices it was tested with: none of its settings is asked for)
 neoui::Menu menu;               // the menu over a game, as in the other games
 std::string said;
 Uint32 said_until;
@@ -78,7 +80,8 @@ std::map<std::string, std::string> settings = {
 
 void RETRO_CALLCONV core_log(retro_log_level level, const char *format_, ...)
 {
-    if (level < RETRO_LOG_WARN) return;
+    static const bool all = getenv("AG_CORE_TEST_LOG") != nullptr;   // tests: everything the engine says, not only what went wrong
+    if (level < RETRO_LOG_WARN && !all) return;
     va_list a;
     va_start(a, format_);
     vprintf(format_, a);
@@ -100,7 +103,7 @@ bool RETRO_CALLCONV environment(unsigned what, void *data)
     case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: av = *(const retro_system_av_info *)data; return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool *)data = false; return true;
     case RETRO_ENVIRONMENT_SET_VARIABLES:   // "What it is; its own choice|another|another"
-        if (rom.empty()) return false;      // (the PlayStation engine keeps the choices it was tested with)
+        if (playstation) return false;
         for (auto *v = (const retro_variable *)data; v && v->key; v++) {
             const std::string t = v->value ? v->value : "";
             const size_t a = t.find(';') == t.npos ? t.npos : t.find_first_not_of(' ', t.find(';') + 1);
@@ -109,7 +112,7 @@ bool RETRO_CALLCONV environment(unsigned what, void *data)
         return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
         auto *v = (retro_variable *)data;
-        const auto it = rom.empty() ? settings.end() : settings.find(v->key);
+        const auto it = playstation ? settings.end() : settings.find(v->key);
         v->value = it == settings.end() ? nullptr : it->second.c_str();
         return v->value != nullptr;
     }
@@ -487,8 +490,16 @@ int ag_core_main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[2], "what")) {   // --ag-core what file file: what each one is, for tests
         for (int i = 3; i < argc; i++) {
             ag::engines::Match m;
-            const bool is = ag::engines::console(argv[i], m, true);
+            // (a cartridge, or a disc of a machine whose engine is a library here)
+            const bool is = ag::engines::console(argv[i], m, true) || (ag::engines::disc(argv[i], m) && ag::machines::find(m.engine));
             printf("%s\t%s\t%s\t%s\t%s\n", is ? m.engine.c_str() : "-", is ? ag::machines::find(m.engine)->file : "-", is ? m.set.c_str() : "-", is ? m.title.c_str() : "-", argv[i]);
+        }
+        return 0;
+    }
+    if (argc > 3 && !strcmp(argv[2], "disc")) {   // --ag-core disc file file: the machine each disc image is for, for tests
+        for (int i = 3; i < argc; i++) {
+            const std::string is = ag::discs::machine(argv[i]);
+            printf("%s\t%s\t%s\n", is.empty() ? "-" : is.c_str(), ag::discs::part(argv[i]) ? "a track" : "whole", argv[i]);
         }
         return 0;
     }
@@ -522,6 +533,7 @@ int ag_core_main(int argc, char **argv)
         else if (!strcmp(argv[i], "--check") && i + 2 < argc) { test_frames = atoi(argv[++i]); test_picture = argv[++i]; }
     }
     if (!machine) { printf("No such machine.\n"); return 2; }
+    playstation = !strcmp(machine->id, "ps1");
     read_script();
     std::error_code x;
     fs::create_directories(fs::u8path(saves), x);

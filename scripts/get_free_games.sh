@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Free games and test programs for the older consoles, for scripts/test_cores.sh and for trying the launcher: at least one
-# for each console. Their own authors give them out at these addresses; nothing here is a commercial game, and none of it is
-# in this repository or in the package. A file is kept only when its SHA-256 is the one written here.
+# for each console that has one. Their own authors give them out at these addresses; nothing here is a commercial game, and
+# none of it is in this repository or in the package. A file is kept only when its SHA-256 is the one written here.
 #   bash scripts/get_free_games.sh "/a/new/folder"
-# Git Bash or MSYS2. About 25 MB are fetched.
+# Git Bash or MSYS2. About 30 MB are fetched.
+# In "bios" is a free BIOS for the ColecoVision (ColecoJam, MIT licence), so that its games can be tried without the
+# maker's. The Vectrex has no free one: its games wait for the tester's own file (scripts/test_cores.sh, BIOS=).
+# Game & Watch has no game here: the ones there are copy handhelds that were sold.
 set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
 to=${1:-}
@@ -54,6 +57,24 @@ a2600/2048.bin|7f8d0bf2a348eca45c8d40acd96860edad9b4ea08725467d69b04420da6cdeae,
 a2600/Berta and Butterflies.bin|3e0efbbf4aba069cbe06d5bf2795c2110914aa40e378743cfcc40321aae3928d,$git/vandalton/BertaAndButterflies/releases/download/v1.00/berta-and-butterflies.v1.00.ntsc.en.bin
 a7800/Cracky.zip|17f79d0ecf2d378098eaffc42f9967556ff37e90d5654f888b07c97f2dd7296f,$small/8bit/atari7800/cracky_bin.zip
 a7800/Mazy 2.zip|f789acbce6f902fda9d240fad257ce254f4b189c81f61e8567bb78c5c29f53e2,$small/8bit/atari7800/mazy2_bin.zip
+lynx/Cracky.o|f5e4a623d3ce8cb1310a93cbb27f833c8700dbde21627b328e6eddb79a5b69e6,$small/8bit/lynx/cracky_o.zip,cracky.o
+lynx/Mazy 2.o|cb5d5196cdd0f72911c1b5c21779c4271d76e260bdbc405b0ebc1014685d8686,$small/8bit/lynx/mazy2_o.zip,mazy2.o
+lynx/TreeJumper.lnx|dded012c69f5536b0b3046d23e378465c7d06aa18718a3cdc9e0f7220d4da77a,$raw/OldAtAtari/TreeJumper/a5134a5e0a3bbf8ccf9e6ab7b12390bbfa1cb299/cart/treeJumper.lnx
+jaguar/Downfall.zip|ac1b5ebae1e7c703899c62f26397885fcf47d2649c3065ef29b3a80cf3a36e4c,https://reboot-games.com/downloads/Downfall/Downfall_rom.zip
+jaguar/2048.jag|311e7a3480041c9ac01a2e129d8aaf5e76d9d5c8879c35fcc1f067582bef0bfe,$raw/toarnold/jag2048/00a703c94fb06876bccf95f85fd4f25970278520/jag2048.jag
+jaguar/Jag Ball.j64|0925f029cbffc0c14c868cbf605cfc37c6affa84c5db754143ee0defa384aa3c,$raw/42Bastian/JaguarDemos/1954a05fafd1489bcd3273012df6ca8fc731785d/jag_ball/jag_ball.j64
+coleco/Cracky.col|24bfe265964f13508246b3485ba6377377f00439e8582c75bca2123e440cbc22,$small/8bit/coleco/cracky_rom.zip,cracky.rom
+coleco/Mazy 2.col|9800b972c6cc352bc66a1e88c8242790087612354cc57b74ec242b05ae7a5260,$small/8bit/coleco/mazy2_rom.zip,mazy2.rom
+coleco/Ur.col|48ab32dea01add9e47179914be3dbc7b039fc77a150a2796a5f152ce6f2c86c5,$git/slaapliedje/ur/releases/download/v0.1.7/ur-coleco-v0.1.7.rom
+bios/colecovision.rom|0124841d4b50e7b2262dd2c077a79dfbf77dd1212ae3b49a587bffa1d83d9df4,$git/cogliano/ColecoJam_BIOS/releases/download/4/colecojam.bin
+vectrex/E-SRG.vec|46aa25e45b7c2b69c504f23decc5034218d8c036214d0e8f99eff4684af20da8,$git/emmulator/vectrex-e-srg/releases/download/v1.1.1/e-srg-1.1.1e.bin
+vectrex/Croc and Doc.vec|aa77702b0610f191d04429b05b6c8586ff96c08a56a1877c55481a877fb7da0e,$git/albrechu/CrocNDoc/releases/download/release-1.2/crocndoc.zip,crocndoc.bin
+vectrex/Release.vec|e2ad8df414b5fec5296abfc5e05807cdf7489983852852fd2992828566d637df,$raw/malbanGit/VRelease/acd4669714a43181021b5b5a0778b9491f4724fc/release_np.bin
+vb/VUEngine Platformer Demo.zip|5682e2390f8805c9968244ca974323aae84f7bb7a6fcd0479232d67466a55cc4,$git/VUEngine/VUEngine-Platformer-Demo/releases/download/v20180905/vuengine-platformer-demo-release-2018-09-05.zip
+vb/SPONG.zip|bcce59ef7a8c766ae71cddb134a4b5ddd8478214864d84a67f0b436ea27be874,$git/VUEngine/SPONG/releases/download/v1.0/spong-demo-2019-06-20.zip
+vb/Virtual Breakout.vb|e00cde58e710a60d75dbc7ee844f6fe35c074ade0c96941dd2e8298f1ddea09f,$raw/czarh85/virtual-breakout/da8634cbc79d71e99d4bd48d59cf4d8a3866ec88/download/virtual-breakout.vb
+pokemini/Controller Test.min|35d5098667f8ce4aa05b34162c585461cd2aecc0d0508b80220654f67d51c408,$git/gus33000/pokemon-mini-controller-test/releases/download/v1.0.0/controllertest.min
+pokemini/Mini Cookie.min|a26c317f07029a32996c49f1a85222c710cf6fa74ab9b5695f347ad81262bcb1,http://sebastianmihai.com/downloads/minicookie/minicookie.min
 "
 fetched=$(mktemp -d); trap 'rm -rf -- "$fetched"' EXIT
 get() {   # SHA-256, address

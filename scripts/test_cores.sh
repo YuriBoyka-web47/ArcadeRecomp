@@ -7,12 +7,13 @@
 # The games are the tester's own, or the free ones of scripts/get_free_games.sh. Nothing is written beside them, and
 # nothing is ever deleted: the folder for the results must not be there yet. A machine that needs its BIOS finds it in
 # the folder BIOS=..., under the name its engine looks for (neogeo-launcher/src/ag_bios.cpp): the tester's own file.
+# Without BIOS=, the folder "bios" among the games is taken: get_free_games.sh puts a free one for the ColecoVision there.
 set -uo pipefail
 app=${1-}/arcade-launcher.exe; games=${2-}; out=${3-}; frames=${FRAMES:-1200}
 [[ -f $app && -d $games && -n $out ]] || { sed -n 2,9p "$0"; exit 2; }
 [[ ! -e $out ]] || { echo "The folder for the results is there already: $out"; exit 2; }
 mkdir -p "$out/saves" "$out/system"
-bios=${BIOS:-$out/system}
+bios=${BIOS:-$games/bios}; [[ -d $bios ]] || bios=$out/system
 # the start buttons, then some walking about; the Atari 7800 starts by its Reset (Z), and 1 is Pause on the older Sega ones
 export KEYS_ALL="100:1 160:A 220:1 280:A 340-460:Right 480:A 500-600:Left 620:S 650:1 700-760:Down 780:A 820-900:Up 910:1 940:A"
 export KEYS_7800="60:Z 160:A 280:A 340-460:Right 480:A 500-600:Left 700-760:Down 820-900:Up" KEYS_SEGA="160:A 280:A 340-460:Right 480:A 500-600:Left 620:S 700-760:Down 780:A 820-900:Up 940:A"
@@ -35,7 +36,7 @@ one() {
               printf("%s %-7s %-20.20s %-8s %-5s %6.2f/s %5s pictures  %6sx speed %5s ms  sound %6s Hz %6s %-6s  state %6s: %-3s  continue: %-3s  again: %3s  card %-6s %3s MB\n", ok, id, t, p, shape, fps, n, v, slow, hz, came, (loud > 50 ? "heard" : "silent"), st, back, go, redo, card, mb) }' "$out/$id.log" > "$out/$id.txt"
 }
 app_dir=$1; export app app_dir out frames bios; export -f one
-find "$games" -type f -print0 | sort -z | xargs -0 "$app" --ag-core what | tr -d '\r' | tr '\n' '\0' | xargs -0 -P "${JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
+find "$games" -type f -not -path "$games/bios/*" -print0 | sort -z | xargs -0 "$app" --ag-core what | tr -d '\r' | tr '\n' '\0' | xargs -0 -P "${JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 cat "$out"/*.txt | sort -k2,2 -k3,3
 echo "$(cat "$out"/*.txt | grep -c ^OK) of $(cat "$out"/*.txt | wc -l) run well"
 cat "$out"/*.txt | awk '$1 != "SKIP" { all[$2]; if (/ heard /) heard[$2]; if ($1 == "OK") well[$2] }

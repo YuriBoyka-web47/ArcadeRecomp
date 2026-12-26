@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ag_engines.h"
 #include "ag_bios.h"
+#include "ag_discs.h"
 #include "ag_machines.h"
 #include "ag_paths.h"
 #include "miniz.h"
@@ -221,10 +222,10 @@ bool playstation_disc(const std::string &file, Match &m)
         if (!memcmp(b, "\0PBP", 4) && f.seekg(b[36] | b[37] << 8 | b[38] << 16 | (uint32_t)b[39] << 24) && f.read(part, sizeof part - 1))
             is = !memcmp(part, "PSISOIMG", 8) || !memcmp(part, "PSTITLEIMG", 10);
     } else {
-        if (x != ".iso" && there(fs::path(p).replace_extension(".cue").u8string())) return false;   /* (its .cue is the game) */
+        if (discs::part(file) || (x != ".iso" && there(fs::path(p).replace_extension(".cue").u8string()))) return false;   /* (its .cue is the game) */
         is = playstation_track(file);
     }
-    if (!is) return false;
+    if (!is || discs::machine(file) == "ps2") return false;   /* (the second PlayStation's discs start the same way) */
     m = {};
     m.engine = "ps1";
     m.title = m.cover = p.stem().u8string();
@@ -283,11 +284,43 @@ bool cartridge(const std::string &file, Match &m)
     m.players = n64 ? 4 : 1;
     return true;
 }
+/* a disc of another machine of ag_machines.h: what is on it says which (ag_discs.h) */
+static bool console_disc(const std::string &file, Match &m)
+{
+    if (discs::part(file)) return false;   /* (the list beside it is the game) */
+    const discs::Disc d = discs::read(file);
+    const machines::Machine *machine = d.machine == "ps1" ? nullptr : machines::find(d.machine);
+    if (!machine) return false;
+    /* It is called as its file is. A file's name that says nothing ("disc.gdi" in the folder "Game Name"): as its folder
+       is, and as the disc calls itself when that says nothing either. */
+    static const std::set<std::string> nothing = { "game", "disc", "disk", "disc1", "disc 1", "image", "img", "track", "track01", "track1", "cd", "cdrom", "iso", "rom" };
+    const fs::path p = fs::u8path(file);
+    std::string called = p.stem().u8string();
+    if (nothing.count(lower(called))) {
+        std::error_code x;
+        const std::string in = fs::absolute(p, x).parent_path().filename().u8string();
+        called = !in.empty() && !nothing.count(lower(in)) ? in : !d.name.empty() ? d.name : called;
+    }
+    m = {};
+    m.engine = d.machine;
+    m.title = machines::title(called);
+    m.cover = called;
+    /* its saves go by that name and by a mark of the disc itself: two games in files of the same name stay two */
+    for (const unsigned char c : called) m.set += isalnum(c) || c >= 0x80 ? (char)c : '_';
+    size_t cut = std::min<size_t>(m.set.size(), 54);
+    while (cut && cut < m.set.size() && ((unsigned char)m.set[cut] & 0xc0) == 0x80) cut--;   /* (not in the middle of a letter) */
+    char mark[12];
+    snprintf(mark, sizeof mark, "_%08x", (unsigned)d.mark);
+    m.set = m.set.substr(0, cut) + mark;
+    m.players = machine->players;
+    return true;
+}
 bool disc(const std::string &file, Match &m)
 {
     const std::string x = lower(fs::u8path(file).extension().u8string());
-    static const std::set<std::string> wii = { ".iso", ".gcm", ".rvz", ".wia", ".wbfs", ".ciso", ".dol" }, ps = { ".cue", ".bin", ".img", ".iso", ".chd", ".pbp" };
-    return (wii.count(x) && nintendo_disc(file, m)) || (ps.count(x) && playstation_disc(file, m)) || cartridge(file, m);
+    static const std::set<std::string> wii = { ".iso", ".gcm", ".rvz", ".wia", ".wbfs", ".ciso", ".dol" }, ps = { ".cue", ".bin", ".img", ".iso", ".chd", ".pbp" },
+        other = { ".cue", ".bin", ".img", ".iso", ".chd", ".gdi", ".cdi", ".ccd" };
+    return (wii.count(x) && nintendo_disc(file, m)) || (ps.count(x) && playstation_disc(file, m)) || (other.count(x) && console_disc(file, m)) || cartridge(file, m);
 }
 
 bool console(const std::string &file, Match &m, bool added)

@@ -64,6 +64,16 @@ const std::vector<Machine> all = {
       { { "A", A }, { "B", B }, { "SHAKE IT", L }, none, none, { "C", R } } },
     { "gw", "Game & Watch", "Game & Watch", "GW", "gw_libretro.dll", " mgw ", "Handheld Electronic Game", 1, "PRESS THE CHOSEN BUTTON", "NEXT BUTTON OF THE GAME",
       { { "A", A }, { "B", B }, { "L", L }, { "Y", Y }, { "X", X }, { "R", R } } },
+    /* the Mega Drive's engine plays what was put on top of that machine too, with the player's BIOS of it (ag_bios.h) */
+    { "32x", "Sega 32X", "32X", "BlastEm", "blastem_libretro.dll", " 32x ", "Sega - 32X", 2, "START", "MODE",
+      { { "A", B }, { "B", A }, { "C", R }, { "X", Y }, { "Y", X }, { "Z", L } } },
+    /* games on discs: known by what is on the disc (ag_discs.h), so no endings */
+    { "segacd", "Sega CD", "Sega CD", "ClownMDEmu", "clownmdemu_libretro.dll", "", "Sega - Mega-CD - Sega CD", 2, "START", "MODE",
+      { { "A", Y }, { "B", B }, { "C", A }, { "X", L }, { "Y", X }, { "Z", R } } },
+    { "saturn", "Sega Saturn", "Saturn", "Yabause", "yabause_libretro.dll", "", "Sega - Saturn", 2, "START", "",
+      { { "A", B }, { "B", A }, { "C", R }, { "X", Y }, { "Y", X }, { "Z", L }, { "L", L2 }, { "R", R2 } } },
+    { "pcecd", "PC Engine CD", "PC Engine CD", "Beetle PCE", "mednafen_pce_libretro.dll", "", "NEC - PC Engine CD - TurboGrafx-CD", 2, "RUN", "SELECT",
+      { { "I", A }, { "II", B }, { "III", Y }, { "IV", X }, { "V", L }, { "VI", R }, { "2 OR 6 BUTTONS", L2 } } },
 };
 const Machine *find(const std::string &id)
 {
@@ -105,7 +115,8 @@ static const Machine *by_contents(const std::string &x, const uint8_t *b, size_t
     if (has(0, "NES\x1a") || has(0, "UNIF")) return find("nes");
     if (n > 0x143 && has(0x104, "\xce\xed\x66\x66\xcc\x0d")) return find(b[0x143] & 0x80 ? "gbc" : "gb");   /* the logo every Game Boy game has to have */
     if (n > 0xc0 && has(4, "\x24\xff\xae\x51\x69\x9a\xa2\x21")) return find("gba");
-    if (has(0x100, "SEGA 32X") || has(0, "SEGADISCSYSTEM")) return nullptr;
+    if (has(0x100, "SEGA 32X")) return find("32x");
+    if (has(0, "SEGADISCSYSTEM")) return nullptr;   /* (a track of a disc: ag_discs.h) */
     if (has(0x100, "SEGA") || has(0x101, "SEGA")) return find("md");
     if (n > 0x2282 && b[8] == 0xaa && b[9] == 0xbb && has(0x280, "EA") && has(0x2280, "SG")) return find("md");   /* (.smd: the even and the odd bytes apart) */
     if (has(1, "ATARI7800")) return find("a7800");
@@ -135,7 +146,7 @@ static const Machine *which(const std::string &name, const uint8_t *b, size_t n,
     if (!named) return says;
     const std::string id = named->id;
     /* these always say it themselves: without it the file is something else (a .md is a text as often), or broken */
-    if (id == "nes" || id == "gb" || id == "gbc" || id == "md" || id == "ngp" || id == "ngpc") return says;
+    if (id == "nes" || id == "gb" || id == "gbc" || id == "md" || id == "32x" || id == "ngp" || id == "ngpc") return says;
     if (id == "lynx") return says ? says : x == "lyx" && size >= 0x10000 ? named : nullptr;   /* (.lyx: the chip alone, without the few bytes that say so) */
     if (id == "gba") return says ? says : n > 0xb2 && b[3] == 0xea && b[0xb2] == 0x96 ? named : nullptr;
     if (id == "snes") return size >= 0x8000 && (x == "sfc" || x == "smc" || size % 0x8000 == 0 || size % 0x8000 == 512) ? named : nullptr;

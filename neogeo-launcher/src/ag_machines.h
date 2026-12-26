@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-// The machines that a plug-in engine plays (ArcadeRecomp): PlayStation and the consoles with cartridges.
+// The machines that a plug-in engine plays (ArcadeRecomp): PlayStation, the consoles with cartridges, the ones with discs.
 //
 // An engine is a library in the folder "cores" of the package (scripts/build_ps1.sh, scripts/build_cores.sh). All have
 // the same plug (libretro), so one player (ag_core.cpp) runs them all, and a new machine is one more line in the table.
-// A game is known by its contents where they name the machine, and by the ending of its file where they do not. It may
-// be in a ZIP. The player's files are read, never changed.
+// A cartridge is known by its contents where they name the machine, and by the ending of its file where they do not. It
+// may be in a ZIP. A disc is known by what is on it (ag_discs.h). The player's files are read, never changed.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,7 +18,7 @@ struct Machine {
     const char *brief;     // the same where there is little room
     const char *engine;    // as its makers call it
     const char *file;      // in "cores"
-    const char *endings;   // of its game files: " nes unf unif "
+    const char *endings;   // of its game files: " nes unf unif "; "": its games are discs
     const char *covers;    // its name in the collection of covers
     int players;           // at one PC, with what the player has
     const char *start, *select;     // what the keys 1 and 5 are there ("": nothing)
