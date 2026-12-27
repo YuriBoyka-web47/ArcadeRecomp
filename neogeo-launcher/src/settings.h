@@ -70,6 +70,7 @@ struct Settings {
     int picture_width = WIDTH_320;
     bool smooth = false;          /* bilinear filter when no shader is active */
     int volume = 100;             /* percent */
+    bool ui_sounds = true;        /* ArcadeRecomp: the launcher's own sounds, for moving and choosing (ag_sfx.h) */
     int frame_rate = 1;           /* 0 original (59.60 Hz, for VRR), 1 60 Hz with vsync, 2 auto (experimental) */
     std::string shader_dir;       /* optional own preset folder ("MY PRESETS"); the bundled ones are always listed */
     bool shader_on = false;

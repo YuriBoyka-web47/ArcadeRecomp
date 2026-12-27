@@ -219,6 +219,7 @@ Settings load_settings()
         else if (k == "picture_width") s.picture_width = std::clamp(i, (int)WIDTH_AUTO, (int)WIDTH_320);
         else if (k == "smooth") s.smooth = i != 0;
         else if (k == "volume") s.volume = std::clamp(i, 0, 100);
+        else if (k == "ui_sounds") s.ui_sounds = i != 0;
         else if (k == "frame_rate") s.frame_rate = std::clamp(i, 0, 2);
         else if (k == "shader_dir") s.shader_dir = v;
         else if (k == "shader_on") s.shader_on = i != 0;
@@ -244,6 +245,7 @@ void save_settings(const Settings &s)
              s.scale, s.fullscreen, s.region, s.scale_mode, s.aspect, s.smooth, s.volume, s.shader_on, s.text_size);
     t += buf;
     t += "find_games=" + std::to_string(s.find_games) + "\n";
+    t += "ui_sounds=" + std::to_string(s.ui_sounds ? 1 : 0) + "\n";
     t += "exclusive_fullscreen=" + std::to_string(s.exclusive_fullscreen) + "\n";
     t += "auto_load_state=" + std::to_string(s.auto_load_state) + "\n";
     t += "auto_check_updates=" + std::to_string(s.auto_check_updates) + "\n";

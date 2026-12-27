@@ -71,6 +71,7 @@
 #include "ag_bios.h"
 #include "ag_discs.h"
 #include "ag_machines.h"
+#include "ag_sfx.h"
 #include "miniz.h"
 #ifdef AG_CPS_PILOT
 #include "ag_prepare.h"
@@ -138,8 +139,9 @@ void launcher_log(const char *fmt, ...)
 
 /* ---------- settings (settings.h) ------------------------------------------- */
 ngl::Settings g_cfg;
-void load_settings() { g_cfg = ngl::load_settings(); }
-void save_settings() { ngl::save_settings(g_cfg); }
+void load_settings() { g_cfg = ngl::load_settings(); ag::sfx::on(g_cfg.ui_sounds); }
+Uint32 g_saved = 0;                       /* how often the settings were saved: a value that was changed is heard (menu_sounds) */
+void save_settings() { g_saved++; ngl::save_settings(g_cfg); }
 
 /* ---------- library -------------------------------------------------------- */
 enum class Sys { CD, AES, CPS, Other };   /* Other: another machine, played by an engine of its own (ag_engines.h) */
@@ -2375,6 +2377,9 @@ void settings_page()
         rows.push_back(neoui::number("SOUND VOLUME", []() { return std::to_string(g_cfg.volume) + " %"; },
                                      [](int d) { g_cfg.volume = std::clamp(g_cfg.volume + d * 5, 0, 100); save_settings(); },
                                      "HOW LOUD THE GAMES ARE (ALSO IN A GAME'S ESC MENU)"));
+        rows.push_back(neoui::choice("MENU SOUNDS", { "OFF", "ON" }, []() { return g_cfg.ui_sounds ? 1 : 0; },
+                                     [](int v) { g_cfg.ui_sounds = v != 0; ag::sfx::on(g_cfg.ui_sounds); save_settings(); },
+                                     "Short sounds in the launcher: when you move, choose, go back, start a game or add one."));
         rows.push_back(neoui::header("CONTROLS"));
         rows.push_back(neoui::page_row("KEYS AND GAMEPADS", []() {
             controls::open(ui, g_cfg.input, []() { save_settings(); }, library_pad_name);
@@ -4341,7 +4346,7 @@ void add_paths(const std::vector<std::string> &paths)
     }
     if (unsaid) said += "  And " + std::to_string(unsaid) + (unsaid == 1 ? " more file is not a game." : " more files are not games.");
     if (files.empty() && dirs.empty()) {
-        if (!said.empty()) ui.say(said, 14000);
+        if (!said.empty()) { ui.say(said, 14000); ag::sfx::play(ag::sfx::PROBLEM); }
         if (kept) rescan_behind([said]() { ui.say(said, 14000); });
         return;
     }
@@ -4443,9 +4448,46 @@ void add_paths(const std::vector<std::string> &paths)
         }
         if (text.empty() && off && off == (int)files.size() && dirs.empty()) return;   /* (all of them were taken off again: that was said) */
         ui.say(text.empty() ? "Done" : text, said.empty() && !fresh.empty() ? 8000 : 14000);
+        if (!fresh.empty()) ag::sfx::play(ag::sfx::DONE); else if (!bad_files.empty() || !first_need.empty()) ag::sfx::play(ag::sfx::PROBLEM);
         if (!first.empty()) select_game(first, false);
         else if (!first_need.empty()) select_game(first_need, true);
     });
+}
+/* ---- the launcher's own sounds (ag_sfx.h). What the player did is heard by what came of it: the place they were at is
+   compared with the one they are at now, once in each round of the loop. So one place does it for the keys, the
+   controllers and the mouse, and for every page. What happens by itself makes no sound */
+struct Spot { size_t depth = 0; std::string page; int row = -1, tab = -1, view = 0; Uint32 saved = 0; bool game = false; };
+Spot spot()
+{
+    Spot s;
+    s.depth = ui.pages.size();
+    if (s.depth) { const Page &pg = ui.pages.back(); s.page = pg.title; s.row = pg.sel; s.tab = pg.tab; }
+    s.view = g_filter;
+    s.saved = g_saved;
+    s.game = g_game != nullptr;
+    return s;
+}
+void menu_sounds(bool clicked, bool pressed)   /* clicked: a mouse button went down. pressed: a button or a picture of a page did something */
+{
+    static Spot was = spot();
+    static neoui::Menu::Did did;
+    static Uint32 until = 0;
+    const Uint32 now = SDL_GetTicks();
+    const neoui::Menu::Did does = ui.did();
+    if (clicked || pressed || does.keys != did.keys) until = now + 250;
+    const bool player = SDL_TICKS_PASSED(until, now + 1), chosen = does.chosen != did.chosen, changed = does.changed != did.changed;
+    did = does;
+    const Spot is = spot();
+    const bool moved = (was.row >= 0 && is.row >= 0 && is.row != was.row) || (was.tab >= 0 && is.tab != was.tab);
+    if (is.game) { if (!was.game) ag::sfx::play(ag::sfx::START); }
+    else if (!player) {}
+    else if (is.depth < was.depth && !pressed) ag::sfx::play(ag::sfx::BACK);
+    else if (is.depth != was.depth || is.page != was.page || is.view != was.view) ag::sfx::play(ag::sfx::CHOOSE);
+    else if (changed || is.saved != was.saved) ag::sfx::play(ag::sfx::CHANGE);
+    else if (chosen) ag::sfx::play(ag::sfx::CHOOSE);
+    else if (moved && !lib_focus) ag::sfx::play(ag::sfx::MOVE);
+    else if (pressed) ag::sfx::play(ag::sfx::CHOOSE);
+    was = is;
 }
 void *window_handle()
 {
@@ -6148,6 +6190,7 @@ int gui_main(const char *argv0)
     Uint32 drawn_at = shot_t0 - 16, redraw_in_ms = 1000, drawn_revision = 0;
     std::vector<std::string> dropped;
     const char *test_add_files = getenv("NGL_GUI_TEST_ADD_FILES");   /* test: "file|file@ms", as dropped on the launcher */
+    bool clicked = false, pressed = false;   /* the mouse: a button went down; something on the screen was pressed (menu_sounds) */
     while (!done) {
         SDL_Event e;
         {   /* ArcadeRecomp: the launcher works with the mouse too, so the pointer stays */
@@ -6180,6 +6223,7 @@ int gui_main(const char *argv0)
                                                          e.type == SDL_MOUSEBUTTONUP || e.type == SDL_MOUSEWHEEL)) {
                 static const bool no_mouse = getenv("NGL_GUI_NO_MOUSE") != nullptr;   /* test: pictures taken while the PC is in use */
                 if (no_mouse) continue;
+                clicked = clicked || e.type == SDL_MOUSEBUTTONDOWN;
                 ImGui_ImplSDL2_ProcessEvent(&e);   /* the mouse: tiles, tabs, buttons and rows (arcade_look.h) */
                 redraw = true;
             } else if (e.type == SDL_DROPFILE) {   /* game files and folders dropped on the launcher: taken together when all are here */
@@ -6196,6 +6240,8 @@ int gui_main(const char *argv0)
         if (poll_update()) redraw = true;
         if (online_poll()) redraw = true;
         if (!g_game && poll_scan()) redraw = true;
+        menu_sounds(clicked, pressed);
+        clicked = pressed = false;
         if (g_quit) done = true;
         if (done) break;
         if (g_game) {                             /* a game is running: wait for it */
@@ -6217,6 +6263,7 @@ int gui_main(const char *argv0)
                 apply_library_fullscreen();
                 if (g_played_standalone && code >= 3 && code <= 6) {   /* refused by its worker: what was known does not count any more */
                     check_everything();
+                    ag::sfx::play(ag::sfx::PROBLEM);
                     ui.say("The game did not start. Checking its files again...");
                     rescan_behind([]() { ui.say("Done: the game's files are checked again"); });
                 }
@@ -6233,6 +6280,7 @@ int gui_main(const char *argv0)
                     const std::string why = code ? ag::engines::why(g.engine, ag::engines::log(g.engine)) : "";
                     if (code && !why.empty()) ui.say(why, 15000);
                     else if (code) ui.say(g.title + " did not start, or it stopped by itself.", 12000);
+                    if (code) ag::sfx::play(ag::sfx::PROBLEM);
                 }
                 else if (code == 2 || code == 3) ui.say("GAME STOPPED. CHECK THE TRANSLATION");
                 if (g_online_game) {              /* a match: why it could not be made, if the game said */
@@ -6375,7 +6423,7 @@ int gui_main(const char *argv0)
         }
         SDL_RenderPresent(ren);
         // A save/reset can free the textures referenced by this frame's ImGui commands.
-        if (after && !update_installing) { after(); redraw=true; }
+        if (after && !update_installing) { after(); redraw=true; pressed=true; }
         Uint32 spent = SDL_GetTicks() - now;
         if (spent < 8) SDL_Delay(8 - spent);
     }
@@ -6395,6 +6443,7 @@ int gui_main(const char *argv0)
     /* a look through the folders that is still running was told to stop: it ends here, while all it uses is still there
        (left to end by itself after main, it would use what the program has already put away) */
     if (g_scan.valid()) g_scan.wait();
+    ag::sfx::end();
     SDL_Quit();
     return 0;
 }

@@ -115,6 +115,10 @@ public:
     void draw_game(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &style, Uint32 *redraw_in_ms = nullptr);
     bool note(std::string *text) const;        /* the message of say(), while it is shown */
     Uint32 revision() const { return revision_; }
+    /* ArcadeRecomp: what the player did, counted: menu keys (and clicks that count as one), rows chosen, values changed.
+       The launcher's sounds go by it (gui.cpp, menu_sounds) */
+    struct Did { Uint32 keys = 0, chosen = 0, changed = 0; };
+    const Did &did() const { return did_; }
     int selected() const { return pages.empty() ? -1 : pages.back().sel; }
 
 private:
@@ -131,6 +135,7 @@ private:
     std::string note_;
     Uint32 note_until_ = 0, note_since_ = 0;
     Uint32 revision_ = 0;
+    Did did_;
     /* marquee: when the page or the selected row last changed */
     size_t seen_depth_ = 0;
     int seen_sel_ = -2;

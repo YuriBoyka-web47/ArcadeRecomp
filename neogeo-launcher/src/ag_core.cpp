@@ -10,6 +10,7 @@
 #include "ag_engines.h"
 #include "ag_machines.h"
 #include "ag_paths.h"
+#include "ag_sfx.h"
 #include "arcade_look.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
@@ -666,6 +667,23 @@ int ag_core_main(int argc, char **argv)
             const std::string is = !d.machine.empty() ? d.machine : !d.other.empty() ? d.other : "-", words = ag::discs::called(d);
             const std::string how = zip ? (in.image.empty() ? "no disc in it" : in.image + ", " + std::to_string(in.files.size()) + " file(s), " + std::to_string((unsigned long long)in.bytes) + " bytes") : ag::discs::part(file) ? "a track" : "whole";
             printf("%s\t%s\t%s\t%s\n", is.c_str(), words.empty() ? "-" : words.c_str(), how.c_str(), argv[i]);
+        }
+        return 0;
+    }
+    if (argc == 4 && !strcmp(argv[2], "sounds")) {   // --ag-core sounds folder: the launcher's own sounds as .wav files, for tests
+        for (int i = 0; i < ag::sfx::SOUNDS; i++) {
+            const auto s = (ag::sfx::Sound)i;
+            const std::vector<float> wave = ag::sfx::made(s);
+            float peak = 0;
+            double power = 0;
+            for (float x : wave) { peak = std::max(peak, std::fabs(x)); power += (double)x * x; }
+            std::vector<int16_t> pcm(wave.size());
+            for (size_t n = 0; n < wave.size(); n++) pcm[n] = (int16_t)std::lround(std::clamp(wave[n], -1.f, 1.f) * 32767);
+            const uint32_t bytes = (uint32_t)(pcm.size() * 2), head[] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00010001, 48000, 96000, 0x00100002, 0x61746164, bytes };
+            std::ofstream o(std::filesystem::u8path(std::string(argv[3]) + "/" + ag::sfx::name(s) + ".wav"), std::ios::binary);
+            o.write((const char *)head, sizeof head);
+            o.write((const char *)pcm.data(), bytes);
+            printf("%s\t%d ms\tpeak %.1f dB\taverage %.1f dB\t%s\n", ag::sfx::name(s), (int)(wave.size() / 48), 20 * std::log10(peak), 10 * std::log10(power / (double)wave.size()), o ? "written" : "NOT WRITTEN");
         }
         return 0;
     }
