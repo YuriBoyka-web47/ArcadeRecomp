@@ -30,6 +30,7 @@ const std::vector<Engine> all = {
     { "dc", "Flycast", "flycast.exe" },
     { "ps2", "PCSX2", "pcsx2-qt.exe" },
     { "scummvm", "ScummVM", "scummvm.exe" },
+    { "msx", "openMSX", "openmsx.exe" },
 };
 const Engine *find(const std::string &id)
 {
@@ -63,8 +64,10 @@ static std::string newest(const std::string &dir, const std::string &ending)
     return best;
 }
 static std::string ps2_state(const std::string &set);
+static std::string msx_name(const std::string &set);
 bool kept(const std::string &id, const std::string &set)
 {
+    if (id == "msx") return there(home(id) + "/savestates/" + msx_name(set) + ".resume.oms");   /* (what openMSX saves when the game is closed) */
     if (id == "dc") return !newest(home(id) + "/states/" + set, ".state").empty();   /* (what Flycast saves when the game is closed) */
     if (id == "ps2") return !ps2_state(set).empty();                                 /* (and PCSX2) */
     if (id == "scummvm") return adventures::kept(set);                               /* (ScummVM saves by itself once a minute) */
@@ -158,9 +161,17 @@ bool arcade(const std::string &zip, Match &m)
 std::string save_keys(const std::string &id, const std::string &set)
 {
     if (id == "scummvm") return "Ctrl+F5: ScummVM's menu";   /* (its games save through a menu: their own, or ScummVM's for all of them) */
+    if (id == "msx") return "F5 and F9. The MSX's own F5 key is F6";
     return id == "dolphin" || id == "nds" ? "SHIFT+F1 AND F1" : can_save(id, set) ? "F5 AND F9" : "MAME CANNOT SAVE THIS GAME";
 }
-std::vector<std::string> environment(const std::string &id) { return id == "scummvm" ? adventures::environment() : std::vector<std::string>(); }
+static std::string windows(std::string p);
+std::vector<std::string> environment(const std::string &id)
+{
+    if (id == "scummvm") return adventures::environment();
+    /* openMSX keeps what it saves and its settings where these two say: without them, in the player's own documents */
+    if (id == "msx") return { "OPENMSX_HOME=" + windows(home(id)), "OPENMSX_USER_DATA=" + windows(home(id) + "/share") };
+    return {};
+}
 bool can_save(const std::string &id, const std::string &set)
 {
     if (id != "mame") return true;
@@ -683,6 +694,61 @@ static std::string ps2_picture(const std::string &set)
     fs::rename(fs::u8path(to + ".part"), fs::u8path(to), x);
     return x ? "" : to;
 }
+/* ---- MSX: openMSX ----
+   Its free BIOS (C-BIOS) is in it and runs cartridges, so these need nothing from the player. A disk or a tape needs an
+   MSX's own BIOS, which is not in it: those are not taken yet.
+   What it saves and its settings are below the folder that its environment names (environment() above).
+   A game is told to it by a script in its own language, written anew at each start:
+     - F5 and F9 save and load, as everywhere here. The MSX has a key F5 of its own, and some games ask for it: that
+       one is F6 here.
+     - When the window is closed it saves where the game is, and Continue starts there.
+   Its own keys stay: F10 its console, F11 full screen, F12 no sound, Page Up a second back in time, Pause; and its menu
+   at the top of the window when the mouse goes there. The keyboard is the MSX's keyboard (most games: the arrows and
+   Space). A controller is the MSX's joystick by itself.
+   Its small windows over the picture (the setup at the first start, the bar of the time, the lamps) are off at first:
+   that file is written once, and is the player's after that. */
+static std::string msx_name(const std::string &set)   /* (in its script and of its files: plain letters, so nothing has to be written in a special way) */
+{
+    std::string n;
+    for (const unsigned char c : set) n += c < 0x80 && isalnum(c) ? (char)c : '_';
+    return n;
+}
+static std::vector<std::string> msx_command(const std::string &program, const std::string &own, const std::string &set, const std::string &file, bool fullscreen, bool go_on)
+{
+    const std::string name = msx_name(set);
+    std::error_code x;
+    fs::create_directories(fs::u8path(own + "/games"), x);
+    write_once(own + "/share/imgui.ini", "[openmsx][machine]\nshowQuickSetupEditor=0\n\n[openmsx][reverse bar]\nshow=0\n\n[openmsx][OSD icons]\nshow=0\n");
+    std::string game = file;
+    if (lower(fs::u8path(file).extension().u8string()) == ".zip") {   /* (of a ZIP it would take the first file, whatever that is: the game is taken out for it) */
+        machines::Cartridge c;
+        std::vector<uint8_t> data;
+        std::string ending;
+        if (!machines::cartridge(file, c) || !machines::read(file, c.entry, data, ending)) return {};
+        game = own + "/games/" + name + "." + (ending.empty() ? "rom" : ending);
+        if (!there(game) || fs::file_size(fs::u8path(game), x) != data.size()) {
+            { std::ofstream o(fs::u8path(game + ".part"), std::ios::binary); if (!o.write((const char *)data.data(), (std::streamsize)data.size())) return {}; }
+            fs::remove(fs::u8path(game), x);
+            x.clear();
+            fs::rename(fs::u8path(game + ".part"), fs::u8path(game), x);
+            if (x) return {};
+        }
+    }
+    const std::string script = own + "/games/" + name + ".tcl";
+    {
+        std::ofstream o(fs::u8path(script), std::ios::binary);
+        o << "# Arcade Games writes this file anew at each start of the game\n"
+             "set fullscreen " << (fullscreen ? "on" : "off") << "\n"
+             "bind F5 {if {[catch {savestate " << name << "}]} {catch {message {It could not be saved}}} else {catch {message {Saved}}}}\n"
+             "bind F9 {if {[catch {loadstate " << name << "}]} {catch {message {Nothing is saved yet: F5 saves}}}}\n"
+             "bind F6 {keymatrixdown 7 0x02}\n"
+             "bind F6,release {keymatrixup 7 0x02}\n"
+             "after quit {catch {savestate " << name << ".resume}}\n";
+        if (go_on) o << "catch {loadstate " << name << ".resume}\n";
+        if (!o) return {};
+    }
+    return { program, "-cart", windows(game), "-script", windows(script) };
+}
 std::vector<std::string> command(const std::string &engine, const std::string &set, const std::string &file, bool fullscreen, bool go_on)
 {
     if (!ready(engine)) return {};
@@ -711,6 +777,7 @@ std::vector<std::string> command(const std::string &engine, const std::string &s
                  + std::string(go_on ? "yes" : "no") + ",window:fullscreen=" + (fullscreen ? "yes" : "no"), file };
     }
     if (engine == "scummvm") return adventures::command(base + "/" + e->program, set, file, fullscreen, go_on);
+    if (engine == "msx") return msx_command(base + "/" + e->program, own, set, file, fullscreen, go_on);
     if (engine == "ps2") {
         std::error_code x;
         fs::create_directories(fs::u8path(own + "/games"), x);
@@ -796,6 +863,7 @@ std::string picture(const std::string &engine, const std::string &set)
     if (!find(engine) && machines::find(engine)) return home(engine) + "/" + set + "/picture.bmp";
     if (engine == "dc") return dc_picture(home(engine) + "/states/" + set);
     if (engine == "ps2") return ps2_picture(set);
+    if (engine == "msx") { const std::string p = home(engine) + "/savestates/" + msx_name(set) + ".resume.png"; return there(p) ? p : ""; }   /* (openMSX puts one beside what it saves) */
     std::error_code x;
     if (engine == "n64") {   /* (the newest one the player took, with F3) */
         std::string best;

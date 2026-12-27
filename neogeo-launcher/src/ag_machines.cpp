@@ -81,6 +81,8 @@ const std::vector<Machine> all = {
     { "ps2", "PlayStation 2", "PS2", "PCSX2", "", "", "Sony - PlayStation 2", 2, "", "", {} },
     /* (a game of it is a folder of files, known by ScummVM itself: ag_adventures.h) */
     { "scummvm", "Adventure games", "Adventure", "ScummVM", "", "", "ScummVM", 1, "", "", {} },
+    /* (a computer. Its cartridges play with the free BIOS that openMSX has in it; most are called .rom, and say what they are) */
+    { "msx", "MSX", "MSX", "openMSX", "", " mx1 mx2 ", "Microsoft - MSX", 2, "", "", {} },
 };
 const Machine *find(const std::string &id)
 {
@@ -107,7 +109,7 @@ int version(const std::string &name)
 
 /* ---- what the contents say. b: the first n bytes of a file of this size ---- */
 /* as far as any of these looks: when the ending says nothing, up to the end of 32 K */
-static size_t front(const std::string &ending) { return by_ending(ending) ? 0x2400 : 0x8000; }
+static size_t front(const std::string &ending) { return by_ending(ending) ? 0x2400 : 0x8010; }   /* (and the few bytes an MSX game may have there) */
 static std::string mark(const uint8_t *b, size_t n, size_t size)
 {
     uint32_t h = 2166136261u ^ (uint32_t)size;
@@ -136,6 +138,15 @@ static const Machine *by_contents(const std::string &x, const uint8_t *b, size_t
        is taken when the player adds it */
     if ((x == "rom" || x == "bin" || x == "col" || x == "cv") && n > 16 && size >= 2048 && size <= 1u << 20 &&
         ((b[0] == 0xaa && b[1] == 0x55) || (b[0] == 0x55 && b[1] == 0xaa))) { guess = x == "rom" || x == "bin"; return find("coleco"); }
+    /* An MSX cartridge says "AB" where the machine looks for it: at its start, or 16 K or 32 K further in one that is in
+       the memory from the bottom. After it comes where its program starts, which is where the machine shows a cartridge.
+       (One without that is a part of the machine itself, or a program in BASIC, which the free BIOS cannot run.) */
+    if (x == "rom" && size >= 8192 && size <= 64u << 20)
+        for (const size_t at : { (size_t)0, (size_t)0x4000, (size_t)0x8000 }) {
+            if (size < at + 0x2000 || n < at + 16 || !has(at, "AB")) continue;
+            const unsigned start = b[at + 2] | b[at + 3] << 8;
+            if (start >= 0x4000 && start < 0xc000) return find("msx");
+        }
     /* Atari 2600 games say nothing about themselves. A .bin of such a size whose last bytes point to a start in itself, and
        which starts as those games do, may be one: taken when the player adds it, not when it only lies in a folder */
     if (x == "bin" && size <= n && (size == 2048 || size == 4096 || size == 8192 || size == 16384 || size == 32768)) {
