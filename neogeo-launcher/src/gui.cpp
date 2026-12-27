@@ -64,6 +64,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include "platform.h"
+#include "ag_adventures.h"
 #include "ag_paths.h"
 #include "ag_discovery.h"
 #include "ag_engines.h"
@@ -1010,6 +1011,25 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
         for (auto &d : loose) take(d, true);
     }
     scan_cps(found, r.games, r.note, r.watch, behind, r.unpacked);
+    /* adventure games: a folder of files, or a ZIP of one, that ScummVM knows (ag_adventures.h). ScummVM is asked on the
+       other thread only; here what it said before is enough */
+    if (ag::engines::ready("scummvm")) {
+        std::set<std::string> taken, twice;
+        for (auto &g : r.games) if (!(g.sys == Sys::Other && g.engine == "dos")) taken.insert(g.path);   /* (a ZIP with DOS programs may be one as well) */
+        std::vector<std::string> zips;
+        for (auto &z : found.zips) if (!taken.count(z)) zips.push_back(z);
+        for (auto &a : ag::adventures::find(r.watch, nested ? 3 : 0, zips, behind, &g_scan_stop)) {
+            struct stat st;
+            if (stat(a.where.c_str(), &st)) continue;
+            r.games.erase(std::remove_if(r.games.begin(), r.games.end(), [&](const Game &g) { return g.path == a.where && !(g.sys == Sys::Other && g.engine == "scummvm"); }), r.games.end());
+            ag::engines::Match m;
+            m.engine = "scummvm"; m.set = a.set; m.title = a.title; m.cover = a.name; m.named = true; m.players = 1;
+            Game g = other_game(a.where, st, m);
+            if (!twice.insert(a.where).second) g.also = a.set;   /* (a second game in the same folder) */
+            r.games.push_back(g);
+            r.unknown.erase(std::remove(r.unknown.begin(), r.unknown.end(), a.where), r.unknown.end());
+        }
+    }
     r.unknown.erase(std::remove_if(r.unknown.begin(), r.unknown.end(), [&](const std::string &p) { return r.unpacked.count(p) != 0; }), r.unknown.end());
     for (size_t i = 0; i < r.games.size(); i++) r.games[i].order = (int)i;
     std::sort(r.games.begin(), r.games.end(), [](const Game &a, const Game &b) { return lower(a.title) < lower(b.title); });
@@ -1578,6 +1598,12 @@ void launch(const Game &g, bool interpreter, const std::vector<std::string> &ext
     if (g_win && SDL_GetWindowWMInfo(g_win, &wm)) plat_note_library_window(wm.info.win.window);
     g_library_hidden = false;
 #endif
+    std::vector<std::string> own;   /* a profile of its own, for a program that would write into the player's */
+    if (g.sys == Sys::Other) own = ag::engines::environment(g.engine);
+    std::vector<const char *> ev;
+    for (auto &w : own) ev.push_back(w.c_str());
+    ev.push_back(nullptr);
+    if (!own.empty()) plat_spawn_env(ev.data());
     g_game = plat_spawn(av.data(), log.empty() ? nullptr : log.c_str(), PLAT_GAME_WINDOW | (neo(g) ? 0 : PLAT_NO_WINDOW));
     if (g_game && !neo(g))
         cps_session = {settings_name(g), (long long)std::time(nullptr), std::chrono::steady_clock::now()};
@@ -3927,6 +3953,7 @@ void add_paths(const std::vector<std::string> &paths)
         else if (x == "zip" || x == "neo" || x == "chd" || x == "cue" || x == "iso" || x == "exe" || x == "7z" || x == "rar" ||
                  x == "gcm" || x == "rvz" || x == "wia" || x == "wbfs" || x == "ciso" || x == "pbp") files.push_back(p);
         else if (ag::engines::Match m; ag::engines::disc(p, m) || (!rom_kind(p) && !cps_part(p) && ag::engines::console(p, m, true))) files.push_back(p);
+        else if (!rom_kind(p) && !cps_part(p) && ag::adventures::holds(parent_of(p))) dirs.push_back(parent_of(p));   /* a file of an adventure game: its folder is the game */
         else if (const auto *machine = ag::machines::by_ending(x); machine && x != "md") also(name + " is named like a game for the " + machine->name + ", but what is in it is something else, or it is damaged.");
         else if (const std::string is = what_it_is(p); !is.empty()) also(name + " is " + is + ". This launcher does not play those yet.");
         else if (x == "rom") also(name + " does not say which machine it is for. Change its ending: .sms for the Master System, .gg for the Game Gear, .sg for the SG-1000, .pce for the PC Engine.");

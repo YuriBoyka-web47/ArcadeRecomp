@@ -313,12 +313,61 @@ static void append_arg(wchar_t **cmd, size_t *len, size_t *cap, const char *arg)
     free(w);
 }
 
+/* ---- an environment of its own for one program (plat_spawn_env) ---- */
+static __thread const char *const *s_spawn_env;
+void plat_spawn_env(const char *const *words) { s_spawn_env = words; }
+/* The launcher's environment with these names set anew, as CreateProcessW takes it: wide, in the order of the names, an
+   empty one at the end. NULL: no memory, the program gets the launcher's own. */
+static wchar_t *env_block(const char *const *words)
+{
+    wchar_t *all = GetEnvironmentStringsW();
+    if (!all) return NULL;
+    size_t n = 0, cap = 256, chars = 2;
+    for (const wchar_t *e = all; *e; e += wcslen(e) + 1) cap++;
+    for (int i = 0; words[i]; i++) cap++;
+    wchar_t **v = calloc(cap, sizeof *v);
+    if (!v) { FreeEnvironmentStringsW(all); return NULL; }
+    for (const wchar_t *e = all; *e; e += wcslen(e) + 1) if ((v[n] = _wcsdup(e)) != NULL) n++;
+    FreeEnvironmentStringsW(all);
+    for (int i = 0; words[i]; i++) {
+        wchar_t *w = wide(words[i]);
+        const wchar_t *eq = w ? wcschr(w, L'=') : NULL;
+        if (!eq || eq == w) { free(w); continue; }
+        const size_t name = (size_t)(eq - w);
+        size_t at = n;                              /* in place of the same name, or before the first name after it */
+        bool same = false;
+        for (size_t k = 0; k < n; k++) {
+            if (v[k][0] == L'=') continue;          /* ("=C:=C:\..." of the command prompt: they stay in front) */
+            const wchar_t *q = wcschr(v[k], L'=');
+            const size_t len = q ? (size_t)(q - v[k]) : wcslen(v[k]);
+            const int c = _wcsnicmp(v[k], w, len < name ? len : name);
+            if (c == 0 && len == name) { at = k; same = true; break; }
+            if (c > 0 || (c == 0 && len > name)) { at = k; break; }
+        }
+        if (same) free(v[at]);
+        else { memmove(v + at + 1, v + at, (n - at) * sizeof *v); n++; }
+        v[at] = w;
+    }
+    for (size_t k = 0; k < n; k++) chars += wcslen(v[k]) + 1;
+    wchar_t *block = malloc(chars * sizeof *block), *o = block;
+    for (size_t k = 0; k < n; k++) {
+        const size_t l = wcslen(v[k]) + 1;
+        if (block) { memcpy(o, v[k], l * sizeof *o); o += l; }
+        free(v[k]);
+    }
+    if (block) { o[0] = 0; o[1] = 0; }
+    free(v);
+    return block;
+}
+
 static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
 {
+    wchar_t *env = s_spawn_env ? env_block(s_spawn_env) : NULL;
+    s_spawn_env = NULL;
     wchar_t *cmd = NULL;
     size_t len = 0, cap = 0;
     for (int i = 0; argv[i]; i++) append_arg(&cmd, &len, &cap, argv[i]);
-    if (!cmd) return NULL;
+    if (!cmd) { free(env); return NULL; }
     STARTUPINFOEXW si = { .StartupInfo.cb = sizeof si };
     PROCESS_INFORMATION pi;
     HANDLE nul = INVALID_HANDLE_VALUE;
@@ -346,9 +395,10 @@ static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
     if (si.lpAttributeList) cf |= EXTENDED_STARTUPINFO_PRESENT;
     if (flags & PLAT_NO_WINDOW) cf |= CREATE_NO_WINDOW;
     if (flags & PLAT_DETACH) cf |= CREATE_NEW_PROCESS_GROUP;
-    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, out != NULL, cf, NULL, NULL, &si.StartupInfo, &pi);
+    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, out != NULL, cf, env, NULL, &si.StartupInfo, &pi);
     DWORD err = ok ? 0 : GetLastError();
     free(cmd);
+    free(env);
     if (si.lpAttributeList) DeleteProcThreadAttributeList(si.lpAttributeList);
     free(attrs);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
@@ -520,11 +570,16 @@ bool plat_pid_alive(long pid) { return pid > 0 && (kill((pid_t)pid, 0) == 0 || e
 void plat_note_library_window(void *native_window) { (void)native_window; }
 void plat_focus_before_close(bool to_library) { (void)to_library; }
 
+static __thread const char *const *s_spawn_env;
+void plat_spawn_env(const char *const *words) { s_spawn_env = words; }
 plat_proc *plat_spawn(const char *const *argv, const char *log, int flags)
 {
+    const char *const *env = s_spawn_env;
+    s_spawn_env = NULL;
     pid_t pid = fork();
     if (pid < 0) return NULL;
     if (pid == 0) {
+        for (int i = 0; env && env[i]; i++) putenv((char *)env[i]);
         if (flags & PLAT_DETACH) setsid();
         int fd = log ? open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644)
                      : (flags & PLAT_OUT_NULL) ? open("/dev/null", O_WRONLY) : -1;

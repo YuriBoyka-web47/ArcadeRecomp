@@ -79,6 +79,8 @@ const std::vector<Machine> all = {
     /* machines that a program of its own plays (ag_engines.h): no library, so the file is "" */
     { "dc", "Dreamcast", "Dreamcast", "Flycast", "", "", "Sega - Dreamcast", 4, "", "", {} },
     { "ps2", "PlayStation 2", "PS2", "PCSX2", "", "", "Sony - PlayStation 2", 2, "", "", {} },
+    /* (a game of it is a folder of files, known by ScummVM itself: ag_adventures.h) */
+    { "scummvm", "Adventure games", "Adventure", "ScummVM", "", "", "ScummVM", 1, "", "", {} },
 };
 const Machine *find(const std::string &id)
 {

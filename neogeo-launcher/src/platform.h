@@ -45,6 +45,9 @@ enum {
     PLAT_GAME_WINDOW = 8,   /* Windows: let a game started by the foreground launcher activate its window */
 };
 plat_proc *plat_spawn(const char *const *argv, const char *log, int flags);  /* log: stdout+stderr file */
+/* For the next plat_spawn on this thread only: these "NAME=value" words (NULL ends them) are set in the program's
+   environment. The launcher's own stays as it is. For a program that would write into the player's profile otherwise. */
+void plat_spawn_env(const char *const *words);
 int  plat_poll(plat_proc *p, int *code);       /* 1 = finished (code set), 0 = running */
 int  plat_wait(plat_proc *p, int *code);
 void plat_stop(plat_proc *p);                  /* ends the process (and its group / children) */

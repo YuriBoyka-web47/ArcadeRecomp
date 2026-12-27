@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ag_engines.h"
+#include "ag_adventures.h"
 #include "ag_bios.h"
 #include "ag_discs.h"
 #include "ag_machines.h"
@@ -28,6 +29,7 @@ const std::vector<Engine> all = {
     /* (these are machines of ag_machines.h as well: their names, their covers and their places in the library are there) */
     { "dc", "Flycast", "flycast.exe" },
     { "ps2", "PCSX2", "pcsx2-qt.exe" },
+    { "scummvm", "ScummVM", "scummvm.exe" },
 };
 const Engine *find(const std::string &id)
 {
@@ -65,6 +67,7 @@ bool kept(const std::string &id, const std::string &set)
 {
     if (id == "dc") return !newest(home(id) + "/states/" + set, ".state").empty();   /* (what Flycast saves when the game is closed) */
     if (id == "ps2") return !ps2_state(set).empty();                                 /* (and PCSX2) */
+    if (id == "scummvm") return adventures::kept(set);                               /* (ScummVM saves by itself once a minute) */
     return id == "mame" ? there(home(id) + "/states/" + set + "/auto.sta") : !find(id) && machines::find(id) && there(home(id) + "/" + set + "/auto.state");
 }
 
@@ -154,8 +157,10 @@ bool arcade(const std::string &zip, Match &m)
 
 std::string save_keys(const std::string &id, const std::string &set)
 {
+    if (id == "scummvm") return "Ctrl+F5: ScummVM's menu";   /* (its games save through a menu: their own, or ScummVM's for all of them) */
     return id == "dolphin" || id == "nds" ? "SHIFT+F1 AND F1" : can_save(id, set) ? "F5 AND F9" : "MAME CANNOT SAVE THIS GAME";
 }
+std::vector<std::string> environment(const std::string &id) { return id == "scummvm" ? adventures::environment() : std::vector<std::string>(); }
 bool can_save(const std::string &id, const std::string &set)
 {
     if (id != "mame") return true;
@@ -705,6 +710,7 @@ std::vector<std::string> command(const std::string &engine, const std::string &s
         return { own + "/" + e->program, "-config", "config:Dreamcast.SavestatePath=\"" + states + "\",config:Dreamcast.AutoSaveState=yes,config:Dreamcast.AutoLoadState="
                  + std::string(go_on ? "yes" : "no") + ",window:fullscreen=" + (fullscreen ? "yes" : "no"), file };
     }
+    if (engine == "scummvm") return adventures::command(base + "/" + e->program, set, file, fullscreen, go_on);
     if (engine == "ps2") {
         std::error_code x;
         fs::create_directories(fs::u8path(own + "/games"), x);

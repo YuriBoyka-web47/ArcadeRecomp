@@ -6,6 +6,9 @@
 //   Dolphin   Wii and GameCube discs
 //   RMG       Nintendo 64
 //   melonDS   Nintendo DS
+//   Flycast   Dreamcast
+//   PCSX2     PlayStation 2
+//   ScummVM   adventure games, each a folder of files (ag_adventures.h)
 //   and the engines of ag_machines.h, each a library in "cores": PlayStation, and the consoles with cartridges
 //
 // All come with the launcher (scripts/get_engines.sh, build_ps1.sh, build_cores.sh). The player
@@ -45,6 +48,9 @@ bool console(const std::string &file, Match &m, bool added);
 
 // the words that start the game; "" in front when the engine is not there
 std::vector<std::string> command(const std::string &engine, const std::string &set, const std::string &file, bool fullscreen, bool go_on);
+// "NAME=value" words for the program's own environment; {}: the launcher's. For a program that would write into the
+// player's profile otherwise (plat_spawn_env)
+std::vector<std::string> environment(const std::string &engine);
 bool kept(const std::string &engine, const std::string &set);   // it can go on where it was closed
 bool can_save(const std::string &engine, const std::string &set);   // F5 and F9 work in it
 std::string save_keys(const std::string &engine, const std::string &set);   // for the game's page
