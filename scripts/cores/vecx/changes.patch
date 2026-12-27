@@ -1,0 +1,104 @@
+--- a/libretro.c
++++ b/libretro.c
+@@ -14,17 +14,6 @@
+ #include "hw/hw_main.h"
+ #endif
+ 
+-#define STANDARD_BIOS
+-
+-#ifdef STANDARD_BIOS
+-#include "bios/system.h"
+-#else
+-#ifdef FAST_BIOS
+-#include "bios/fast.h"
+-#else
+-#include "bios/skip.h"
+-#endif
+-#endif
+ 
+ #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+ 
+@@ -46,6 +35,7 @@
+ static retro_input_poll_t poll_cb;
+ static retro_input_state_t input_state_cb;
+ static retro_environment_t environ_cb;
++#include "bios/system.h"
+ static retro_audio_sample_t audio_cb;
+ static retro_audio_sample_batch_t audio_batch_cb;
+ 
+@@ -459,7 +449,9 @@
+    frame_shown  = false;
+    wanted_size(&frame_width, &frame_height);
+ 
+-   /* start with a fresh BIOS copy */
++   /* start with a fresh BIOS copy: the player's own (bios/system.h) */
++   if (!bios_read(environ_cb, log_cb))
++      return false;
+    memcpy(rom, bios_data, bios_data_size);
+ 
+    data = (const unsigned char *)info->data;
+--- a/vecx.c
++++ b/vecx.c
+@@ -135,8 +135,15 @@
+ 
+ int vecx_statesz(void)
+ {
+-   return 1025 + (sizeof(unsigned) * 37) + (sizeof(long) * 12) +
+-      e6809_statesz() + 58;
++   /* What vecx_serialize writes: the processor, 70 bytes of the sound
++    * chip, the memory, 38 numbers, 10 long ones and one byte.  The sum that
++    * stood here is the same where a long has 8 bytes, and 8 bytes too small
++    * where it has 4 (Windows): the state was written past its end.
++    * Then what was missing for a game to go on exactly as it was: where the
++    * beam is going, how far the frame is, the sound's place in it and the
++    * half of a big cartridge that is switched in. */
++   return e6809_statesz() + 70 + 1024 + (sizeof(unsigned) * 38) +
++      (sizeof(long) * 10) + 1 + (sizeof(long) * 3) + (sizeof(unsigned) * 5);
+ }
+ 
+ /* hide all the ugly at the bottom.
+@@ -237,7 +244,16 @@
+    memcpy(dst, &alg_vector_dy, sizeof(long)); dst += sizeof(long);
+    memcpy(dst, &vector_draw_cnt, sizeof(long)); dst += sizeof(long);
+    memcpy(dst, &vector_erse_cnt, sizeof(long)); dst += sizeof(long);
+-   *dst = alg_vector_color;
++   *dst++ = alg_vector_color;
++
++   memcpy(dst, &alg_dx,  sizeof(long)); dst += sizeof(long);
++   memcpy(dst, &alg_dy,  sizeof(long)); dst += sizeof(long);
++   memcpy(dst, &fcycles, sizeof(long)); dst += sizeof(long);
++   memcpy(dst, &psgcycs, sizeof(int)); dst += sizeof(int);
++   memcpy(dst, &dacset,  sizeof(int)); dst += sizeof(int);
++   memcpy(dst, &newbankswitchOffset, sizeof(int)); dst += sizeof(int);
++   memcpy(dst, &bankswitchOffset,    sizeof(int)); dst += sizeof(int);
++   memcpy(dst, &bankswitchstate,     sizeof(int)); dst += sizeof(int);
+ 
+    return 1;
+ }
+@@ -330,7 +346,25 @@
+    memcpy(&alg_vector_dy, dst, sizeof(long)); dst += sizeof(long);
+    memcpy(&vector_draw_cnt, dst, sizeof(long)); dst += sizeof(long);
+    memcpy(&vector_erse_cnt, dst, sizeof(long)); dst += sizeof(long);
+-   alg_vector_color = *dst;
++   alg_vector_color = *dst++;
++
++   memcpy(&alg_dx,  dst, sizeof(long)); dst += sizeof(long);
++   memcpy(&alg_dy,  dst, sizeof(long)); dst += sizeof(long);
++   memcpy(&fcycles, dst, sizeof(long)); dst += sizeof(long);
++   memcpy(&psgcycs, dst, sizeof(int)); dst += sizeof(int);
++   memcpy(&dacset,  dst, sizeof(int)); dst += sizeof(int);
++   memcpy(&newbankswitchOffset, dst, sizeof(int)); dst += sizeof(int);
++   memcpy(&bankswitchOffset,    dst, sizeof(int)); dst += sizeof(int);
++   memcpy(&bankswitchstate,     dst, sizeof(int)); dst += sizeof(int);
++   if (fcycles < 0 || fcycles > FCYCLES_INIT)
++      fcycles = FCYCLES_INIT;
++   bankswitchOffset    = bankswitchOffset ? 32768 : 0;
++   newbankswitchOffset = newbankswitchOffset ? 32768 : 0;
++
++   /* The lines of the picture are not in a state, only how many there
++    * were: the lists start empty, and are whole again one frame later. */
++   vector_draw_cnt = 0;
++   vector_erse_cnt = 0;
+ 
+    return 1;
+ }

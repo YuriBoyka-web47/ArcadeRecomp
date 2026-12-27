@@ -69,7 +69,8 @@ struct BoundTable {
 //   calls it and, after a dot, what the other games call it ("Light punch · Attack"), and as many players as the
 //   game with the most. Its usual layout is a fighting game's, whatever the names.
 // The usual layout. Keyboard, player 1: arrows; A S D punches (or the first three buttons), Z X C kicks; 1 Start;
-// 5 a coin. Players 2 to 4 have no keys until some are chosen. A gamepad is laid out like a six-button panel:
+// 5 a coin. Player 2 (ArcadeRecomp: at the same keyboard): I J K L; F G H and V B N; 2 Start; 6 a coin. Players 3 and 4
+// have no keys until some are chosen. A gamepad is laid out like a six-button panel:
 // punches on the top row (West, North, right shoulder), kicks below (South, East, right trigger); Start; Back puts
 // a coin in. A game that names its buttons has them (on its own) as a beat-'em-up's pad has them: the first on
 // West, the second on South (jump, say), the third on East, then North and the shoulder and trigger. The punches
@@ -78,6 +79,11 @@ inline const BoundTable &MakeBoundTable(int players, const std::string &buttons,
     static constexpr SDL_Scancode kKeys[kBoundActionCount] = {
         SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_A, SDL_SCANCODE_S,
         SDL_SCANCODE_D,  SDL_SCANCODE_Z,    SDL_SCANCODE_X,    SDL_SCANCODE_C,     SDL_SCANCODE_1, SDL_SCANCODE_5,
+        SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,
+    };
+    static constexpr SDL_Scancode kKeys2[kBoundActionCount] = {
+        SDL_SCANCODE_I, SDL_SCANCODE_K, SDL_SCANCODE_J, SDL_SCANCODE_L, SDL_SCANCODE_F, SDL_SCANCODE_G,
+        SDL_SCANCODE_H, SDL_SCANCODE_V, SDL_SCANCODE_B, SDL_SCANCODE_N, SDL_SCANCODE_2, SDL_SCANCODE_6,
         SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,
     };
     static constexpr PadInput kPad[kBoundActionCount] = {
@@ -133,6 +139,7 @@ inline const BoundTable &MakeBoundTable(int players, const std::string &buttons,
         a.name = kBoundActions[action].name;
         a.title = title;
         a.key[0] = kKeys[action];
+        a.key[1] = kKeys2[action];
         a.pad[0] = a.pad[1] = a.pad[2] = a.pad[3] = pad;
         t.bits[count++] = kBoundActions[action].bit;
     }

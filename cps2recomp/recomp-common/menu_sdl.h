@@ -86,8 +86,8 @@ inline unsigned MenuHeld(const bool *keys, SDL_Gamepad *const *pads, int count) 
                     ? kMenuConfirm
                     : 0;
         held |= keys[SDL_SCANCODE_BACKSPACE] ? kMenuBack : 0;
-        held |= keys[SDL_SCANCODE_Q] ? kMenuTabPrev : 0;
-        held |= keys[SDL_SCANCODE_E] ? kMenuTabNext : 0;
+        held |= keys[SDL_SCANCODE_Q] || keys[SDL_SCANCODE_PAGEUP] ? kMenuTabPrev : 0;
+        held |= keys[SDL_SCANCODE_E] || keys[SDL_SCANCODE_PAGEDOWN] ? kMenuTabNext : 0;
         held |= keys[SDL_SCANCODE_DELETE] ? kMenuDefault : 0;
         held |= keys[SDL_SCANCODE_H] ? kMenuHotkey : 0;
     }

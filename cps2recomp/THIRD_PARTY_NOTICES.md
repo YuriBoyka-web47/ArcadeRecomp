@@ -107,6 +107,12 @@ archives carry them in `licenses/sound-decoders.txt`.
 | `third_party/dr_mp3.h` | dr_libs `dr_mp3` 0.7.4 (the same commit), by David Reid, after minimp3 by lieff | Public domain, or MIT No Attribution |
 | `third_party/dr_wav.h` | dr_libs `dr_wav` 0.14.6 (the same commit), by David Reid | Public domain, or MIT No Attribution |
 
+### Letters of the in-game menu (public domain, or MIT)
+
+The in-game menu (`port/menu_font.h`) draws its letters from the fonts that Windows has, with `third_party/stb_truetype.h`
+([stb](https://github.com/nothings/stb) `stb_truetype`, by Sean Barrett; the copy that Dear ImGui carries as
+`imstb_truetype.h`, with its changes). Public domain, or MIT; the statement is at the end of the file. No font is passed on.
+
 ### Video encoders (CC0)
 
 The video recording (`port/video_record.cpp`, the Video page's Record video) makes H.264 with minih264 and writes the

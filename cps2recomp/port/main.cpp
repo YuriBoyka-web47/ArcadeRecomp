@@ -208,6 +208,55 @@ namespace {
         fclose(f);
         return ok;
     }
+    // A file of the player's: written whole beside the old one, which it replaces only then (a full disk or a program that
+    // is ended meanwhile leaves the old one)
+    bool WriteWhole(const std::string &path, const void *data, size_t size) {
+        const std::string part = path + ".new";
+        FILE *f = OpenFile(part, L"wb", "wb");
+        if (!f) {
+            return false;
+        }
+        bool ok = fwrite(data, 1, size, f) == size;
+        ok = fclose(f) == 0 && ok;
+        std::error_code failed;
+        if (ok) {
+            std::filesystem::rename(std::filesystem::u8path(part), std::filesystem::u8path(path), failed);
+        }
+        if (!ok || failed) {
+            std::filesystem::remove(std::filesystem::u8path(part), failed);
+            return false;
+        }
+        return true;
+    }
+    // What closes a state's file: a mark and the checksum of all before it, so that a damaged one is never put into the game.
+    // A file of an older build has none and is read as it is.
+    constexpr char kStateEnd[8] = {'A', 'G', 'S', 'T', 'A', 'T', 'E', '1'};
+    uint32_t StateSum(const std::vector<uint8_t> &data, size_t size) {
+        uint32_t sum = 2166136261u;
+        for (size_t n = 0; n < size; n++) {
+            sum = (sum ^ data[n]) * 16777619u;
+        }
+        return sum;
+    }
+    void CloseState(std::vector<uint8_t> &data) {
+        const uint32_t sum = StateSum(data, data.size());
+        data.insert(data.end(), kStateEnd, kStateEnd + sizeof(kStateEnd));
+        for (int n = 0; n < 4; n++) {
+            data.push_back(static_cast<uint8_t>(sum >> (8 * n)));
+        }
+    }
+    bool OpenState(std::vector<uint8_t> &data) {
+        const size_t end = sizeof(kStateEnd) + 4;
+        if (data.size() < end || memcmp(data.data() + data.size() - end, kStateEnd, sizeof(kStateEnd))) {
+            return true;
+        }
+        uint32_t sum = 0;
+        for (int n = 0; n < 4; n++) {
+            sum |= static_cast<uint32_t>(data[data.size() - 4 + n]) << (8 * n);
+        }
+        data.resize(data.size() - end);
+        return sum == StateSum(data, data.size());
+    }
     // "FRAME:path"
     bool AtFrame(const std::string &spec, uint64_t frame, std::string &path) {
         const size_t colon = spec.find(':');
@@ -1498,6 +1547,7 @@ bool Port::Init(std::string &error) {
 #ifndef __ANDROID__
     menu.scenesPage = !PlayerFolder().empty();
 #endif
+    menu.title = PlayedName();
     menu.onOpen = [this] {
         if (menu.replaysTab) {
             MatchMenuRows();
@@ -3320,6 +3370,19 @@ std::string Port::StatePath(int slot) const {
     return PlayerFolder() + "state" + std::to_string(slot) + ".bin";
 }
 
+// Where the player is when the game is closed: auto.bin beside the slots, which the launcher's Continue goes back to. (as
+// KeepPicture: not a test's run, nor one that went straight back out; not online, a replay or a movie)
+void Port::KeepProgress() {
+    if (opt.headless || opt.eepromPath.empty() || opt.exportVideo || !opt.moviePlay.empty() || !opt.movieRecord.empty() || opt.rollbackTest ||
+        net || opt.online || frame < 600) {
+        return;
+    }
+    std::string error;
+    if (!SaveState(PlayerFolder() + "auto.bin", error)) {
+        fprintf(stderr, "progress: %s\n", error.c_str());
+    }
+}
+
 void Port::KeepPicture() {
     // (a run of a few seconds at least, in a window: not a test's, nor a start that went straight back out)
     if (opt.headless || frame < 600) {
@@ -3941,7 +4004,8 @@ bool Port::SaveState(const std::string &path, std::string &error) {
     if (TheGame().state) {
         TheGame().state(ar);
     }
-    if (!WriteFile(path, data.data(), data.size())) {
+    CloseState(data);
+    if (!WriteWhole(path, data.data(), data.size())) {
         error = "cannot write " + path;
         return false;
     }
@@ -3978,11 +4042,7 @@ void Port::SaveScores(bool atEnd) {
         return;
     }
     const std::vector<uint8_t> data = scores.File();
-    if (!WriteFile(scoresPath + ".new", data.data(), data.size())) {
-        return;
-    }
-    std::error_code failed;
-    std::filesystem::rename(std::filesystem::u8path(scoresPath + ".new"), std::filesystem::u8path(scoresPath), failed);
+    WriteWhole(scoresPath, data.data(), data.size());
 }
 
 void Port::ScoresPutOver() {
@@ -3996,6 +4056,10 @@ bool Port::LoadState(const std::string &path, std::string &error) {
     std::vector<uint8_t> data;
     if (!ReadFile(path, data)) {
         error = "cannot read " + path;
+        return false;
+    }
+    if (!OpenState(data)) {
+        error = path + " is damaged";
         return false;
     }
     Archive ar(data, false);
@@ -6059,8 +6123,15 @@ void Port::RunFrame() {
     }
 
     std::string path, error;
-    if (!net && AtFrame(opt.stateLoad, frame, path) && !LoadState(path, error)) {
-        fprintf(stderr, "%s\n", error.c_str());
+    if (!net && AtFrame(opt.stateLoad, frame, path)) {
+        const bool loaded = LoadState(path, error);
+        if (!loaded) {
+            fprintf(stderr, "%s\n", error.c_str());
+        }
+        if (opt.goOn) { // (the launcher's Continue: the player is told)
+            opt.stateLoad.clear();
+            Say(loaded ? "CONTINUED WHERE YOU LEFT OFF" : "COULD NOT CONTINUE: STARTED FROM THE BEGINNING");
+        }
     }
     if (net && connecting) {
         Step(pressed); // (--net-arcade: the host playing while it waits)
@@ -6109,6 +6180,16 @@ void Port::RunFrame() {
             scores.AfterFrame(ScoresFair());
             if (frame % 300 == 0) {
                 SaveScores(false);
+            }
+        }
+    }
+    // (the board's settings memory, too: a game that is ended from outside keeps what was set)
+    if (frame % 300 == 0 && machine->eeprom.changed && !opt.eepromPath.empty() && !opt.headless && !opt.exportVideo && !net) {
+        const uint8_t *now = reinterpret_cast<const uint8_t *>(machine->eeprom.words);
+        const size_t size = sizeof(machine->eeprom.words);
+        if (eepromKept.size() != size || memcmp(eepromKept.data(), now, size)) {
+            if (WriteWhole(opt.eepromPath, now, size)) {
+                eepromKept.assign(now, now + size);
             }
         }
     }
@@ -6339,8 +6420,9 @@ void Port::Finish() {
     }
     SaveScores(true);
     if (!opt.eepromPath.empty() && machine->eeprom.changed && !opt.exportVideo) { // (an export ends in the replay's game, not the player's)
-        WriteFile(opt.eepromPath, machine->eeprom.words, sizeof(machine->eeprom.words));
+        WriteWhole(opt.eepromPath, machine->eeprom.words, sizeof(machine->eeprom.words));
     }
+    KeepProgress();
     if (!opt.recordEntries.empty()) {
         // The entries files: one address a line, kept sorted; ours added to what is there. The 68000's, and
         // beside it (.z80) the sound driver's.
@@ -6808,6 +6890,8 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
             o.stateSave = next();
         } else if (a == "--state-load") {
             o.stateLoad = next();
+        } else if (a == "--continue") {
+            o.goOn = true; // (the launcher's Continue: from auto.bin, Port::KeepProgress)
         } else if (a == "--stats") {
             o.stats = true;
         } else if (a == "--list-features") {
@@ -7137,8 +7221,9 @@ static LONG WINAPI SayCrash(EXCEPTION_POINTERS *e) {
 #endif
 
 #ifdef AG_CPS_MODULE
+// The entry AG_CPS_MODULE is ag_<game>_run_v<interface> (scripts/pilot_titles.txt).
 // Called once in a fresh launcher worker, before the parent UI's SDL2 is initialized here.
-extern "C" __declspec(dllexport) int ag_dino_run_v1(int argc, char **argv) {
+extern "C" __declspec(dllexport) int AG_CPS_MODULE(int argc, char **argv) {
     SDL_SetMainReady();
 #else
 int main(int argc, char **argv) {

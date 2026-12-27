@@ -825,7 +825,7 @@ def build_cart_from_media(a, work, prg):
     ram_modules = ram_code_modules(images, prg, '@CARTCOPY@')
 
     print('[1] Discovering program modules from cartridge media')
-    mods = generate(work, prg, loads, set(), a, 'media', ram_modules)
+    mods = generate(work, prg, loads, parse_profile(os.path.join(work, 'learned.txt'))[1], a, 'media', ram_modules)
     if a.generate_only:                   # coverage checks read the dispatch tables in gen/
         print('Generated:', os.path.join(work, 'gen')); return
     print('Done:', build(work, mods, a.jobs, LIB_GENERATION, a.static_callbacks))
@@ -965,7 +965,7 @@ def build_cd_from_media(a, work, prg):
             image[address:address + size] = Path(prg, f'{name}@{address:06x}_{checksum}.bin').read_bytes()
     ram_modules += ram_code_modules([bytes(image)], prg, '@CDCOPY@')
     print('[1] Discovering program modules from CD media')
-    mods = generate(work, prg, loads, set(), a, 'media', ram_modules)
+    mods = generate(work, prg, loads, parse_profile(os.path.join(work, 'learned.txt'))[1], a, 'media', ram_modules)
     if a.generate_only:                   # coverage checks read the dispatch tables in gen/
         print('Generated:', os.path.join(work, 'gen')); return
     print('Done:', build(work, mods, a.jobs, LIB_GENERATION, a.static_callbacks))

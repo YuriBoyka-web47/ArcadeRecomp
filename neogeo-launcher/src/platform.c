@@ -313,12 +313,61 @@ static void append_arg(wchar_t **cmd, size_t *len, size_t *cap, const char *arg)
     free(w);
 }
 
+/* ---- an environment of its own for one program (plat_spawn_env) ---- */
+static __thread const char *const *s_spawn_env;
+void plat_spawn_env(const char *const *words) { s_spawn_env = words; }
+/* The launcher's environment with these names set anew, as CreateProcessW takes it: wide, in the order of the names, an
+   empty one at the end. NULL: no memory, the program gets the launcher's own. */
+static wchar_t *env_block(const char *const *words)
+{
+    wchar_t *all = GetEnvironmentStringsW();
+    if (!all) return NULL;
+    size_t n = 0, cap = 256, chars = 2;
+    for (const wchar_t *e = all; *e; e += wcslen(e) + 1) cap++;
+    for (int i = 0; words[i]; i++) cap++;
+    wchar_t **v = calloc(cap, sizeof *v);
+    if (!v) { FreeEnvironmentStringsW(all); return NULL; }
+    for (const wchar_t *e = all; *e; e += wcslen(e) + 1) if ((v[n] = _wcsdup(e)) != NULL) n++;
+    FreeEnvironmentStringsW(all);
+    for (int i = 0; words[i]; i++) {
+        wchar_t *w = wide(words[i]);
+        const wchar_t *eq = w ? wcschr(w, L'=') : NULL;
+        if (!eq || eq == w) { free(w); continue; }
+        const size_t name = (size_t)(eq - w);
+        size_t at = n;                              /* in place of the same name, or before the first name after it */
+        bool same = false;
+        for (size_t k = 0; k < n; k++) {
+            if (v[k][0] == L'=') continue;          /* ("=C:=C:\..." of the command prompt: they stay in front) */
+            const wchar_t *q = wcschr(v[k], L'=');
+            const size_t len = q ? (size_t)(q - v[k]) : wcslen(v[k]);
+            const int c = _wcsnicmp(v[k], w, len < name ? len : name);
+            if (c == 0 && len == name) { at = k; same = true; break; }
+            if (c > 0 || (c == 0 && len > name)) { at = k; break; }
+        }
+        if (same) free(v[at]);
+        else { memmove(v + at + 1, v + at, (n - at) * sizeof *v); n++; }
+        v[at] = w;
+    }
+    for (size_t k = 0; k < n; k++) chars += wcslen(v[k]) + 1;
+    wchar_t *block = malloc(chars * sizeof *block), *o = block;
+    for (size_t k = 0; k < n; k++) {
+        const size_t l = wcslen(v[k]) + 1;
+        if (block) { memcpy(o, v[k], l * sizeof *o); o += l; }
+        free(v[k]);
+    }
+    if (block) { o[0] = 0; o[1] = 0; }
+    free(v);
+    return block;
+}
+
 static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
 {
+    wchar_t *env = s_spawn_env ? env_block(s_spawn_env) : NULL;
+    s_spawn_env = NULL;
     wchar_t *cmd = NULL;
     size_t len = 0, cap = 0;
     for (int i = 0; argv[i]; i++) append_arg(&cmd, &len, &cap, argv[i]);
-    if (!cmd) return NULL;
+    if (!cmd) { free(env); return NULL; }
     STARTUPINFOEXW si = { .StartupInfo.cb = sizeof si };
     PROCESS_INFORMATION pi;
     HANDLE nul = INVALID_HANDLE_VALUE;
@@ -326,7 +375,12 @@ static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
         SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
         nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
         out = nul;
+    } else if (out && (flags & PLAT_ERR_NULL)) {
+        SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+        nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
     }
+    HANDLE both[2] = { out, nul };   /* (what the child may inherit: its output, and where its errors go when that is another place) */
+    const bool apart = out && out != nul && nul != INVALID_HANDLE_VALUE;
     /* the child inherits exactly its output handle: with several processes started at the same time
        (the library's id workers), inheriting every inheritable handle would hand one child the write end
        of another one's pipe, and that pipe would not end with its own child */
@@ -334,21 +388,23 @@ static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
     if (out) {
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.StartupInfo.hStdInput = NULL;
-        si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = out;
+        si.StartupInfo.hStdOutput = out;
+        si.StartupInfo.hStdError = apart ? nul : out;
         SIZE_T n = 0;
         InitializeProcThreadAttributeList(NULL, 1, 0, &n);
         attrs = malloc(n);
         if (attrs && InitializeProcThreadAttributeList(attrs, 1, 0, &n) &&
-            UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &out, sizeof out, NULL, NULL))
+            UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, both, (apart ? 2 : 1) * sizeof both[0], NULL, NULL))
             si.lpAttributeList = attrs;
     }
     DWORD cf = CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
     if (si.lpAttributeList) cf |= EXTENDED_STARTUPINFO_PRESENT;
     if (flags & PLAT_NO_WINDOW) cf |= CREATE_NO_WINDOW;
     if (flags & PLAT_DETACH) cf |= CREATE_NEW_PROCESS_GROUP;
-    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, out != NULL, cf, NULL, NULL, &si.StartupInfo, &pi);
+    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, out != NULL, cf, env, NULL, &si.StartupInfo, &pi);
     DWORD err = ok ? 0 : GetLastError();
     free(cmd);
+    free(env);
     if (si.lpAttributeList) DeleteProcThreadAttributeList(si.lpAttributeList);
     free(attrs);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
@@ -411,13 +467,13 @@ void plat_free(plat_proc *p)
     free(p);
 }
 
-char *plat_capture(const char *const *argv)
+static char *capture(const char *const *argv, int flags)
 {
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return NULL;
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-    plat_proc *p = spawn(argv, wr, PLAT_NO_WINDOW);
+    plat_proc *p = spawn(argv, wr, flags);
     CloseHandle(wr);
     if (!p) { CloseHandle(rd); return NULL; }
     size_t len = 0, cap = 4096;
@@ -433,12 +489,43 @@ char *plat_capture(const char *const *argv)
     if (buf) buf[len] = 0;
     return buf;
 }
+char *plat_capture(const char *const *argv) { return capture(argv, PLAT_NO_WINDOW); }
+char *plat_capture_out(const char *const *argv) { return capture(argv, PLAT_NO_WINDOW | PLAT_ERR_NULL); }
+
+char *plat_capture_some(const char *const *argv, size_t most, size_t *got, bool (*stop)(void))
+{
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE rd, wr;
+    if (got) *got = 0;
+    if (!most || !CreatePipe(&rd, &wr, &sa, 1 << 16)) return NULL;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    plat_proc *p = spawn(argv, wr, PLAT_NO_WINDOW | PLAT_ERR_NULL);
+    CloseHandle(wr);
+    if (!p) { CloseHandle(rd); return NULL; }
+    char *buf = malloc(most);
+    size_t len = 0;
+    DWORD n;
+    while (buf && len < most) {
+        DWORD there = 0;
+        if (!PeekNamedPipe(rd, NULL, 0, NULL, &there, NULL)) break;   /* (the program has ended, and all it said was read) */
+        if (!there) { if (stop && stop()) break; Sleep(10); continue; }
+        if (!ReadFile(rd, buf + len, (DWORD)(most - len), &n, NULL) || !n) break;
+        len += n;
+    }
+    CloseHandle(rd);
+    int code = 0;
+    if (!plat_poll(p, &code)) plat_stop(p);   /* (it has more to say: nobody listens any longer) */
+    plat_free(p);
+    if (got) *got = len;
+    return buf;
+}
 
 #else
 /* ======================================= POSIX ======================================= */
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -520,11 +607,16 @@ bool plat_pid_alive(long pid) { return pid > 0 && (kill((pid_t)pid, 0) == 0 || e
 void plat_note_library_window(void *native_window) { (void)native_window; }
 void plat_focus_before_close(bool to_library) { (void)to_library; }
 
+static __thread const char *const *s_spawn_env;
+void plat_spawn_env(const char *const *words) { s_spawn_env = words; }
 plat_proc *plat_spawn(const char *const *argv, const char *log, int flags)
 {
+    const char *const *env = s_spawn_env;
+    s_spawn_env = NULL;
     pid_t pid = fork();
     if (pid < 0) return NULL;
     if (pid == 0) {
+        for (int i = 0; env && env[i]; i++) putenv((char *)env[i]);
         if (flags & PLAT_DETACH) setsid();
         int fd = log ? open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644)
                      : (flags & PLAT_OUT_NULL) ? open("/dev/null", O_WRONLY) : -1;
@@ -587,6 +679,39 @@ char *plat_capture(const char *const *argv)
     int st;
     waitpid(pid, &st, 0);
     if (buf) buf[len] = 0;
+    return buf;
+}
+char *plat_capture_out(const char *const *argv) { return plat_capture(argv); }
+
+char *plat_capture_some(const char *const *argv, size_t most, size_t *got, bool (*stop)(void))
+{
+    int fd[2];
+    if (got) *got = 0;
+    if (!most || pipe(fd)) return NULL;
+    pid_t pid = fork();
+    if (pid < 0) { close(fd[0]); close(fd[1]); return NULL; }
+    if (pid == 0) {
+        dup2(fd[1], 1);
+        int nul = open("/dev/null", O_WRONLY);
+        if (nul >= 0) dup2(nul, 2);
+        close(fd[0]); close(fd[1]);
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    char *buf = malloc(most);
+    size_t len = 0;
+    ssize_t n;
+    while (buf && len < most) {
+        struct pollfd wait = { fd[0], POLLIN, 0 };
+        if (poll(&wait, 1, 50) == 0) { if (stop && stop()) break; continue; }
+        if ((n = read(fd[0], buf + len, most - len)) <= 0) break;
+        len += (size_t)n;
+    }
+    close(fd[0]);
+    int st;
+    if (waitpid(pid, &st, WNOHANG) == 0) { kill(pid, SIGKILL); waitpid(pid, &st, 0); }
+    if (got) *got = len;
     return buf;
 }
 #endif

@@ -24,19 +24,40 @@ inline uint32_t Packed(Color c) {
 
 // A rectangle with its corners rounded by r
 inline void FillRound(const Canvas &canvas, float x, float y, float w, float h, float r, Color c) {
+    // (on whole pixels, each corner's by how much of it the round covers: a smooth edge)
+    const float x1 = std::round(x + w), y1 = std::round(y + h);
+    x = std::round(x), y = std::round(y), w = x1 - x, h = y1 - y;
     r = std::min({r, w / 2, h / 2});
+    const int n = static_cast<int>(std::ceil(r));
     if (r < 1) {
         canvas.Fill(x, y, w, h, c);
         return;
     }
-    const int rows = static_cast<int>(std::ceil(r));
-    for (int i = 0; i < rows; i++) {
-        const float dy = r - (i + 0.5f);
-        const float inset = r - std::sqrt(std::max(r * r - dy * dy, 0.0f));
-        canvas.Fill(std::round(x + inset), y + i, std::round(w - 2 * inset), 1, c);
-        canvas.Fill(std::round(x + inset), y + h - i - 1, std::round(w - 2 * inset), 1, c);
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < n; k++) {
+            const float dx = r - (k + 0.5f), dy = r - (i + 0.5f);
+            Color part = c;
+            part.a = static_cast<uint8_t>(c.a * std::clamp(r - std::sqrt(dx * dx + dy * dy) + 0.5f, 0.0f, 1.0f));
+            if (!part.a) {
+                continue;
+            }
+            // (a round as wide as the shape: its middle column or row once)
+            const bool right = w - k - 1 > k, below = h - i - 1 > i;
+            canvas.Fill(x + k, y + i, 1, 1, part);
+            if (right) {
+                canvas.Fill(x + w - k - 1, y + i, 1, 1, part);
+            }
+            if (below) {
+                canvas.Fill(x + k, y + h - i - 1, 1, 1, part);
+            }
+            if (right && below) {
+                canvas.Fill(x + w - k - 1, y + h - i - 1, 1, 1, part);
+            }
+        }
     }
-    canvas.Fill(x, y + rows, w, h - 2 * rows, c);
+    canvas.Fill(x + n, y, w - 2 * n, n, c);
+    canvas.Fill(x + n, y + h - n, w - 2 * n, n, c);
+    canvas.Fill(x, y + n, w, h - 2 * n, c);
 }
 
 // A frame of thickness t inside the rectangle
@@ -239,20 +260,21 @@ inline Look WindowLook(int width, int height) {
     look.barHeight = 60 * u;
     look.tabsHeight = 48 * u;
     look.footHeight = 40 * u;
-    look.shade = {7, 9, 12, 170};
-    look.panel = {13, 16, 22, 246};
-    look.strip = {15, 19, 26, 255};
-    look.line = {37, 44, 56, 255};
-    look.textColor = {232, 236, 242, 255};
-    look.dim = {141, 151, 168, 255};
-    look.accent = {124, 196, 255, 255};
-    look.onAccent = {8, 17, 28, 255};
-    look.value = {159, 211, 255, 255};
-    look.changed = {124, 196, 255, 255};
-    look.danger = {240, 176, 168, 255};
-    look.dangerFill = {92, 38, 36, 255};
-    look.focusFill = {26, 36, 49, 255};
-    look.pane = {15, 19, 26, 255};
+    // (ArcadeRecomp: Arcade Launcher's jade and red, neogeo-launcher/src/gui.cpp, draw_shell)
+    look.shade = {4, 8, 6, 110};
+    look.panel = {14, 23, 19, 250};
+    look.strip = {21, 34, 28, 255};
+    look.line = {55, 74, 65, 255};
+    look.textColor = {226, 235, 230, 255};
+    look.dim = {180, 198, 188, 255};
+    look.accent = {243, 51, 64, 255};
+    look.onAccent = {0, 0, 0, 255};
+    look.value = {226, 235, 230, 255};
+    look.changed = {243, 51, 64, 255};
+    look.danger = {255, 128, 132, 255};
+    look.dangerFill = {122, 22, 34, 255};
+    look.focusFill = {42, 61, 52, 255};
+    look.pane = {21, 34, 28, 255};
     return look;
 }
 

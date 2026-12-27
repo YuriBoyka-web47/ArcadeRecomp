@@ -304,6 +304,7 @@ static bool ram_stub(uint32_t pc, int mask)
 
 #endif
 
+static char lib_folder[600];                   /* of the loaded library: where learned.txt lives */
 static void strict_stop(uint32_t pc, const char *reason)
 {
     uint32_t addr = pc & 0xFFFFFF;
@@ -324,6 +325,16 @@ static void strict_stop(uint32_t pc, const char *reason)
         }
     }
     port_log("\n");
+    /* (ArcadeRecomp) a part of the program the translator did not find: noted, so that the launcher can prepare the
+       game once more with it and start it again (exit code 12). Not without an end: a game that jumps astray stops. */
+    if (lib_folder[0] && (ngl_cart ? addr < 0x100000 || addr >= 0x200000 : addr < 0x200000)) {
+        if (!learn_dir[0]) recomp_enable_learning(lib_folder);
+        int known = 0;
+        for (size_t i = 0; i < sizeof learned_bits; i++) for (uint8_t b = learned_bits[i]; b; b &= (uint8_t)(b - 1)) known++;
+        const int before = learn_new;
+        if (known < 60) learn_miss(addr, last_native & 0xFFFFFF);
+        if (learn_new > before) exit(12);
+    }
     exit(2);
 }
 /* set by every SR write of translated code (move/andi/ori/eori to SR, RTE, STOP): the 68000 (and Musashi,
@@ -358,6 +369,10 @@ const char *recomp_load_error(void) { return load_error; }
 
 bool recomp_load_library(const char *path)
 {
+    snprintf(lib_folder, sizeof lib_folder, "%s", path);
+    char *cut = strrchr(lib_folder, '/'), *cut2 = strrchr(lib_folder, '\\');
+    if (cut2 > cut) cut = cut2;
+    if (cut) *cut = 0; else lib_folder[0] = 0;
     void *lib = plat_dlopen(path);
     if (!lib) {
         snprintf(load_error, sizeof load_error, "cannot load the game library (%s)", plat_dlerror());

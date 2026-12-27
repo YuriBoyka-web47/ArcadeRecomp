@@ -75,7 +75,6 @@ static inline uint8_t z80_peek(uint16_t a)
     return p ? *p : 0xFF;
 }
 
-#ifndef NGL_AOT_ONLY_Z80
 /* Encoding key of the instruction in memory at a (see z80_game.h). */
 static unsigned z80_decode_key(uint16_t a)
 {
@@ -90,8 +89,6 @@ static unsigned z80_decode_key(uint16_t a)
     }
     return key;
 }
-
-#endif
 
 /* Compare only the opcode bytes recorded by the translator. Immediate operands and
    the DD/FD CB displacement are live bus reads and may change independently. */
@@ -165,7 +162,18 @@ static const Z80AotInstruction *z80_aot_lookup(uint16_t a)
     if (!z80_strict) return z80_aot_key[z80_decode_key(a)];
 #endif
     const Z80AotInstruction *instruction = z80_static_lookup(a);
-    if (!instruction) z80_strict_fail(z80_game_on ? "no static translation" : "no static table for this M1", a);
+    if (!instruction) {
+        /* A place in the sound program the translator did not foresee (a jump through a table it could not read).
+           Every encoding is compiled into the launcher, so the one found there is run: the game goes on, where it
+           used to end. NGL_Z80_STRICT=1 stops there, to find such places. */
+        static const char *const stop = std::getenv("NGL_Z80_STRICT");
+        instruction = z80_aot_key[z80_decode_key(a)];
+        if (!instruction || (stop && std::strcmp(stop, "0")))
+            z80_strict_fail(z80_game_on ? "no static translation" : "no static table for this M1", a);
+        static bool said;
+        if (!said) port_log("Z80: code at %04x was not foreseen by the translator, run by its encoding\n", a);
+        said = true;
+    }
     if (a != z80_current) {
         z80_previous = z80_current, z80_current = a;
         z80_history[z80_history_at++ & 15][0] = a;

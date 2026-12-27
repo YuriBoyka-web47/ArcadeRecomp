@@ -58,7 +58,7 @@ inline std::string package() { return plat_exe_dir(); }
 inline std::string games() { return package() + "/games"; }
 inline std::string roms() { return package() + "/roms"; }
 inline std::string cps() { return package() + "/cps"; }
-inline std::string dino_module() { return package() + "/runtime/ag-dino-v1.dll"; }
+inline std::string runtime() { return package() + "/runtime"; }
 inline std::string service() { return package() + "/online_service.txt"; }
 inline std::string python() { return package() + AG_PYTHON; }
 inline std::string updater() {
@@ -81,9 +81,11 @@ inline std::string profile(bool banner, bool draft) {
 inline std::string frame() { return config() + "/profile-frame.txt"; }
 inline std::string stats() { return data() + "/stats"; }
 inline std::string picture_settings() { return data() + "/picture"; }
+inline std::string states() { return data() + AG_STATES; }
 inline std::string pictures() { return cache() + "/pictures"; }
 inline std::string unpacked() { return cache() + "/unpacked"; }
 inline std::string library_ids() { return cache() + "/library_ids.tsv"; }
+inline std::string library_ready() { return cache() + "/library_ready.tsv"; }
 inline std::string recomp() { return cache() + AG_RECOMP; }
 inline std::string log() { return cache() + "/launcher.log"; }
 inline std::string online_log() { return cache() + "/online_log.txt"; }

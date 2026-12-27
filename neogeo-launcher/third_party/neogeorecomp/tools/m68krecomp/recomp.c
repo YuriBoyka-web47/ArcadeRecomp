@@ -2088,6 +2088,42 @@ static int load_entries(const char *path) {
     return 0;
 }
 
+/* NGL (ArcadeRecomp): code that hands on its own next address: lea d16(pc),An  jmp d16(Am). A program built that way
+ * (Scorpion Engine: Blue And Red) reaches the start of such a chain only through an address made at runtime, so the
+ * piece right behind a data table has no reference. The pair is code beyond doubt: the pair itself and every word
+ * before it from which the CPU would run straight into it become entries. */
+static void scan_handover_code(void) {
+    size_t before = s_nwork;
+    for (int ri = 0; ri < s_nreg; ri++) {
+        region_t *r = &s_reg[ri];
+        /* only starts of instructions count: a table in front can read as an instruction that swallows the real start */
+        uint8_t *cov = (uint8_t *)calloc(r->size, 1);
+        for (int i = 0; i < s_nrt; i++)
+            for (int k = 0; k < s_rt[i].n; k++)
+                if (s_rt[i].addrs[k] >= r->base && s_rt[i].addrs[k] < r->base + r->size) cov[s_rt[i].addrs[k] - r->base] = 1;
+        for (uint32_t off = 0; off + 8 <= r->size; off += 2) {
+            const uint8_t *p = r->data + off;
+            if ((p[0] & 0xf1) != 0x41 || p[1] != 0xfa || p[4] != 0x4e || (p[5] & 0xf8) != 0xe8) continue;
+            const uint32_t next = off + 2 + (uint32_t)(int32_t)(int16_t)(p[2] << 8 | p[3]);
+            if ((next & 1) || next >= r->size || !plausible_code(r->base + off)) continue;
+            for (uint32_t back = 0; back <= 64 && back <= off; back += 2) {
+                if (cov[off - back]) continue;
+                uint32_t a = r->base + off - back;
+                const insn_t *in;
+                while (a < r->base + off && (in = decode_at(a)) && in->len > 0 && in->op != OP_ILLEGAL && in->op != OP_LINEA && in->op != OP_LINEF) a += (uint32_t)in->len;
+                if (a == r->base + off && !(r->flags[(off - back) >> 1] & F_SEED) && plausible_code(r->base + off - back)) add_seed(r->base + off - back);
+            }
+            if (!cov[next] && plausible_code(r->base + next)) add_seed(r->base + next);
+            /* parameters behind the jump (small numbers): the code goes on after them */
+            if (r->data[next] < 0x10)
+                for (uint32_t c = next + 2; c <= next + 16 && c < r->size; c += 2)
+                    if (!cov[c] && plausible_code(r->base + c)) add_seed(r->base + c);
+        }
+        free(cov);
+    }
+    if (s_nwork > before) fprintf(stderr, "[m68krecomp] code that hands on its next address: %zu entries\n", s_nwork - before);
+}
+
 static int generate(const char *out, int nfiles, const char *name, int scan_pointers) {
     if (scan_pointers) {
         /* Code reached only through data (task tables, state pointers):
@@ -2124,6 +2160,11 @@ static int generate(const char *out, int nfiles, const char *name, int scan_poin
     while (s_nwork) explore(s_work[--s_nwork]);
     if (!s_ram) {
         scan_threaded(1);                            /* NGL: threaded handlers that leave through a shared tail */
+        while (s_nwork) explore(s_work[--s_nwork]);
+    }
+    if (!s_ram) for (int pass = 0; pass < 16; pass++) {
+        scan_handover_code();
+        if (!s_nwork) break;
         while (s_nwork) explore(s_work[--s_nwork]);
     }
     if (s_absw_seeds) fprintf(stderr, "[m68krecomp] tables of absolute 16-bit addresses: %zu entries\n", s_absw_seeds);

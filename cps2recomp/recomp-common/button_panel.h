@@ -603,7 +603,12 @@ inline void ButtonSetup::Draw(uint32_t *pixels, int width, int height, uint64_t 
     using namespace menu_look;
     (void)ticks;
     const text::Canvas canvas{pixels, width, height};
-    const Look look = crt ? CrtLook(width, height) : WindowLook(width, height);
+    Look look = crt ? CrtLook(width, height) : WindowLook(width, height);
+    if (!crt && font) {
+        look.dot = std::max(1.6f * look.u, 1.1f); // (a smooth font reads well smaller than the dots)
+        look.small = std::max(1.35f * look.u, 1.1f);
+        font = font->Bold();
+    }
     const Type type{canvas, crt ? nullptr : font};
     const float u = look.u;
     const auto words = [crt](std::string s) { return crt ? Capitals(std::move(s)) : s; };

@@ -42,6 +42,7 @@ static int track_sector[MAX_TRACKS + 2];     /* bytes per frame in the source (B
 /* tracks: physical start (INDEX 01) and length in frames */
 static int ntracks;
 static uint32_t track_start[MAX_TRACKS + 2], track_len[MAX_TRACKS + 2];
+static uint32_t data_at = 16;                 /* CHD: where the data of a sector of track 1 starts (0: made from a plain .iso, no sector header) */
 static uint32_t track_lba[MAX_TRACKS + 2];   /* disc positions, without CHD hunk padding */
 static bool track_audio[MAX_TRACKS + 2];
 
@@ -203,7 +204,7 @@ bool disc_read_sector(uint32_t lba, uint8_t *out /* 2048 */)
 {
     uint8_t f[RAW];
     if (lba >= track_len[1] || !read_frame(track_start[1] + lba, f)) return false;
-    memcpy(out, f + 16, 2048);
+    memcpy(out, f + (chd ? data_at : 16), 2048);
     return true;
 }
 
@@ -388,7 +389,8 @@ bool disc_archive_is_cd(const char *path, char *title, size_t size)
 {
     if (!ends_with(path, ".zip") || !open_zip_archive(path)) return false;
     char name[1024];
-    bool cd = zip_find(".cue", name, sizeof name) || zip_find(".iso", name, sizeof name);
+    /* (ArcadeRecomp: a download with the cartridge version beside the CD one: the .neo is taken, it needs no system file) */
+    bool cd = !zip_find(".neo", name, sizeof name) && (zip_find(".cue", name, sizeof name) || zip_find(".iso", name, sizeof name));
     close_zip_archive();
     if (cd && title && size) {                    /* the image's file name without folder and extension */
         const char *b = strrchr(name, '/');
@@ -459,6 +461,7 @@ static bool open_chd(const char *path)
         track_lba[tn] = lba + (uint32_t)pregap;
         track_len[tn] = (uint32_t)(frames - in_image_pregap);
         track_audio[tn] = !strcmp(type, "AUDIO");
+        if (tn == 1) data_at = !strcmp(type, "MODE1") || !strcmp(type, "MODE2_FORM1") ? 0 : 16;
         if (tn > ntracks) ntracks = tn;
         phys += padded;                                           /* tracks padded to 4 frames */
         lba = track_lba[tn] + track_len[tn];

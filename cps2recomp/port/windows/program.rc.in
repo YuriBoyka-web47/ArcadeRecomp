@@ -6,7 +6,7 @@
 // programs' machine learning takes for malware (Windows Defender's "Program:Win32/Wacapew.A!ml").
 #include <winver.h>
 
-// The icon (assets/icon/icon.ico: recomp-common tools/make_icons.sh), Explorer's and the task bar's
+// The icon (assets/icon/icon.ico: the logo of Arcade Games, scripts/make_icon.ps1), Explorer's and the task bar's
 1 ICON "@RES_ICON@"
 
 1 VERSIONINFO
@@ -22,15 +22,15 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Tommy McLeroy (github.com/tmcleroy/cps2recomp)"
+            VALUE "CompanyName", "Arcade Games"
             VALUE "FileDescription", "@RES_DESCRIPTION@"
             VALUE "FileVersion", "@RES_VERSION@"
             VALUE "InternalName", "@RES_NAME@"
             VALUE "LegalCopyright", "Copyright (C) 2026 Tommy McLeroy. GPL-3.0-only. Not affiliated with Capcom."
             VALUE "OriginalFilename", "@RES_NAME@.exe"
-            VALUE "ProductName", "CPS-2 Recomp"
+            VALUE "ProductName", "Arcade Games"
             VALUE "ProductVersion", "@RES_VERSION@"
-            VALUE "Comments", "Source: https://github.com/tmcleroy/cps2recomp"
+            VALUE "Comments", "Built on cps2recomp: https://github.com/tmcleroy/cps2recomp"
         END
     END
     BLOCK "VarFileInfo"

@@ -1181,11 +1181,11 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
     case kZoneBar: {
         const int count = static_cast<int>(m_bar.size());
         if (pressed & kMenuLeft) {
-            m_barAt = std::max(m_barAt - 1, 0);
+            m_barAt = std::max(m_barAt - 1, AsPage() && m_page.empty() ? 1 : 0); // (as a page, Back only where there is a page to go back to)
         } else if (pressed & kMenuRight) {
             m_barAt = std::min(m_barAt + 1, count - 1);
         } else if (pressed & kMenuDown) {
-            m_zone = m_tabsShown.empty() ? kZoneBar : kZoneTabs;
+            m_zone = AsPage() && !m_rows.empty() ? kZoneRows : m_tabsShown.empty() ? kZoneBar : kZoneTabs;
         } else if (pressed & kMenuConfirm) {
             const BarItem item = m_bar[static_cast<size_t>(std::clamp(m_barAt, 0, count - 1))];
             switch (item.kind) {
@@ -1219,6 +1219,19 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
         return {};
     }
     case kZoneTabs:
+        if (AsPage()) {
+            if (pressed & (kMenuUp | kMenuDown)) {
+                const int to = m_tab + ((pressed & kMenuDown) ? 1 : -1);
+                if (to < 0) {
+                    m_zone = kZoneBar;
+                } else if (to < static_cast<int>(m_tabsShown.size())) {
+                    ShowTab(to);
+                }
+            } else if ((pressed & (kMenuRight | kMenuConfirm)) && !m_rows.empty()) {
+                m_zone = kZoneRows;
+            }
+            return {};
+        }
         if (pressed & (kMenuLeft | kMenuRight)) {
             ShowTab(m_tab + ((pressed & kMenuRight) ? 1 : -1));
         } else if (pressed & kMenuUp) {
@@ -1237,7 +1250,8 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
     if (pressed & kMenuUp) {
         // (the top row: up to the tabs, then the command row)
         if (m_selected == 0) {
-            m_zone = m_tabsShown.empty() ? kZoneBar : kZoneTabs;
+            m_zone = m_tabsShown.empty() || AsPage() ? kZoneBar : kZoneTabs;
+            m_barAt = std::max(m_barAt, AsPage() && m_page.empty() ? 1 : 0);
         } else {
             m_selected--;
         }
@@ -1257,6 +1271,12 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
         }
         if (row.kind == kRowMute) {
             m_config.setMuted(on);
+            return {};
+        }
+        // (as a page: Left from a row with nothing to change goes to the tabs, at its left)
+        if (AsPage() && !on && m_page.empty() && !m_tabsShown.empty() && row.kind != kRowFeature && row.kind != kRowSpeed && row.kind != kRowSlot &&
+            row.kind != kRowFavourites) {
+            m_zone = kZoneTabs;
             return {};
         }
     }
@@ -1283,7 +1303,7 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
 }
 
 namespace {
-    enum { kHitBar, kHitTab, kHitTabPrev, kHitTabNext, kHitRow, kHitPrev, kHitNext, kHitChoice, kHitList, kHitSlotPrev, kHitSlotNext };
+    enum { kHitBar, kHitTab, kHitTabPrev, kHitTabNext, kHitRow, kHitPrev, kHitNext, kHitChoice, kHitList, kHitSlotPrev, kHitSlotNext, kHitSegment, kHitTrack };
 } // namespace
 
 Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
@@ -1304,6 +1324,10 @@ Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
         // (the wheel goes through the rows wherever it is, but over the tabs, which it goes through)
         if (over && (over->what == kHitTab || over->what == kHitTabPrev || over->what == kHitTabNext)) {
             ShowTab(m_tab + (what == MenuMouse::WheelDown ? 1 : -1));
+            return {};
+        }
+        if (AsPage()) {
+            m_scroll += what == MenuMouse::WheelDown ? 88.0f : -88.0f; // (the rows moved, two at a time; the one chosen stays)
             return {};
         }
         if (!m_rows.empty()) {
@@ -1359,12 +1383,31 @@ Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
             return {};
         }
         m_zone = kZoneRows;
-        m_selected = over->index;
+        m_selected = m_seenRow = over->index; // (seen: the rows do not move under the mouse)
         if (!click) {
             return {};
         }
         m_note.clear();
         return over->what == kHitRow ? RowButtons(kMenuConfirm) : RowButtons(over->what == kHitPrev ? kMenuLeft : kMenuRight);
+    case kHitSegment: {
+        const int at = over->index / 16;
+        if (at >= static_cast<int>(m_rows.size())) {
+            return {};
+        }
+        m_zone = kZoneRows;
+        m_selected = m_seenRow = at;
+        const Row &row = m_rows[static_cast<size_t>(at)];
+        if (click && row.kind == kRowFeature && m_config.setValue) {
+            m_note.clear();
+            m_config.setValue(row.index, over->index % 16);
+        }
+        return {};
+    }
+    case kHitTrack:
+        if (click) {
+            m_scroll = static_cast<float>(over->index) * std::clamp((y - over->y) / over->h * 1.2f - 0.1f, 0.0f, 1.0f);
+        }
+        return {};
     case kHitChoice: {
         if (!click || m_rows.empty()) {
             return {};
@@ -1383,7 +1426,13 @@ Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
 
 using namespace menu_look;
 
+#include "menu_page.inc"
+
 void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
+    if (AsPage()) {
+        DrawPage(pixels, width, height);
+        return;
+    }
     m_hits.clear();
     const Canvas canvas{pixels, width, height};
     const Look look = m_compact ? CrtLook(width, height) : WindowLook(width, height);
@@ -1512,7 +1561,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 fill = look.accent;
                 ink = look.onAccent;
             } else if (focused) {
-                fill = resume ? look.accent : Color{34, 42, 55, 255};
+                fill = resume ? look.accent : Color{42, 61, 52, 255};
             }
             if (fill.a) {
                 if (crt) {
@@ -1539,7 +1588,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                     }
                     arrowAt[a] = std::round(ix + itemPad + type.Width(text.substr(0, at[a]), dot));
                     const float bx = arrowAt[a] - arrowPad, by = iy + (crt ? u : 6 * u), bw = arrowWidth + 2 * arrowPad, bh = itemHeight - (crt ? 2 * u : 12 * u);
-                    const Color box = fill.a ? Color{255, 255, 255, 40} : Color{48, 58, 74, 255};
+                    const Color box = fill.a ? Color{255, 255, 255, 40} : Color{55, 74, 65, 255};
                     if (crt) {
                         canvas.Fill(bx, by, bw, bh, box);
                     } else {
@@ -1643,7 +1692,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                     if (!badge[i].empty()) {
                         const float bx = tx + tabPad + type.Width(name, look.dot) + 8 * u;
                         const float bw = type.Width(badge[i], look.small) + 10 * u, bh = 9 * look.small;
-                        FillRound(canvas, bx, std::round(tabsY + (h - bh) / 2), bw, bh, bh / 2, {29, 51, 71, 255});
+                        FillRound(canvas, bx, std::round(tabsY + (h - bh) / 2), bw, bh, bh / 2, {42, 61, 52, 255});
                         type.Draw(bx + 5 * u, middle(tabsY, h, look.small), look.small, look.value, badge[i]);
                     }
                     if (shown) {
@@ -1787,7 +1836,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             FillRound(canvas, listX, y + u, listWidth, h - 2 * u, 8 * u, look.focusFill);
             Ring(canvas, listX, y + u, listWidth, h - 2 * u, std::max(1.0f, std::round(2 * u)), look.accent);
         } else if (selected && !crt) {
-            FillRound(canvas, listX, y + u, listWidth, h - 2 * u, 8 * u, {20, 26, 35, 255});
+            FillRound(canvas, listX, y + u, listWidth, h - 2 * u, 8 * u, {21, 34, 28, 255});
         }
         const float ty = middle(y, h, look.dot);
         float tx = listX + (crt ? 4 * u : 22 * u);
@@ -1813,7 +1862,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 valueLeft = right - vw;
             } else {
                 const float tw = 44 * u, th = 24 * u, tX = right - tw - 4 * u, tY = std::round(y + (h - th) / 2);
-                FillRound(canvas, tX, tY, tw, th, th / 2, on ? look.accent : Color{42, 49, 64, 255});
+                FillRound(canvas, tX, tY, tw, th, th / 2, on ? look.accent : Color{42, 61, 52, 255});
                 const float knob = 18 * u;
                 FillRound(canvas, on ? tX + tw - knob - 3 * u : tX + 3 * u, tY + 3 * u, knob, knob, knob / 2, on ? look.onAccent : look.dim);
                 valueLeft = tX;
@@ -1888,7 +1937,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 if (crt) {
                     type.Draw(kx, middle(y, h, look.small), look.small, keyInk, shown);
                 } else {
-                    FillRound(canvas, kx, ky, kw, kh, 5 * u, Color{30, 37, 49, 255});
+                    FillRound(canvas, kx, ky, kw, kh, 5 * u, Color{21, 34, 28, 255});
                     type.Draw(kx + 6 * u, middle(ky, kh, look.small), look.small, keyInk, shown);
                 }
                 valueLeft = kx;
@@ -1913,7 +1962,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
 
     // What the row chosen is: its name, what it does, and its choices where they fit
     const std::string said = note.empty() ? description : note;
-    const Color saidInk = note.empty() ? (crt ? Color{215, 220, 245, 255} : Color{184, 194, 210, 255}) : look.accent;
+    const Color saidInk = note.empty() ? (crt ? Color{215, 220, 245, 255} : Color{180, 198, 188, 255}) : look.accent;
     if (side) {
         const float sx = px + pw - paneWidth, sy = top;
         canvas.Fill(sx, sy, paneWidth, bottom - sy, look.pane);
@@ -1983,13 +2032,13 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 const int c = offered[static_cast<size_t>(k)];
                 const bool is = c == now;
                 if (is) {
-                    FillRound(canvas, ix - 10 * u, yy, inner + 20 * u, lineHeight - 4 * u, 7 * u, {29, 51, 71, 255});
+                    FillRound(canvas, ix - 10 * u, yy, inner + 20 * u, lineHeight - 4 * u, 7 * u, {42, 61, 52, 255});
                 }
                 const std::string name = Tr(names[static_cast<size_t>(c)]);
                 const float my = middle(yy, lineHeight - 4 * u, look.small);
                 const std::string tag = c == byDefault ? std::string(Tr("default")) : "";
                 const float tagWidth = tag.empty() ? 0 : type.Width(tag, look.small) + 8 * u;
-                const Color choiceInk = is ? Color{255, 255, 255, 255} : Color{184, 194, 210, 255};
+                const Color choiceInk = is ? Color{255, 255, 255, 255} : Color{180, 198, 188, 255};
                 if (is && type.Width(name, look.small) > inner - tagWidth) {
                     type.DrawMarquee(ix, my, inner - tagWidth, look.small, choiceInk, name, scrollElapsed);
                 } else {
@@ -2055,7 +2104,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
 
     // Asking for a hotkey: a box over the rest
     if (m_listen >= 0 && static_cast<size_t>(m_listen) < m_config.features.size()) {
-        canvas.Fill(px, py, pw, ph, crt ? Color{0, 0, 0, 150} : Color{7, 9, 12, 190});
+        canvas.Fill(px, py, pw, ph, crt ? Color{0, 0, 0, 150} : Color{4, 8, 6, 190});
         const std::string asked = words(i18n::TrFormat("Press a key or button for {}", {Tr(m_config.features[static_cast<size_t>(m_listen)].title)}));
         const std::string how = words(Tr("Esc: cancel   Backspace: no hotkey"));
         const std::string note = words(Tr(m_listenNote));

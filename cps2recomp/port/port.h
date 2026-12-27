@@ -91,6 +91,7 @@ struct Options {
     std::string sound;         // driver | z80 | check (default: driver when the game's sound program is a known one)
     std::string video;         // board | check (docs/NATIVE_VIDEO.md; default: board)
     std::string stateSave, stateLoad; // FRAME:path
+    bool goOn = false;                // --continue
     uint64_t frames = 0;       // stop after this many (0: run on)
     uint64_t shotEvery = 0;
     uint64_t shotsFrom = 0; // --shots-from F: --shot-every's pictures from frame F only
@@ -204,6 +205,13 @@ struct Port {
     bool Screenshot();
     // The picture as it is, for the launcher's tile of the game (picture.png in the game's folder): on quitting
     void KeepPicture();
+    void KeepProgress();
+    // A line at the bottom for a moment
+    void Say(const std::string &what) {
+        shotSaid = what;
+        shotTicks = kSpeedTicks;
+    }
+    std::vector<uint8_t> eepromKept; // the settings memory as last written
     std::string shotSaid;
     int shotTicks = 0;
     // The Display page's Side art (side_art.h): the game's own pictures beside the picture. --make-side-art's run: the

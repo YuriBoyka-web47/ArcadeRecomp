@@ -62,6 +62,7 @@ inline constexpr Entry kPortuguese[] = {
     {"{} again to reset the game.", "{} de novo para reiniciar o jogo."},
     {"{}: back   {}: tab", "{}: voltar   {}: aba"},
     {"Up/Down: choose   Left/Right: change   {}: tab   {}: back   {}: close", "Cima/Baixo: escolher   Esquerda/Direita: mudar   {}: aba   {}: voltar   {}: fechar"},
+    {"Paused", "Em pausa"},
     {"Q/E or LB/RB", "Q/E ou LB/RB"},
     {"Backspace or B", "Backspace ou B"},
     {"Left/Right: the slot before or the next. Any other button: done.", "Esquerda/Direita: o slot anterior ou o próximo. Qualquer outro botão: pronto."},

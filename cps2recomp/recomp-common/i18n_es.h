@@ -84,6 +84,7 @@ inline constexpr Entry kSpanish[] = {
     {"Left/Right: through your favourites of {} alone. {} on the row above marks the one shown a favourite, or not.", "Izquierda/Derecha: solo por tus favoritos de {}. {} en la fila de arriba marca o desmarca como favorito el que se muestra."},
     {"Up/Down: choose   Left/Right or {}: change   {}: close", "Arriba/Abajo: elegir   Izquierda/Derecha o {}: cambiar   {}: cerrar"},
     {"Menu", "Menú"},
+    {"Paused", "En pausa"},
     {"{} of {}", "{} de {}"},
     {"Copy them", "Copiarlos"},
     {"Start afresh", "Empezar de cero"},
