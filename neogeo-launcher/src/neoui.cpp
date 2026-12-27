@@ -237,11 +237,11 @@ void Menu::input(int key)
         if (pg.sel < 0) break;
         Row &r = rows[(size_t)pg.sel];
         bool stepper = r.kind == ROW_CHOICE || r.kind == ROW_NUMBER;
-        if (key != K_OK && r.change && (stepper || r.kind == ROW_PAGE)) { ++did_.changed; r.change(key == K_LEFT ? -1 : 1); }
-        else if (key == K_RIGHT && r.kind == ROW_PAGE && r.activate) { ++did_.chosen; r.activate(); }   /* Right enters a page */
+        if (key != K_OK && r.change && (stepper || r.kind == ROW_PAGE)) { ++did_.done; r.change(key == K_LEFT ? -1 : 1); }
+        else if (key == K_RIGHT && r.kind == ROW_PAGE && r.activate) { ++did_.done; r.activate(); }   /* Right enters a page */
         else if (key == K_LEFT && !stepper && pages.size() > 1) pop();               /* Left goes back */
-        else if (key == K_OK && stepper && r.change) { ++did_.changed; r.change(1); }
-        else if (key == K_OK && r.activate) { ++did_.chosen; r.activate(); }
+        else if (key == K_OK && stepper && r.change) { ++did_.done; r.change(1); }
+        else if (key == K_OK && r.activate) { ++did_.done; r.activate(); }
         break;
     }
     default: break;
@@ -904,7 +904,7 @@ void Menu::draw_page(ImDrawList *dl, ImVec2 pos, ImVec2 size, const Style &st, f
     label(left, h - 26, 13, SECOND, fit_end(fr, type(13), help, (width - status_w - 20) * s));
 
     if (mouse && !pending && !act && io.MouseClicked[1] && can_back && over(pos, ImVec2(pos.x + size.x, pos.y + size.y))) pending = K_BACK;
-    if (act) { ++did_.keys; ++did_.changed; act(); ++revision_; }
+    if (act) { ++did_.keys; ++did_.done; act(); ++revision_; }
     else if (pending) input(pending);   /* may change the pages: nothing of them is used after */
 }
 

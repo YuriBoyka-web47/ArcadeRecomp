@@ -670,22 +670,17 @@ int ag_core_main(int argc, char **argv)
         }
         return 0;
     }
-    if (argc == 4 && !strcmp(argv[2], "sounds")) {   // --ag-core sounds folder: the launcher's own sounds as .wav files, for tests
-        for (int i = 0; i < ag::sfx::SOUNDS; i++) {
-            const auto s = (ag::sfx::Sound)i;
-            const std::vector<float> wave = ag::sfx::made(s);
-            float peak = 0;
-            double power = 0;
-            for (float x : wave) { peak = std::max(peak, std::fabs(x)); power += (double)x * x; }
-            std::vector<int16_t> pcm(wave.size());
-            for (size_t n = 0; n < wave.size(); n++) pcm[n] = (int16_t)std::lround(std::clamp(wave[n], -1.f, 1.f) * 32767);
-            const uint32_t bytes = (uint32_t)(pcm.size() * 2), head[] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00010001, 48000, 96000, 0x00100002, 0x61746164, bytes };
-            std::ofstream o(std::filesystem::u8path(std::string(argv[3]) + "/" + ag::sfx::name(s) + ".wav"), std::ios::binary);
-            o.write((const char *)head, sizeof head);
-            o.write((const char *)pcm.data(), bytes);
-            printf("%s\t%d ms\tpeak %.1f dB\taverage %.1f dB\t%s\n", ag::sfx::name(s), (int)(wave.size() / 48), 20 * std::log10(peak), 10 * std::log10(power / (double)wave.size()), o ? "written" : "NOT WRITTEN");
-        }
-        return 0;
+    if (argc == 4 && !strcmp(argv[2], "click")) {   // --ag-core click file.wav: the launcher's own sound, for tests
+        const std::vector<float> wave = ag::sfx::made();
+        std::vector<int16_t> pcm;
+        float peak = 0;
+        for (float x : wave) { peak = std::max(peak, std::fabs(x)); pcm.push_back((int16_t)std::lround(std::clamp(x, -1.f, 1.f) * 32767)); }
+        const uint32_t bytes = (uint32_t)(pcm.size() * 2), head[] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00010001, 48000, 96000, 0x00100002, 0x61746164, bytes };
+        std::ofstream o(fs::u8path(argv[3]), std::ios::binary);
+        o.write((const char *)head, sizeof head);
+        o.write((const char *)pcm.data(), bytes);
+        printf("click: %d ms, %.1f dB at most, %s\n", (int)(wave.size() / 48), 20 * std::log10(peak), o ? "written" : "NOT WRITTEN");
+        return o ? 0 : 1;
     }
     if (argc == 3 && !strcmp(argv[2], "engines")) {   // --ag-core engines: does each one of the table load from this package?
         int missing = 0;

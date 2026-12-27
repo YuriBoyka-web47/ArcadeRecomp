@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The launcher's own sounds (ArcadeRecomp): see ag_sfx.h
+// The launcher's own sound (ArcadeRecomp): see ag_sfx.h
 #include "ag_sfx.h"
 #include <SDL.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -16,41 +17,22 @@ namespace ag::sfx {
 namespace {
 constexpr int RATE = 48000;
 
-/* a note: when it begins and how long it rings (ms), its pitch at the start and at the end (Hz), how loud it is, and how
-   it is coloured: round (nearly a pure tone), warm (as an old arcade board's, without its edge) or a small bell */
-enum Colour { ROUND, WARM, BELL };
-struct Note { float at, ms, from, to, loud; Colour colour; };
-const std::vector<Note> &notes(Sound s)
-{
-    static const std::vector<Note> all[SOUNDS] = {
-        /* MOVE    */ { { 0, 26, 1320, 1180, .11f, ROUND } },
-        /* CHOOSE  */ { { 0, 60, 660, 660, .15f, WARM }, { 42, 120, 988, 988, .16f, WARM } },
-        /* BACK    */ { { 0, 55, 784, 784, .13f, WARM }, { 40, 110, 523, 523, .14f, WARM } },
-        /* CHANGE  */ { { 0, 40, 1047, 1175, .13f, WARM } },
-        /* START   */ { { 0, 110, 523, 523, .14f, WARM }, { 70, 110, 659, 659, .14f, WARM }, { 140, 110, 784, 784, .15f, WARM }, { 210, 380, 1047, 1047, .17f, BELL } },
-        /* DONE    */ { { 0, 220, 784, 784, .13f, BELL }, { 95, 420, 1175, 1175, .15f, BELL } },
-        /* PROBLEM */ { { 0, 90, 247, 233, .20f, WARM }, { 120, 150, 208, 196, .21f, WARM } },
-    };
-    return all[s];
-}
-
-struct Voice { const std::vector<float> *wave; size_t at; float loud; };
+struct Voice { size_t at; float loud; };
 struct Player {
     std::mutex lock;                       // everything below
     std::condition_variable wake;
     std::thread thread;
-    std::vector<std::pair<Sound, float>> asked;
+    std::vector<float> wave;               // the click
+    std::vector<float> asked;              // clicks to come: how loud each is
     std::vector<Voice> voices;             // what sounds now
-    std::vector<float> waves[SOUNDS];
     bool running = false, ending = false, leave = false, audio = false;
-    Uint32 last = 0, last_move = 0;        // when something was last asked for, and when the last MOVE
-    Uint32 no_audio = 0;                   // when SDL had no sound to give
-    FILE *notes = nullptr;                 // test: what was played, and when
+    Uint32 last = 0, no_audio = 0;         // when the last one was asked for; when SDL had no sound to give
+    FILE *notes = nullptr;                 // test: when there was a click
 };
 Player &player() { static Player *const p = new Player; return *p; }   /* (never taken down: its thread may outlive main) */
 std::atomic<bool> g_on{true};
 
-/* SDL asks for the next piece of sound: all that sounds, added up */
+/* SDL asks for the next piece of sound */
 void SDLCALL more(void *, Uint8 *out, int bytes)
 {
     float *to = (float *)out;
@@ -59,13 +41,11 @@ void SDLCALL more(void *, Uint8 *out, int bytes)
     Player &p = player();
     std::lock_guard<std::mutex> hold(p.lock);
     for (auto &v : p.voices)
-        for (int i = 0; i < frames && v.at < v.wave->size(); i++, v.at++) {
-            const float x = (*v.wave)[v.at] * v.loud;
-            to[2 * i] += x;
-            to[2 * i + 1] += x;
+        for (int i = 0; i < frames && v.at < p.wave.size(); i++, v.at++) {
+            to[2 * i] += p.wave[v.at] * v.loud;
+            to[2 * i + 1] += p.wave[v.at] * v.loud;
         }
-    p.voices.erase(std::remove_if(p.voices.begin(), p.voices.end(), [](const Voice &v) { return v.at >= v.wave->size(); }), p.voices.end());
-    for (int i = 0; i < 2 * frames; i++) to[i] = std::clamp(to[i], -.9f, .9f);
+    p.voices.erase(std::remove_if(p.voices.begin(), p.voices.end(), [&p](const Voice &v) { return v.at >= p.wave.size(); }), p.voices.end());
 }
 SDL_AudioDeviceID loudspeaker()
 {
@@ -85,6 +65,7 @@ void work()
     SDL_AudioDeviceID dev = 0;
     Uint32 failed = 0;                     // when there was no loudspeaker to be had
     std::unique_lock<std::mutex> hold(p.lock);
+    p.wave = made();
     while (!p.ending) {
         if (p.asked.empty()) {
             if (dev) p.wake.wait_for(hold, std::chrono::milliseconds(200)); else p.wake.wait(hold);
@@ -93,14 +74,13 @@ void work()
         if (!p.asked.empty()) {
             const auto now = std::move(p.asked);
             p.asked.clear();
-            hold.unlock();                 // (making a sound and getting the loudspeaker take a while: nobody waits for them)
-            for (const auto &one : now) if (p.waves[one.first].empty()) p.waves[one.first] = made(one.first);   // (only this thread makes them)
             if (!dev && (!failed || SDL_GetTicks() - failed > 5000)) {
+                hold.unlock();             // (this takes a while: nobody waits for it)
                 dev = loudspeaker();
                 failed = dev ? 0 : std::max<Uint32>(SDL_GetTicks(), 1);
+                hold.lock();
             }
-            hold.lock();
-            if (dev) for (const auto &one : now) p.voices.push_back({ &p.waves[one.first], 0, one.second });
+            if (dev) for (const float loud : now) p.voices.push_back({ 0, loud });
         } else if (dev && p.voices.empty() && (p.leave || SDL_GetTicks() - p.last > 15000)) {
             hold.unlock();
             SDL_Delay(60);                 // (what was handed over last is heard to its end)
@@ -115,42 +95,25 @@ void work()
 }
 }
 
-const char *name(Sound s)
+/* As when a small thing of wood is tapped: a few tones that are gone at once, so no tune is heard in it */
+std::vector<float> made()
 {
-    static const char *const names[SOUNDS] = { "move", "choose", "back", "change", "start", "done", "problem" };
-    return s >= 0 && s < SOUNDS ? names[s] : "?";
-}
-
-std::vector<float> made(Sound s)
-{
-    const auto &all = notes(s);
-    float end = 0;
-    for (const auto &n : all) end = std::max(end, n.at + n.ms);
-    std::vector<float> wave((size_t)(end * RATE / 1000) + 1);
-    const double two_pi = 6.283185307179586;
-    for (const auto &n : all) {
-        const size_t first = (size_t)(n.at * RATE / 1000), many = (size_t)(n.ms * RATE / 1000);
-        double phase = 0;
-        for (size_t i = 0; i < many && first + i < wave.size(); i++) {
-            const double t = (double)i / RATE, part = (double)i / (double)many, ms = t * 1000;
-            phase += two_pi * n.from * std::pow(n.to / n.from, part) / RATE;
-            double x = 0, fade = std::exp(-part * 4.5);
-            if (n.colour == ROUND) x = std::sin(phase) + .12 * std::sin(2 * phase);
-            else if (n.colour == WARM) x = .86 * std::sin(phase) + .20 * std::sin(3 * phase) + .07 * std::sin(5 * phase) + .10 * std::sin(2 * phase);
-            else x = .80 * std::sin(phase) + .30 * std::sin(2 * phase) * std::exp(-part * 4) + .22 * std::sin(2.76 * phase) * std::exp(-part * 9);
-            /* it begins and ends at nothing, without a click */
-            const double in = std::min(1.0, ms / 2.5), out = std::min(1.0, (n.ms - ms) / 6.0);
-            wave[first + i] += (float)(n.loud * x * fade * (in * in * (3 - 2 * in)) * std::max(0.0, out));
-        }
+    static const struct { double pitch, loud, gone; } tones[] = { { 940, 1, 4.2 }, { 1960, .32, 2.4 }, { 3270, .12, 1.2 } };   /* (Hz; of the whole; ms until little is left) */
+    std::vector<float> wave(RATE * 32 / 1000);
+    for (size_t i = 0; i < wave.size(); i++) {
+        const double ms = (double)i * 1000 / RATE, in = std::min(1.0, ms / .8), out = std::min(1.0, (32 - ms) / 8);
+        double x = 0;
+        for (const auto &t : tones) x += t.loud * std::sin(6.283185307179586 * t.pitch * ms / 1000) * std::exp(-ms / t.gone);
+        wave[i] = (float)(.115 * x * in * in * (3 - 2 * in) * out);
     }
     return wave;
 }
 
 void on(bool yes) { g_on = yes; }
 
-void play(Sound s)
+void click(bool leave)
 {
-    if (!g_on || s < 0 || s >= SOUNDS) return;
+    if (!g_on) return;
     Player &p = player();
     const Uint32 now = SDL_GetTicks();
     if (!p.audio) {   /* the first one: on the launcher's own thread, as SDL asks */
@@ -160,19 +123,15 @@ void play(Sound s)
     }
     std::lock_guard<std::mutex> hold(p.lock);
     if (p.ending) return;
-    float loud = 1;
-    if (s == MOVE) {   /* a direction that is held down: not more than twenty in a second, and softer */
-        if (p.last_move && now - p.last_move < 50) return;
-        if (p.last_move && now - p.last_move < 140) loud = .6f;
-        p.last_move = std::max<Uint32>(now, 1);
-    }
-    if (static const char *const file = getenv("NGL_GUI_TEST_SOUNDS"); file) {   /* test: what is played, and when */
+    const Uint32 since = p.last ? now - p.last : 1000;
+    p.leave = leave;
+    if (since < 60 && !leave) return;      /* a direction that is held down: not more than sixteen in a second, and softer */
+    p.last = std::max<Uint32>(now, 1);
+    if (static const char *const file = getenv("NGL_GUI_TEST_SOUNDS"); file) {   /* test: when there was a click */
         if (!p.notes) p.notes = fopen(file, "a");
-        if (p.notes) { fprintf(p.notes, "%u\t%s\n", (unsigned)now, name(s)); fflush(p.notes); }
+        if (p.notes) { fprintf(p.notes, "%u\tclick\n", (unsigned)now); fflush(p.notes); }
     }
-    p.asked.emplace_back(s, loud);
-    p.last = now;
-    p.leave = s == START;                  /* (a game comes now: it has the loudspeaker for itself) */
+    p.asked.push_back(since < 140 ? .5f : 1.f);
     if (!p.running) { p.running = true; p.thread = std::thread(work); }
     p.wake.notify_one();
 }
