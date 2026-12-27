@@ -1,10 +1,14 @@
 # Arcade Games development plan
 
-Version 3 · Alpha 4 · Windows x64 · Revision 1.7 · 26 December 2026
+Version 3 · Alpha 4 · Windows x64 · Revision 1.9 · 28 December 2026
 
-**New in revision 1.7**, a request from Ans to Yuri and Yuri's AI: [make the launcher better to use with a controller alone](#06--refine-the-launcher-pages).
+**New in revision 1.9**: 16 newer machines, among them PlayStation 2, Dreamcast, Saturn and DOS. That makes [42 machines and 31 engines](#in-the-launcher-now-42-machines-31-engines), and the list of [what is still to come](#still-to-come-easier-ones-first) is short. One question for Yuri is new: [the soft click in the menus](#a-question-to-yuri-the-sound-of-the-menus), keep it or take it out?
 
-**New in revision 1.6**, at the end, added by Ans and waiting for Yuri's review: [every machine in one launcher](#every-machine-in-one-launcher), [the main goal, one engine for every game](#the-main-goal-one-engine-for-every-game), the [speed plan](#speed-plan) and the [size plan](#size-plan). The chapters before them are revision 1.5 as Yuri wrote it, but for that one request. How far the work has come since then is in [STATUS.md](STATUS.md).
+**Revision 1.8 is on another branch**, with PSP, a controller for each player, a lobby and more online play. It comes as the next pull request.
+
+**The request of revision 1.7 is done on that branch**, please do not build it a second time: [the launcher with a controller alone](#06--refine-the-launcher-pages).
+
+**New in revision 1.6**, at the end, added by Ans and waiting for Yuri's review: [every machine in one launcher](#every-machine-in-one-launcher), [the main goal, one engine for every game](#the-main-goal-one-engine-for-every-game), the [speed plan](#speed-plan) and the [size plan](#size-plan). The chapters before them are revision 1.5 as Yuri wrote it, but for that request and that question. How far the work has come since then is in [STATUS.md](STATUS.md).
 
 ## Start here: build once, play again
 
@@ -181,7 +185,13 @@ out=$(mktemp -d) && g++ -std=c++17 scripts/test_discovery.cpp -o "$out/test"
 
 **Controller navigation (added by Ans in revision 1.7).** A request to Yuri and Yuri's AI: please improve how the launcher is moved through with a controller alone, wherever it can be made better. That is the library with its filters and its search, a game's page, Add games, Settings, Rooms, Profile and every window that pops up. The focus should always be easy to see and never get lost, and the same button should select and the same one go back on every page. A test for it: put keyboard and mouse away, then find a game, play it, come back, add a game, change a setting and quit. Note what could not be done with the controller alone. Which controller or keyboard belongs to which player is separate work that Ans is doing: leave that part as it is.
 
+**Done since then**, on the branch that comes next, and tried with simulated PlayStation and Xbox controllers. Please do not build it a second time.
+
 **Rooms, Settings and More (06, 07, 08, 10).** Retain host/join separation and public review. Refine layouts and controller focus. Retest autosave and search across General, Game Library, Display, Audio, Controls, Online, Gameplay and About. Check tools, shortcuts, updates, quit confirmation and credits.
+
+#### A question to Yuri: the sound of the menus
+
+Since revision 1.9 the launcher makes one soft, short click when a button is pressed or the selection moves. It is the same click everywhere, 32 milliseconds long and quiet. It can be switched off under Settings, Audio, "Menu sounds", and the launcher remembers that. Ans is not sure about it. **Yuri, please listen to it and decide: keep it, keep it but switched off at first, or take it out?** All of it is in `ag_sfx.cpp` and a few lines of `gui.cpp`, so taking it out is quick.
 
 ### 08 / After online testing (09)
 
@@ -213,7 +223,7 @@ Review the branch, merge into `main` after approval and retest the exact release
 
 > Added in revision 1.6. The easy machines came first and are done. "Easy" and "hard" are about playing on one PC: online play needs work and tests of its own for each engine.
 
-### In the launcher now: 26 machines, 17 engines
+### In the launcher now: 42 machines, 31 engines
 
 | Machines | Engine | How it runs |
 |---|---|---|
@@ -230,29 +240,40 @@ Review the branch, merge into `main` after approval and retest the exact release
 | PC Engine | Beetle PCE | a library in our player, new |
 | Atari 2600 | Stella | a library in our player, new |
 | Atari 7800 | ProSystem | a library in our player, new |
+| Atari Lynx | Handy | a library in our player, new in 1.9 |
+| Atari Jaguar | Virtual Jaguar | a library in our player, new in 1.9 |
+| ColecoVision | Gearcoleco | a library in our player, new in 1.9. Needs the player's own BIOS |
+| Vectrex | vecx | a library in our player, new in 1.9. Needs the player's own BIOS |
+| Virtual Boy | Beetle VB | a library in our player, new in 1.9 |
+| Pokémon mini | PokeMini | a library in our player, new in 1.9 |
+| Game & Watch | GW | a library in our player, new in 1.9 |
+| Sega 32X | BlastEm, as for the Mega Drive | a library in our player, new in 1.9. Needs the player's own BIOS |
+| Sega CD | ClownMDEmu | a library in our player, new in 1.9 |
+| Sega Saturn | Yabause | a library in our player, new in 1.9 |
+| PC Engine CD | Beetle PCE, as for the PC Engine | a library in our player, new in 1.9. Needs the player's own system card |
+| DOS | DOSBox Pure | a library in our player, new in 1.9 |
 | Other arcade games | MAME | a separate program |
 | Wii, GameCube | Dolphin | a separate program |
 | Nintendo 64 | RMG | a separate program |
 | Nintendo DS | melonDS | a separate program |
+| Dreamcast | Flycast | a separate program, new in 1.9 |
+| PlayStation 2 | PCSX2 | a separate program, new in 1.9. Needs the player's own BIOS |
+| Adventure games | ScummVM | a separate program, new in 1.9 |
+| MSX | openMSX | a separate program, new in 1.9 |
 
-The ten new engines need no BIOS for games on cartridges. All 16 new machines were tried with free games only: [ENGINES.md](ENGINES.md) has the results, versions and licences. What was played on the others is in [STATUS.md](STATUS.md); no Wii game was tried yet.
+No BIOS is in the package. Where one is needed the launcher names the file, and the player adds their own like a game. The older consoles were tried with free games only: [ENGINES.md](ENGINES.md) has the results, versions and licences. What was played on the others is in [STATUS.md](STATUS.md). Not played yet: a Wii game and a Game & Watch one, because we have none, and games for the 32X and the PC Engine CD, because nobody here has their system files. The free test disc for the Sega CD stays on its engine's loading screen.
+
+**Four of them came as separate programs,** against the rule below that a new machine is a library. Dreamcast and PlayStation 2 need 3D pictures; adventure games and MSX need whole folders of files. Our player can do neither yet. They play now, and they become libraries in M3 or after it.
 
 ### Still to come, easier ones first
 
 | Machine | Engine | How hard | What it needs |
 |---|---|---|---|
-| Virtual Boy, Atari Lynx, ColecoVision, Vectrex, Game & Watch, Pokémon mini, MSX, Jaguar | one small engine each | probably easy | not looked at closely yet; some need a BIOS |
-| PC Engine CD | Beetle PCE, already in | medium | the player's own BIOS file; disc images |
-| Sega CD and 32X | BlastEm, already in | medium | the player's own BIOS files; disc images |
-| PSP | PPSSPP | medium | 3D pictures in the player. Being worked on. Revision 1.5 put PSP on hold: Yuri decides when it goes in |
-| Dreamcast, NAOMI, Atomiswave | Flycast | medium | 3D pictures; a BIOS for the arcade games |
-| Adventure games | ScummVM | medium | games are folders, not files; the mouse |
-| DOS games | DOSBox Pure | hard | keyboard and mouse games; a setup for each game |
+| PSP | PPSSPP | done on the branch that comes next | Yuri decides whether it stays: revision 1.5 put PSP on hold |
+| NAOMI, NAOMI 2, System SP, Atomiswave (arcade) | Flycast, already in | medium | the BIOS of the arcade board; a tester who has such a game. Prepared on the branch that comes next |
 | Commodore 64 | VICE | hard | a keyboard on the screen; tapes and disks |
 | Amiga | PUAE | hard | the player's own Kickstart file; several disks; the mouse |
-| Sega Saturn | Beetle Saturn | hard | BIOS, a strong PC, games on several discs |
 | Sega Model 3 | Supermodel | hard | 3D pictures; wheels and light guns |
-| PlayStation 2 | PCSX2 | hard | BIOS and a strong PC |
 | 3DO | Opera | not possible now | its licence forbids commercial use, ours allows it |
 
 ### Rules for a new machine
@@ -267,15 +288,15 @@ The ten new engines need no BIOS for games on cartridges. All 16 new machines we
 
 ## The main goal: one engine for every game
 
-> Today a game opens in one of seven ways: our Neo Geo player, our Capcom player, our player for libraries, or one of four separate programs with windows, menus and keys of their own. The goal is one Arcade Games engine: every game opens in the same window with the same menu, keys, saved games and online play.
+> Today a game opens in one of eleven ways: our Neo Geo player, our Capcom player, our player for libraries, or one of eight separate programs with menus and settings of their own. The goal is one Arcade Games engine: every game opens in the same window with the same menu, keys, saved games and online play.
 
 ### What "one engine" means
 
-**One player.** Window, picture, sound, controllers, F1 menu, saving, Continue, pictures for the library and online play are written once. That player exists: it is `ag_core.cpp`, and 11 of the 17 engines already run in it.
+**One player.** Window, picture, sound, controllers, F1 menu, saving, Continue, pictures for the library and online play are written once. That player exists: it is `ag_core.cpp`, and 21 of the 31 engines already run in it.
 
 **One plug.** Each engine is connected through the same small interface, libretro's. It says: start this game, run one picture, here are the buttons, save, load.
 
-**One part for each machine.** The code that imitates a console's chips stays a part of its own behind that plug. Mixing the code of 17 projects into one would only add faults, and their updates could no longer be taken over. The player of the game never sees the parts.
+**One part for each machine.** The code that imitates a console's chips stays a part of its own behind that plug. Mixing the code of 31 projects into one would only add faults, and their updates could no longer be taken over. The player of the game never sees the parts.
 
 **One list.** `ag_machines.cpp` says for each machine: its name, its files, its engine, its buttons. Adding a machine is one line there and one library.
 
@@ -294,7 +315,7 @@ Each step is one pull request. After each one everything that worked still works
 | M7 | One online play for all machines: the same rooms, codes and match service | online code written twice |
 | M8 | Clean up: one place for settings and saved games; old saved games are carried over | everything that is left twice |
 
-**The order.** The Capcom half of M6 first: it waits for nothing and makes the package smaller by more than any other step. Then M3, because PSP is being worked on already. Then M2, M4 and M5, and the Neo Geo half of M6. M7 grows with them: each engine gets its online test when it is in the player. M8 is last. New machines from the list above can come in between, as libraries from the start.
+**The order.** The Capcom half of M6 first: it waits for nothing and makes the package smaller by more than any other step. Then M3, because Dreamcast and PSP wait for it. Then M2, M4 and M5, and the Neo Geo half of M6. M7 grows with them: each engine gets its online test when it is in the player. M8 is last. New machines from the list above can come in between, as libraries from the start.
 
 ### Online for every machine
 
@@ -342,7 +363,7 @@ The launcher and the small engines are fast enough today. But the free games we 
 
 ## Size plan
 
-> With the older consoles in it the package is a ZIP of 391 MB, and 1 GB unpacked. Much of that is the same code several times. The aim is under 150 MB with every machine still in it.
+> With the older consoles in it the package was a ZIP of 391 MB, and 1 GB unpacked; with the newer machines it is 582 MB and 1.4 GB. Much of that is the same code several times. The aim of the steps below was under 150 MB with the machines of 26 December; what the newer ones add is in [ENGINES.md](ENGINES.md#how-big-the-package-is).
 
 ### Where the size is
 
@@ -374,7 +395,7 @@ With Z1, Z2, Z3 and Z5 the ZIP is about 140 MB, even if MAME stays as it is. Z6 
 
 ### Keeping it small
 
-**A table and a limit.** `stage_pilot.sh` prints how big each part is and stops when the ZIP is over its limit: 400 MB now. The limit goes down after each step. Raising it is a decision, with the reason in the pull request.
+**A table and a limit.** `stage_pilot.sh` prints how big each part is and stops when the ZIP is over its limit: 600 MB now, 400 MB before the newer machines. The limit goes down after each step. Raising it is a decision, with the reason in the pull request.
 
 **Nothing twice.** One copy of each library in the package. Unused parts of an engine are left out of its build and of its source: that took the sources of the ten new engines from 33 to 8 MB.
 

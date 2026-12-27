@@ -1,6 +1,6 @@
 # Add a game and play: test results
 
-25 and 26 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. Where to get the free games: TESTING-GUIDE.md. "Played" means coin, start and play with keys.
+25 to 27 December 2026, Windows 11 Pro, build 26300. All runs hidden, on one PC. Where to get the free games: TESTING-GUIDE.md. "Played" means coin, start and play with keys.
 
 | Game | File | Added with | Played | Saves | Online |
 |---|---|---|---|---|---|
@@ -52,6 +52,23 @@ was started with `-video gdi`.
 No Wii game and no real GameCube or PlayStation disc was tried: we have none.
 
 The other 58 Capcom games were built and load. We have no copy of them, so nobody has played them here; online stays off for them.
+
+The newer machines, and games known by what is in the file (26 and 27 December). Nothing was heard, and the desktop of the tests was
+hidden:
+
+| Case | Result |
+|---|---|
+| Lynx, Jaguar, Virtual Boy, Vectrex, Pokémon mini, 15 free games: start, picture, sound, a saved game comes back exactly, Continue | pass. "Mainframe" (Pokémon mini) follows the PC's clock, so no two runs are the same |
+| ColecoVision, a game with a free replacement of its BIOS: start, picture, sound, a saved game comes back exactly, Continue | pass |
+| Saturn: Disasteroids, Twelve Snakes, as `.cue` and `.chd` | they start, save and go on; a picture may come one earlier or later than before |
+| Sega CD: 240p Test Suite, hazzaMCD | fail: the engine's own loading screen stays |
+| DOS: SkyRoads, Jetpack, Kazugrid, God of Thunder: keys, saving, Continue | pass |
+| Dreamcast: Volgarr. PlayStation 2: Xump. MSX: Triton. Play, close, Continue, close | pass |
+| Adventure game: Drascula. Play, close | pass |
+| A disc in a ZIP, a RAR and a file that unpacks itself: known, named, unpacked once, played | pass: an arcade set and a PlayStation 2 disc of 4 GB |
+| The same, cut short, damaged or with a password | nothing is added and the launcher says why |
+| The launcher is closed, or the game taken off the list, while a disc is unpacked | nothing half-done is left |
+| The menu sound: each kind of action, off, off after a restart, no loudspeaker | pass |
 
 ## What was checked
 

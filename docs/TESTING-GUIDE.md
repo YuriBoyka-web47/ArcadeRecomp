@@ -45,7 +45,25 @@ prepared at their first Play). That took under a minute here. After that a game 
 | PC Engine | three small sample programs | https://github.com/yhzmr442/P.C.Engine |
 | Atari 2600 | 2048, Berta and Butterflies | https://github.com/unwiredben/2048-2600, https://github.com/vandalton/BertaAndButterflies/releases |
 
-Developers get all 38 test files at once with `bash scripts/get_free_games.sh "/a/new/folder"`.
+**Games of the newer machines.** Free too, and played here:
+
+| Machine | Game | Where |
+|---|---|---|
+| Atari Lynx | Cracky, Mazy 2, TreeJumper | http://inufuto.web.fc2.com, https://github.com/OldAtAtari/TreeJumper |
+| Atari Jaguar | Downfall, 2048, Jag Ball | https://reboot-games.com, https://github.com/toarnold/jag2048, https://github.com/42Bastian/JaguarDemos |
+| Virtual Boy | VUEngine Platformer Demo, SPONG, Virtual Breakout | https://github.com/VUEngine, https://github.com/czarh85/virtual-breakout |
+| Vectrex (needs your own system file) | E-SRG, Croc and Doc | https://github.com/emmulator/vectrex-e-srg/releases, https://github.com/albrechu/CrocNDoc/releases |
+| Pokémon mini | Controller Test, Mini Cookie | https://github.com/gus33000/pokemon-mini-controller-test/releases, http://sebastianmihai.com |
+| Saturn | Disasteroids, Twelve Snakes | https://github.com/slinga-homebrew/Disasteroids/releases, https://github.com/slinga-homebrew/Twelve-Snakes/releases. The ZIP of Disasteroids has no music: put the four `.WAV` files of https://github.com/slinga-homebrew/Disasteroids beside its `.cue`, or it does not start |
+| DOS | SkyRoads, Jetpack, Kazugrid | http://www.bluemoon.ee/history/skyroads, https://www.adeptsoftware.com/jetpack, https://mateusz.fr/kazugrid |
+| Dreamcast | Volgarr the Viking | http://volgarr.rkd.zone |
+| PlayStation 2 (needs your own system file) | Xump, Fruit'Y | https://www.retroguru.com/xump, https://www.retroguru.com/fruity |
+| Adventure games | Beneath a Steel Sky, Drascula, Flight of the Amazon Queen, Lure of the Temptress | https://www.scummvm.org/games |
+| MSX | Triton, Westen House, XRacing, XSpelunker, Transball | https://github.com/santiontanon |
+
+Not played: 32X, PC Engine CD, Game & Watch. A Sega CD test disc stays on its loading screen.
+
+Developers get the files of the cartridge machines and DOS at once with `bash scripts/get_free_games.sh "/a/new/folder"`.
 
 **Capcom games:** we know of no free ones. Please test with the ZIPs you already own. We played `dino`, `ffight`, `sfa`,
 `sfa3u` and `punisheru`. The other 58 Capcom games in the package were only built and loaded, so your copies of those
@@ -65,6 +83,8 @@ Note pass, fail or not tested for each.
    to attack).
 7. **Three or four at one PC:** players 3 and 4 need controllers. Cadillacs seats three; for four, set Players on its
    board page (F1).
+8. **The sound of the menus:** the launcher makes a soft click when you move or choose. Settings, Audio, "Menu sounds" turns it
+   off. Please say whether you like it: it may go again.
 
 ## Games of other machines
 
@@ -83,6 +103,17 @@ Everything that plays them is in the package. Nothing is downloaded: you only ad
   Neo Geo Pocket, WonderSwan, PC Engine, Atari 2600 and 7800): add the game's file, also in a ZIP. No BIOS. F1, F5, F9 and
   Continue are the same as in our own games, and F1, Controls, names every button. We had free games only, so **your own
   cartridge games tell us most**: please note the game, whether picture and sound are right, and whether it saves.
+- **Atari Lynx and Jaguar, ColecoVision, Vectrex, Virtual Boy, Pokémon mini, Game & Watch, 32X:** the game's file, also in a ZIP. F1,
+  F5, F9 and Continue are the same as in our own games.
+- **Saturn, Sega CD, PC Engine CD:** the disc image, `.cue` with its files, or `.chd`. The same keys.
+- **DOS:** the game's ZIP, as it is. The keys are the PC's own, so the menu is on F12.
+- **Dreamcast** (`.cdi`, `.gdi`), **PlayStation 2** (`.iso`), **adventure games** (the game's folder, or a ZIP of it) and **MSX** (`.rom`, `.mx1`,
+  `.mx2`) open in programs of their own: Flycast, PCSX2, ScummVM and openMSX. F5 and F9 save and load; in ScummVM the menu is on
+  Ctrl+F5.
+- **Your own system file** is needed for ColecoVision, Vectrex, 32X, PC Engine CD and PlayStation 2. Add it like a game: the
+  launcher knows it by its contents. Without it the game waits under "Missing" and says which file it needs.
+- **Downloads as they are:** a disc or an arcade set in a ZIP, RAR, 7z or a file that unpacks itself can be added without unpacking it.
+  Please note any that the launcher does not know, or names wrongly.
 - The keys of each are in `READ ME FIRST.txt`. None of these machines is online here.
 
 ## Online, with two PCs

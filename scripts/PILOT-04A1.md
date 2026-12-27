@@ -84,7 +84,8 @@ the build, a listed file is missing, a needed DLL is not listed, or a private
 path is in a file. The ZIP is unpacked and run again before it gets its name.
 The same input gives the same ZIP. It is for testers only: never commit it.
 At the end it prints how big each part is, and stops when the ZIP is over the
-limit written at its top (400 MB). Raise that only on purpose: the plan wants
+limit written at its top (600 MB; it was 400 before the 16 newer machines came
+in: docs/ENGINES.md has the table). Raise that only on purpose: the plan wants
 it to go down.
 
 Then unpack it and run the repeat-play and bad-input tests. They need only
