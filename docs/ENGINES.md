@@ -89,6 +89,22 @@ It takes each engine at the commit written in the script, leaves out what is not
 but Windows, and keeps its licences and its source for the package. `pilot_04a1.sh` stops when one is missing.
 `arcade-launcher.exe --ag-core engines` loads every engine of the package and names its version.
 
+## How big the package is
+
+`stage_pilot.sh` stops when the ZIP is bigger than `AG_PACKAGE_MB`: 600 MB now, 400 MB before. The 200 MB more are for
+four programs of their own and ten more engines of our player:
+
+| Part | In the ZIP | Unpacked |
+|---|---|---|
+| ScummVM 2026.4.0: adventure games | 119 MB | 201 MB |
+| PCSX2 2.8.2: PlayStation 2, without its updater | 40 MB | 113 MB |
+| Flycast 2.7: Dreamcast | 9 MB | 21 MB |
+| openMSX 22.0: MSX | 8 MB | 19 MB |
+| Ten more engines for consoles and DOS, with their sources | 14 MB | 22 MB |
+
+Measured before packing; `stage_pilot.sh` prints the real table. A machine that moves from a program of its own into our
+player takes its program out of the package again: that is the way down.
+
 ## Add a machine
 
 1. **Licence.** Read the engine's own files. All its parts must fit GPL-3.0, also for commercial use. If not, stop here.

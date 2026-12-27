@@ -328,7 +328,12 @@ Asked ask(const std::string &dir, const std::atomic<bool> *stop, std::vector<Rec
     }
     plat_free(p);
     if (!done) return stop && *stop ? Asked::Stopped : Asked::Failed;   /* (a minute was not enough) */
-    if (code) return Asked::Failed;
+    /* ScummVM 2026.4.0 can end with Windows' error "the heap is damaged" (0xC0000374) after it has written its answer:
+       on the PC it was found on, always when the list of folders Windows searches (PATH) is short, as on a PC without
+       developer tools, and never when it is long. The answer is the same then, byte for byte. So this one error is an
+       answer when a game is in it; with no game in it the folder is asked again another time. */
+    const bool damaged = (unsigned)code == 0xC0000374u;
+    if (code && !damaged) return Asked::Failed;
     /* what it wrote: its settings, with a part for each game it found (none: no file) */
     std::ifstream in(fs::u8path(ini), std::ios::binary);
     std::string line;
@@ -351,7 +356,7 @@ Asked ask(const std::string &dir, const std::atomic<bool> *stop, std::vector<Rec
         else if (k == "guioptions") r.options = v;
     }
     close();
-    return Asked::Yes;
+    return damaged && out.empty() ? Asked::Failed : Asked::Yes;
 }
 
 /* where a ZIP's files are put: a folder of the launcher's own */

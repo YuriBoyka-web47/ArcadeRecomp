@@ -2,7 +2,7 @@
 # Developer build only. Run with bash from the Version 3 Source checkout. Builds the games of pilot_titles.txt.
 # and what prepares Neo Geo games (Python from UCRT64, TinyCC from scripts/build_tcc.sh), so that both kinds play. What
 # plays PlayStation games (scripts/build_ps1.sh), the older consoles (scripts/build_cores.sh), other arcade games, Wii,
-# GameCube, Nintendo 64 and DS (scripts/get_engines.sh) goes in too.
+# GameCube, Nintendo 64 and DS, Dreamcast, PlayStation 2, adventure games and MSX (scripts/get_engines.sh) goes in too.
 # A first build of every game takes about an hour. --continue goes on in an earlier build folder: only what changed is
 # built again. --repack builds nothing.
 #   bash scripts/pilot_04a1.sh [--continue Build-04A1-XXXXXX | --repack Pilot-04A1-XXXXXX] ["/absolute/dino.zip"] ["/absolute/ffight.zip"] ["sfa3=/absolute/sfa3u.zip"]
@@ -30,7 +30,9 @@ for core in $(sed -nE 's/.*"([a-z_]+_libretro\.dll)".*/\1/p' $neo/src/ag_machine
 done
 [[ -d $cores/licenses && -d $cores/source ]] || die "The engines of the older consoles have no licences or source: run bash scripts/build_cores.sh."
 engines=$neo/engines
-[[ -s $engines/mame/mame.exe && -s $engines/mame/arcade-games.tsv && -s $engines/dolphin/Dolphin.exe && -s $engines/n64/RMG.exe && -s $engines/nds/melonDS.exe ]] || die "The engines are not all there: run bash scripts/get_engines.sh once."
+[[ -s $engines/mame/mame.exe && -s $engines/mame/arcade-games.tsv && -s $engines/dolphin/Dolphin.exe && -s $engines/n64/RMG.exe && -s $engines/nds/melonDS.exe &&
+   -s $engines/dc/flycast.exe && -s $engines/ps2/pcsx2-qt.exe && -s $engines/scummvm/scummvm.exe && -s $engines/scummvm/adventure-files.tsv && -s $engines/msx/openmsx.exe ]] ||
+    die "The engines are not all there: run bash scripts/get_engines.sh once (after a newer get_engines.sh: delete $engines first)."
 python=
 for lib in "${bin%/bin}"/lib/python3.*; do [[ -s $bin/lib${lib##*/}.dll && -s $bin/python.exe ]] && python=$lib; done
 [[ -n $python ]] || die "Install mingw-w64-ucrt-x86_64-python in UCRT64."
@@ -135,10 +137,11 @@ cp "$ps1/pcsx_rearmed_libretro.dll" "$stage/cores/"
 cp "$ps1/COPYING" "$stage/licenses/pcsx_rearmed-COPYING.txt"
 cp "$ps1/lightning-COPYING.LESSER" "$stage/licenses/lightning-COPYING.LESSER.txt"
 cp "$ps1/lightrec-COPYING" "$stage/licenses/lightrec-COPYING.txt"
-# The older consoles: ten parts of the same kind, with the same plug
+# The older consoles and DOS: twenty parts of the same kind, with the same plug
 cp "$cores/"*_libretro.dll "$stage/cores/"
 cp -r "$cores/licenses" "$stage/licenses/cores"
-# Other arcade games, Wii, GameCube, Nintendo 64 and DS: programs of their own, unchanged, which the launcher starts
+# Other arcade games, Wii, GameCube, Nintendo 64 and DS, Dreamcast, PlayStation 2, adventure games and MSX: programs of
+# their own, unchanged, which the launcher starts
 cp -r "$engines" "$stage/engines"
 # Python: without its tests, tools and the modules that need more libraries; no compiled files, which hold paths
 v=${python##*/}
@@ -211,10 +214,13 @@ engines_start() {
     local f; for f in Dolphin.exe Qt6Core.dll QtPlugins/platforms/qwindows.dll Sys msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
         [[ -e engines/dolphin/$f ]] || die "Dolphin has no $f in $PWD"
     done
-    for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} nds/melonDS.exe; do
+    for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} nds/melonDS.exe \
+             dc/{flycast.exe,COPYING-GPL-2.0.txt} ps2/{pcsx2-qt.exe,Qt6Core.dll,QtPlugins/platforms/qwindows.dll,resources,docs/GPL.html,msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll} \
+             scummvm/{scummvm.exe,adventure-files.tsv,COPYING.txt} msx/{openmsx.exe,share/machines,doc/GPL.txt}; do
         [[ -e engines/$f ]] || die "No engines/$f in $PWD"
     done
-    echo "PASS: MAME starts, Dolphin, RMG and melonDS are whole."
+    [[ ! -e engines/ps2/updater.exe ]] || die "PCSX2's updater is in $PWD"
+    echo "PASS: MAME starts; Dolphin, RMG, melonDS, Flycast, PCSX2, ScummVM and openMSX are whole."
 }
 # every engine the launcher's table names loads from the package itself
 cores_load() {

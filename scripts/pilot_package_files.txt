@@ -41,7 +41,18 @@ pilot | cores/mednafen_wswan_libretro.dll | cores/mednafen_wswan_libretro.dll
 pilot | cores/mednafen_pce_libretro.dll | cores/mednafen_pce_libretro.dll
 pilot | cores/stella_libretro.dll | cores/stella_libretro.dll
 pilot | cores/prosystem_libretro.dll | cores/prosystem_libretro.dll
-# What plays other arcade games, Wii, GameCube, Nintendo 64 and Nintendo DS: programs of their own, each with its licence in its folder
+pilot | cores/handy_libretro.dll | cores/handy_libretro.dll
+pilot | cores/virtualjaguar_libretro.dll | cores/virtualjaguar_libretro.dll
+pilot | cores/gearcoleco_libretro.dll | cores/gearcoleco_libretro.dll
+pilot | cores/vecx_libretro.dll | cores/vecx_libretro.dll
+pilot | cores/mednafen_vb_libretro.dll | cores/mednafen_vb_libretro.dll
+pilot | cores/pokemini_libretro.dll | cores/pokemini_libretro.dll
+pilot | cores/gw_libretro.dll | cores/gw_libretro.dll
+pilot | cores/clownmdemu_libretro.dll | cores/clownmdemu_libretro.dll
+pilot | cores/yabause_libretro.dll | cores/yabause_libretro.dll
+pilot | cores/dosbox_pure_libretro.dll | cores/dosbox_pure_libretro.dll
+# What plays other arcade games, Wii, GameCube, Nintendo 64, Nintendo DS, Dreamcast, PlayStation 2, adventure games and MSX:
+# programs of their own, each with its licence in its folder
 tree | engines | engines
 # For the tester
 repo | scripts/PILOT-TESTER.txt | READ ME FIRST.txt
@@ -90,6 +101,8 @@ pilot | source-deps/switchres-2.2.2.tar.gz | source/switchres-2.2.2.tar.gz
 # How this package was made
 repo | scripts/pilot_04a1.sh | source/packaging/pilot_04a1.sh
 repo | scripts/get_engines.sh | source/packaging/get_engines.sh
+repo | scripts/mame_list.py | source/packaging/mame_list.py
+repo | scripts/scummvm_list.py | source/packaging/scummvm_list.py
 repo | scripts/build_cores.sh | source/packaging/build_cores.sh
 repo | scripts/stage_pilot.sh | source/packaging/stage_pilot.sh
 repo | scripts/pilot_package_files.txt | source/packaging/pilot_package_files.txt

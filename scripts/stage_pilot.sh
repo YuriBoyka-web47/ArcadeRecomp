@@ -10,7 +10,7 @@ set -euo pipefail
 die() { echo "STOP: $*" >&2; exit 1; }
 # The ZIP may not be bigger than this many MB. Raise it only on purpose, and write in docs/ENGINES.md what the new MB are for;
 # lower it after every step that makes the package smaller.
-most=${AG_PACKAGE_MB:-400}
+most=${AG_PACKAGE_MB:-600}
 [[ $most =~ ^[0-9]+$ ]] || die "AG_PACKAGE_MB is a number of MB."
 [[ ${MSYSTEM:-} == UCRT64 ]] || die "Use MSYS2 UCRT64."
 cd -P "$(dirname "$0")/.."
@@ -88,7 +88,7 @@ if [[ -n ${AG_ONLINE_SERVICE:-} ]]; then
     cp "$AG_ONLINE_SERVICE" "$root/online_service.txt"
 fi
 
-for f in python/python.exe tcc/tcc.exe tcc/libtcc.dll src/recomp_rt.h engines/mame/arcade-games.tsv; do [[ -s "$root/$f" ]] || die "Missing file: $f"; done
+for f in python/python.exe tcc/tcc.exe tcc/libtcc.dll src/recomp_rt.h engines/mame/arcade-games.tsv engines/scummvm/adventure-files.tsv; do [[ -s "$root/$f" ]] || die "Missing file: $f"; done
 
 # Every library in the pilot must be on the list too: pilot_04a1.sh followed the imports.
 while IFS= read -r dll; do
@@ -129,7 +129,8 @@ rm -r -- "$root"
 try="$out/checked copy"
 python3 -m zipfile -e "$out/$name.unchecked" "$try"
 cd "$try/ArcadeLauncher"
-programs=(engines/mame/mame.exe engines/dolphin/Dolphin.exe engines/n64/RMG.exe engines/nds/melonDS.exe arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe)
+programs=(engines/mame/mame.exe engines/dolphin/Dolphin.exe engines/n64/RMG.exe engines/nds/melonDS.exe engines/dc/flycast.exe engines/ps2/pcsx2-qt.exe
+          engines/scummvm/scummvm.exe engines/msx/openmsx.exe arcade-launcher.exe m68krecomp.exe python/python.exe tcc/tcc.exe)
 for f in "${programs[@]}"; do [[ -s $f ]] || die "No $f in the package."; done
 chmod +x "${programs[@]}"
 # What prepares a Neo Geo game must start there too: the translator, Python and TinyCC, each without the developer's PATH.
@@ -147,10 +148,13 @@ PATH="$windows/System32:$windows" ./engines/mame/mame.exe -listfull pacman | gre
 for f in Dolphin.exe Qt6Core.dll QtPlugins/platforms/qwindows.dll Sys msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
     [[ -e engines/dolphin/$f ]] || die "The packed Dolphin has no $f."
 done
-for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} nds/melonDS.exe; do
+for f in n64/{RMG.exe,portable.txt,Core/mupen64plus.dll,Plugin/GFX/mupen64plus-video-GLideN64.dll,Plugin/Input/RMG-Input.dll,platforms/qwindows.dll} nds/melonDS.exe \
+         dc/{flycast.exe,COPYING-GPL-2.0.txt} ps2/{pcsx2-qt.exe,Qt6Core.dll,QtPlugins/platforms/qwindows.dll,resources,docs/GPL.html,msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll} \
+         scummvm/{scummvm.exe,adventure-files.tsv,COPYING.txt} msx/{openmsx.exe,share/machines,doc/GPL.txt}; do
     [[ -e engines/$f ]] || die "No engines/$f in the package."
 done
-echo "PASS: the packed MAME starts; the packed Dolphin, RMG and melonDS are whole."
+[[ ! -e engines/ps2/updater.exe ]] || die "PCSX2's updater is in the package."
+echo "PASS: the packed MAME starts; the packed Dolphin, RMG, melonDS, Flycast, PCSX2, ScummVM and openMSX are whole."
 said=$(PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-core engines < /dev/null 2>&1) && grep -q '^OK ' <<< "$said" || die "An engine in cores does not load from the package: $said"
 echo "PASS: $(grep -c '^OK ' <<< "$said") packed engines in cores load."
 run() { PATH="$windows/System32:$windows" ./arcade-launcher.exe --ag-cps "$@"; }
