@@ -375,7 +375,12 @@ static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
         SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
         nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
         out = nul;
+    } else if (out && (flags & PLAT_ERR_NULL)) {
+        SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+        nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
     }
+    HANDLE both[2] = { out, nul };   /* (what the child may inherit: its output, and where its errors go when that is another place) */
+    const bool apart = out && out != nul && nul != INVALID_HANDLE_VALUE;
     /* the child inherits exactly its output handle: with several processes started at the same time
        (the library's id workers), inheriting every inheritable handle would hand one child the write end
        of another one's pipe, and that pipe would not end with its own child */
@@ -383,12 +388,13 @@ static plat_proc *spawn(const char *const *argv, HANDLE out, int flags)
     if (out) {
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.StartupInfo.hStdInput = NULL;
-        si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = out;
+        si.StartupInfo.hStdOutput = out;
+        si.StartupInfo.hStdError = apart ? nul : out;
         SIZE_T n = 0;
         InitializeProcThreadAttributeList(NULL, 1, 0, &n);
         attrs = malloc(n);
         if (attrs && InitializeProcThreadAttributeList(attrs, 1, 0, &n) &&
-            UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &out, sizeof out, NULL, NULL))
+            UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, both, (apart ? 2 : 1) * sizeof both[0], NULL, NULL))
             si.lpAttributeList = attrs;
     }
     DWORD cf = CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
@@ -461,13 +467,13 @@ void plat_free(plat_proc *p)
     free(p);
 }
 
-char *plat_capture(const char *const *argv)
+static char *capture(const char *const *argv, int flags)
 {
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return NULL;
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-    plat_proc *p = spawn(argv, wr, PLAT_NO_WINDOW);
+    plat_proc *p = spawn(argv, wr, flags);
     CloseHandle(wr);
     if (!p) { CloseHandle(rd); return NULL; }
     size_t len = 0, cap = 4096;
@@ -483,12 +489,43 @@ char *plat_capture(const char *const *argv)
     if (buf) buf[len] = 0;
     return buf;
 }
+char *plat_capture(const char *const *argv) { return capture(argv, PLAT_NO_WINDOW); }
+char *plat_capture_out(const char *const *argv) { return capture(argv, PLAT_NO_WINDOW | PLAT_ERR_NULL); }
+
+char *plat_capture_some(const char *const *argv, size_t most, size_t *got, bool (*stop)(void))
+{
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE rd, wr;
+    if (got) *got = 0;
+    if (!most || !CreatePipe(&rd, &wr, &sa, 1 << 16)) return NULL;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    plat_proc *p = spawn(argv, wr, PLAT_NO_WINDOW | PLAT_ERR_NULL);
+    CloseHandle(wr);
+    if (!p) { CloseHandle(rd); return NULL; }
+    char *buf = malloc(most);
+    size_t len = 0;
+    DWORD n;
+    while (buf && len < most) {
+        DWORD there = 0;
+        if (!PeekNamedPipe(rd, NULL, 0, NULL, &there, NULL)) break;   /* (the program has ended, and all it said was read) */
+        if (!there) { if (stop && stop()) break; Sleep(10); continue; }
+        if (!ReadFile(rd, buf + len, (DWORD)(most - len), &n, NULL) || !n) break;
+        len += n;
+    }
+    CloseHandle(rd);
+    int code = 0;
+    if (!plat_poll(p, &code)) plat_stop(p);   /* (it has more to say: nobody listens any longer) */
+    plat_free(p);
+    if (got) *got = len;
+    return buf;
+}
 
 #else
 /* ======================================= POSIX ======================================= */
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -642,6 +679,39 @@ char *plat_capture(const char *const *argv)
     int st;
     waitpid(pid, &st, 0);
     if (buf) buf[len] = 0;
+    return buf;
+}
+char *plat_capture_out(const char *const *argv) { return plat_capture(argv); }
+
+char *plat_capture_some(const char *const *argv, size_t most, size_t *got, bool (*stop)(void))
+{
+    int fd[2];
+    if (got) *got = 0;
+    if (!most || pipe(fd)) return NULL;
+    pid_t pid = fork();
+    if (pid < 0) { close(fd[0]); close(fd[1]); return NULL; }
+    if (pid == 0) {
+        dup2(fd[1], 1);
+        int nul = open("/dev/null", O_WRONLY);
+        if (nul >= 0) dup2(nul, 2);
+        close(fd[0]); close(fd[1]);
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    char *buf = malloc(most);
+    size_t len = 0;
+    ssize_t n;
+    while (buf && len < most) {
+        struct pollfd wait = { fd[0], POLLIN, 0 };
+        if (poll(&wait, 1, 50) == 0) { if (stop && stop()) break; continue; }
+        if ((n = read(fd[0], buf + len, most - len)) <= 0) break;
+        len += (size_t)n;
+    }
+    close(fd[0]);
+    int st;
+    if (waitpid(pid, &st, WNOHANG) == 0) { kill(pid, SIGKILL); waitpid(pid, &st, 0); }
+    if (got) *got = len;
     return buf;
 }
 #endif

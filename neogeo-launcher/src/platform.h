@@ -43,6 +43,7 @@ enum {
     PLAT_DETACH   = 2,      /* own session / process group: survives the parent, can be stopped as a group */
     PLAT_NO_WINDOW = 4,     /* Windows: no console window for console programs */
     PLAT_GAME_WINDOW = 8,   /* Windows: let a game started by the foreground launcher activate its window */
+    PLAT_ERR_NULL = 16,     /* Windows, with an output of its own: what the program says of errors goes nowhere */
 };
 plat_proc *plat_spawn(const char *const *argv, const char *log, int flags);  /* log: stdout+stderr file */
 /* For the next plat_spawn on this thread only: these "NAME=value" words (NULL ends them) are set in the program's
@@ -64,6 +65,12 @@ void plat_note_library_window(void *native_window);
 void plat_focus_before_close(bool to_library);
 /* runs argv and returns its stdout (malloc'd, NUL-terminated; stderr discarded), NULL on failure */
 char *plat_capture(const char *const *argv);
+/* the same, and never with what the program says of errors in it (on Windows plat_capture has that in it) */
+char *plat_capture_out(const char *const *argv);
+/* the same, but only the first `most` bytes of it (malloc'd, not ended with a NUL; *got: how many there are). The
+   program is ended when it has said that much: for one that would unpack a whole disc to show how it begins.
+   stop (may be NULL): asked again and again while waiting; true ends the program and the waiting */
+char *plat_capture_some(const char *const *argv, size_t most, size_t *got, bool (*stop)(void));
 
 #ifdef __cplusplus
 }

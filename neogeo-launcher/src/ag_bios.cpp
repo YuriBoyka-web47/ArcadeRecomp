@@ -128,6 +128,45 @@ static bool keep(const File &f, const void *data, size_t n)
     return true;
 }
 
+/* the files of a ZIP that are of these: kept, and counted. others: how many files are none. most: a ZIP with more files
+   than that is not looked into */
+static int from_zip(const std::string &file, mz_uint most, int &others, std::string *what)
+{
+    mz_zip_archive z;
+    memset(&z, 0, sizeof z);
+    if (!mz_zip_reader_init_file(&z, file.c_str(), 0)) return 0;
+    const mz_uint files = mz_zip_reader_get_num_files(&z);
+    int kept = 0;
+    for (mz_uint i = 0; i < files && files <= most; i++) {
+        mz_zip_archive_file_stat s;
+        if (!mz_zip_reader_file_stat(&z, i, &s) || s.m_is_directory) continue;
+        const File *f = known(s.m_uncomp_size, s.m_crc32);   /* (as the ZIP's own list says: nothing is unpacked to find out) */
+        bool look = false;
+        if (!f && may_tell(s.m_filename, s.m_uncomp_size)) {   /* (one known by what is in it: first only its beginning is unpacked) */
+            std::vector<uint8_t> head(list_within);
+            if (auto *in = mz_zip_reader_extract_iter_new(&z, i, 0)) {
+                const size_t got = mz_zip_reader_extract_iter_read(in, head.data(), head.size());
+                mz_zip_reader_extract_iter_free(in);
+                look = list(head.data(), got) < got;
+            }
+        }
+        if (!f && !look) { others++; continue; }
+        std::vector<uint8_t> b((size_t)s.m_uncomp_size);
+        if (!mz_zip_reader_extract_to_mem(&z, i, b.data(), b.size(), 0)) { others++; continue; }
+        if (look) f = told(b.data(), b.size());
+        if (!f || (f->crc && (uint32_t)mz_crc32(MZ_CRC32_INIT, b.data(), b.size()) != f->crc) || !keep(*f, b.data(), b.size())) { others++; continue; }
+        if (what && !kept) *what = f->what;
+        kept++;
+    }
+    mz_zip_reader_end(&z);
+    return kept;
+}
+int take_beside(const std::string &zip)
+{
+    int others = 0;
+    return from_zip(zip, 4096, others, nullptr);
+}
+
 bool take(const std::string &file, uint64_t size, std::string *what)
 {
     const std::string name = fs::u8path(file).filename().u8string();
@@ -136,33 +175,8 @@ bool take(const std::string &file, uint64_t size, std::string *what)
     for (auto &c : x) c = (char)tolower((unsigned char)c);
     if (x == "zip") {
         if (size > 64u << 20) return false;      /* (the biggest of them is 8 MB) */
-        mz_zip_archive z;
-        memset(&z, 0, sizeof z);
-        if (!mz_zip_reader_init_file(&z, file.c_str(), 0)) return false;
-        const mz_uint files = mz_zip_reader_get_num_files(&z);
-        int kept = 0, others = 0;
-        for (mz_uint i = 0; i < files && files <= 64; i++) {
-            mz_zip_archive_file_stat s;
-            if (!mz_zip_reader_file_stat(&z, i, &s) || s.m_is_directory) continue;
-            const File *f = known(s.m_uncomp_size, s.m_crc32);   /* (as the ZIP's own list says: nothing is unpacked to find out) */
-            bool look = false;
-            if (!f && may_tell(s.m_filename, s.m_uncomp_size)) {   /* (one known by what is in it: first only its beginning is unpacked) */
-                std::vector<uint8_t> head(list_within);
-                if (auto *in = mz_zip_reader_extract_iter_new(&z, i, 0)) {
-                    const size_t got = mz_zip_reader_extract_iter_read(in, head.data(), head.size());
-                    mz_zip_reader_extract_iter_free(in);
-                    look = list(head.data(), got) < got;
-                }
-            }
-            if (!f && !look) { others++; continue; }
-            std::vector<uint8_t> b((size_t)s.m_uncomp_size);
-            if (!mz_zip_reader_extract_to_mem(&z, i, b.data(), b.size(), 0)) { others++; continue; }
-            if (look) f = told(b.data(), b.size());
-            if (!f || (f->crc && (uint32_t)mz_crc32(MZ_CRC32_INIT, b.data(), b.size()) != f->crc) || !keep(*f, b.data(), b.size())) { others++; continue; }
-            if (what && !kept) *what = f->what;
-            kept++;
-        }
-        mz_zip_reader_end(&z);
+        int others = 0;
+        const int kept = from_zip(file, 64, others, what);
         return kept && !others;                  /* (with other files in it, it may be a game as well: the list goes on with it) */
     }
     bool may = false;

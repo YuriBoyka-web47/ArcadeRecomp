@@ -69,6 +69,7 @@
 #include "ag_discovery.h"
 #include "ag_engines.h"
 #include "ag_bios.h"
+#include "ag_discs.h"
 #include "ag_machines.h"
 #include "miniz.h"
 #ifdef AG_CPS_PILOT
@@ -298,7 +299,11 @@ void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &o
 {
     if (ag::bios::take(p, (uint64_t)st.st_size)) return;   /* (a machine's own file, not a game: it is kept for its games) */
     std::string x = ext_of(p);
-    if (x == "exe") found.programs.push_back(p);
+    if (x == "exe") {
+        found.programs.push_back(p);
+        /* a big one may be a download that unpacks itself: it is looked into like a .rar, and never started */
+        if ((uint64_t)st.st_size > (100ull << 20)) found.packed.push_back(p);
+    }
     else if (x == "zip") found.zips.push_back(p);
     else if (x == "7z" || x == "rar") found.packed.push_back(p);
     Game g;
@@ -308,9 +313,14 @@ void scan_file(const std::string &p, const struct stat &st, std::vector<Game> &o
     if (ag::engines::Match m; ag::engines::console(p, m, found.one && !rom_kind(p) && !cps_part(p)) && (x != "zip" || m.named)) { out.push_back(other_game(p, st, m)); return; }
     if (x == "gcm" || x == "rvz" || x == "wia" || x == "wbfs" || x == "ciso" || x == "pbp") return;
     if (x == "chd" || x == "cue" || x == "iso") {
+        /* what comes as far as here is a Neo Geo CD when the disc says so itself. A disc of a machine there is no part
+           for, and one that is no game, are not listed: where they were added it is said what they are (add_paths) */
+        if (ag::discs::read(p).other != "neocd") return;
         g.sys = Sys::CD;
         g.title = stem_of(p);
     } else if (char cd_title[256]; x == "zip" && disc_archive_is_cd(p.c_str(), cd_title, sizeof cd_title)) {
+        /* a disc packed in a ZIP: a Neo Geo CD is played from there, any other one is unpacked first (unpack_game) */
+        if (ag::discs::in_zip(p).disc.other != "neocd") { found.packed.push_back(p); return; }
         g.sys = Sys::CD;                     /* CD image (CUE sheet or ISO) packed in a ZIP */
         g.title = cd_title;
     } else if (x == "neo" || x == "zip") {
@@ -502,11 +512,186 @@ bool known_zip(const std::string &p)
     if (cart_probe(p.c_str(), &kizuna)) return true;
     for (auto &n : CPS_NAMES) if (zip_has_game(p, n)) return true;
 #ifdef AG_CPS_PILOT
-    return !titles_of(p).empty();
-#else
-    return false;
+    if (!titles_of(p).empty()) return true;
 #endif
+    ag::engines::Match m;                          /* an arcade game of another board: MAME's */
+    return ag::engines::ready("mame") && ag::engines::arcade(p, m);
 }
+
+/* ---- a disc in a packed file (ag_discs.h). One of a machine the launcher has a part for is unpacked whole, once, into
+   the launcher's own folder; the player's file stays as it is. What cannot be played, or cannot be unpacked, is said
+   where the file was added. Nothing that lies in a packed file is ever started. */
+std::map<std::string, std::string> g_packed_said;   /* a packed file -> what is to be said of it (guarded by g_mx) */
+std::string g_unpacking;                            /* the packed file a disc is being taken out of right now (guarded by g_mx) */
+void say_of(const std::string &src, const std::string &text)
+{
+    std::lock_guard<std::mutex> lk(g_mx);
+    if (text.empty()) g_packed_said.erase(src); else g_packed_said[src] = text;
+}
+void unpacking(const std::string &name) { std::lock_guard<std::mutex> lk(g_mx); g_unpacking = name; }
+bool disc_plays(const ag::discs::Disc &d)
+{
+    return !d.machine.empty() || d.other == "neocd" || d.other == "gc" || d.other == "wii" || (d.other == "psp" && ag::engines::ready("psp"));
+}
+/* "a PSP game. This launcher does not play those yet." / "a film on DVD, not a game." */
+std::string not_played(const std::string &is) { return is + (is.find(", not ") != std::string::npos ? "." : ". This launcher does not play those yet."); }
+std::string megabytes(uint64_t bytes)
+{
+    char t[32];
+    if (bytes >= (1000ull << 20)) snprintf(t, sizeof t, "%.1f GB", (double)bytes / 1073741824.0);
+    else snprintf(t, sizeof t, "%d MB", (int)((bytes + (1u << 20) - 1) >> 20));
+    return t;
+}
+/* is there room for that much in the launcher's folder, with a gigabyte to spare? why: what to say when there is not */
+bool room_for(uint64_t bytes, const std::string &what, std::string &why)
+{
+    std::error_code e;
+    mkdirs(unpacked_dir());
+    const auto s = std::filesystem::space(std::filesystem::u8path(unpacked_dir()), e);
+    uint64_t available = e ? ~0ull : (uint64_t)s.available;
+    if (const char *t = getenv("NGL_GUI_TEST_FREE_MB")) available = strtoull(t, nullptr, 10) << 20;   /* test: as if the drive had this much room */
+    if (available >= bytes + (1ull << 30)) return true;
+    why = " holds " + what + " of " + megabytes(bytes) + ". To unpack it, the drive the launcher is on needs that much room and 1 GB more; it has " + megabytes(available) + " free. Make room and add it again.";
+    return false;
+}
+/* What the launcher made of a packed file lies in a folder of its own, with a note of where it came from (done.txt).
+   A disc lies one folder further in, and that folder is called as the disc's folder in the packed file was, or as the
+   packed file is: a disc whose own file says nothing ("game.cue") is named after its folder. */
+std::string disc_folder(const std::string &its, const std::string &packed)
+{
+    for (std::string name : { its, packed }) {
+        for (auto &c : name) if ((unsigned char)c < 32 || strchr("<>:\"/\\|?*", c)) c = '_';
+        while (!name.empty() && (name.back() == ' ' || name.back() == '.')) name.pop_back();
+        const std::string l = lower(name);
+        if (!name.empty() && name[0] != '.' && l != "in" && l.rfind("opening", 0) != 0 && !ag::discovery::reserved(name)) return name;
+    }
+    return "disc";
+}
+std::vector<std::string> made_in(const std::string &dir)   /* the games in such a folder */
+{
+    std::vector<std::string> made, folders;
+    if (DIR *o = opendir(dir.c_str())) {
+        while (dirent *e = readdir(o)) {
+            const std::string x = ext_of(e->d_name), f = dir + "/" + e->d_name;
+            struct stat s;
+            if (e->d_name[0] == '.' || stat(f.c_str(), &s)) continue;
+            if (S_ISDIR(s.st_mode)) { folders.push_back(f); continue; }
+            if (ag::discs::part(f)) continue;   /* (a track of a disc: its list is the game) */
+            if (x == "zip" || x == "neo" || ag::machines::by_ending(x) || ag::discs::image_name(f)) made.push_back(f);
+        }
+        closedir(o);
+    }
+    for (const auto &d : folders) if (DIR *o = opendir(d.c_str())) {   /* its discs */
+        while (dirent *e = readdir(o)) if (const std::string f = d + "/" + e->d_name; ag::discs::image_name(f) && !ag::discs::part(f)) made.push_back(f);
+        closedir(o);
+    }
+    std::sort(made.begin(), made.end());
+    return made;
+}
+std::vector<std::pair<std::string, std::string>> unpacked_folders()   /* every such folder, and the packed file it was made from */
+{
+    std::vector<std::pair<std::string, std::string>> all;
+    if (DIR *o = opendir(unpacked_dir().c_str())) {
+        while (dirent *e = readdir(o)) {
+            if (e->d_name[0] == '.') continue;
+            const std::string dir = unpacked_dir() + "/" + e->d_name;
+            char line[4096] = {};
+            if (FILE *f = fopen((dir + "/done.txt").c_str(), "r")) { if (!fgets(line, sizeof line, f)) line[0] = 0; fclose(f); }
+            std::string from = line;
+            while (!from.empty() && (from.back() == '\n' || from.back() == '\r')) from.pop_back();
+            if (from.rfind("made from ", 0) == 0) all.emplace_back(dir, from.substr(10));
+        }
+        closedir(o);
+    }
+    return all;
+}
+/* the launcher's own unpacked copy of a packed file that was taken off the list, or (folder) of every packed file in a
+   folder that was. The player's files themselves stay. keep: but not this copy. A file that is being unpacked at that
+   very moment is noted with the number of the look that does it, and its copy goes as soon as it is made. */
+std::atomic<int> g_look{0};                         /* the number of the look through the folders that runs, or ran last */
+std::map<std::string, int> g_taken_off;             /* a file, or a folder with "/" after it (guarded by g_mx) */
+void forget_unpacked(const std::string &src, const std::string &keep = "", bool folder = false)
+{
+    const std::string k = ag::discovery::key(src);
+    if (k.empty()) return;
+    if (keep.empty()) { std::lock_guard<std::mutex> lk(g_mx); g_taken_off[folder ? k + "/" : k] = g_look; }
+    for (const auto &[dir, from] : unpacked_folders()) {
+        const std::string f = ag::discovery::key(from);
+        if (dir != keep && (f == k || (folder && f.rfind(k + "/", 0) == 0))) remove_tree(dir);
+    }
+}
+bool taken_off_now(const std::string &src)          /* ... while this look was unpacking it */
+{
+    const std::string k = ag::discovery::key(src);
+    std::lock_guard<std::mutex> lk(g_mx);
+    for (const auto &[what, look] : g_taken_off)
+        if (look == g_look && (what == k || what == k + "/" || (what.back() == '/' && k.rfind(what, 0) == 0))) return true;
+    return false;
+}
+/* a disc that could not be unpacked is not tried again and again in this run: only when the player adds the file anew */
+const char UNPACK_FAILED[] = " could not be unpacked. It may be damaged or have a password, or the drive is full. Unpack it yourself and add the file that is in it.";
+std::set<std::string> g_unpack_failed;              /* (guarded by g_mx) */
+void unpack_failed(const std::string &src)
+{
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_unpack_failed.insert(src);
+    g_packed_said[src] = UNPACK_FAILED;
+}
+#ifdef _WIN32
+/* one line of what "tar -tv" says of a packed file: "-rw-rw-rw-  0 0      0  4100685824 Jan 01  2010 Folder/Name.iso" */
+bool tar_line(const std::string &line, std::string &name, uint64_t &bytes)
+{
+    size_t at = 0;
+    auto word = [&]() {
+        at = line.find_first_not_of(' ', at);
+        if (at == std::string::npos) { at = line.size(); return std::string(); }
+        const size_t end = std::min(line.find(' ', at), line.size());
+        const std::string w = line.substr(at, end - at);
+        at = end;
+        return w;
+    };
+    const std::string kind = word();
+    word(); word(); word();                        /* links, owner, group */
+    const std::string size = word();
+    word(); word(); word();                        /* month, day, and the time or the year */
+    at = line.find_first_not_of(' ', at);
+    if (kind.size() < 10 || kind[0] != '-' || size.empty() || !isdigit((unsigned char)size[0]) || at == std::string::npos) return false;
+    name = line.substr(at);
+    bytes = strtoull(size.c_str(), nullptr, 10);
+    return true;
+}
+/* a file of a packed file, named for tar so that it takes this one: what tar reads as a sign of its own ("[PAL]"), and
+   every letter that is not a plain one, stands for "anything here" */
+std::string tar_pattern(const std::string &name)
+{
+    std::string p;
+    for (const unsigned char c : name) {
+        if (isalnum(c) || (c && strchr(" ._/()+,'&=~", c)) || (c == '-' && !p.empty())) p += (char)c;
+        else if (p.empty() || p.back() != '*') p += '*';
+    }
+    return p;
+}
+/* tar at work, with nothing shown; ended when the launcher closes, or when stop() says so. Its answer: 0 all went
+   well, -1 it was ended. log: what it says (of a file it could not unpack: that file's name and why) */
+int run_tar(const std::vector<std::string> &words, const std::string &log, const std::function<bool()> &stop)
+{
+    std::vector<const char *> argv;
+    for (auto &w : words) argv.push_back(w.c_str());
+    argv.push_back(nullptr);
+    plat_proc *p = plat_spawn(argv.data(), log.c_str(), PLAT_NO_WINDOW);
+    if (!p) return -1;
+    int code = -1;
+    bool over = false;
+    while (!(over = plat_poll(p, &code) != 0) && !g_scan_stop && !stop()) SDL_Delay(50);
+    if (!over) {
+        plat_stop(p);
+        for (int i = 0; i < 250 && !plat_poll(p, &code); i++) SDL_Delay(20);   /* (until it is gone: it holds the files it was writing) */
+        code = -1;
+    }
+    plat_free(p);
+    return code;
+}
+#endif
 std::vector<std::string> unpack_game(const std::string &src, bool folder)
 {
     std::vector<std::string> made;
@@ -517,15 +702,26 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     char hex[16];
     snprintf(hex, sizeof hex, "%08x", h);
     const std::string dir = unpacked_dir() + "/" + hex, done = dir + "/done.txt";
-    const std::string nothing = dir + "/nothing-" ARCADE_RELEASE ".txt";   /* (looked through by this release: no game in it) */
-    if (exists(nothing)) return made;
-    if (exists(done)) {
-        if (DIR *o = opendir(dir.c_str())) {
-            while (dirent *e = readdir(o)) if (const std::string x = ext_of(e->d_name); x == "zip" || x == "neo" || ag::machines::by_ending(x)) made.push_back(dir + "/" + e->d_name);
-            closedir(o);
-        }
-        std::sort(made.begin(), made.end());
+    /* (looked through by this release, as it looks now and with the parts it has now: no game in it. What is to be said
+       of the file is written there) */
+    const std::string nothing = dir + "/nothing-" ARCADE_RELEASE "-2" + (ag::engines::ready("psp") ? "p" : "") + ".txt";
+    say_of(src, "");
+    auto none = [&](const std::string &say) {
+        if (g_scan_stop) return;
+        mkdirs(dir);
+        if (FILE *f = fopen(nothing.c_str(), "w")) { fputs(say.c_str(), f); fclose(f); }
+        say_of(src, say);
+    };
+    if (exists(nothing)) {
+        char line[600] = {};
+        if (FILE *f = fopen(nothing.c_str(), "r")) { if (!fgets(line, sizeof line, f)) line[0] = 0; fclose(f); }
+        say_of(src, line);
         return made;
+    }
+    if (exists(done)) return made_in(dir);
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (g_unpack_failed.count(src)) { g_packed_said[src] = UNPACK_FAILED; return made; }
     }
     const std::string x = folder ? "" : ext_of(src), stem = folder ? src.substr(src.rfind('/') + 1) : stem_of(src);
     auto roms_of = [](const std::string &d) {
@@ -538,6 +734,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
     };
     /* the games in a ZIP: ZIPs, .neo files and consoles' games, also in a ZIP in that ZIP. Of files with the same name (the same game for
        other machines) the first is taken */
+    std::set<std::string> of_disc;                 /* the files of the ZIP that are a disc's: no cartridges */
     std::function<void(const std::string &, int)> open_zip = [&](const std::string &from, int depth) {
         mz_zip_archive z;
         memset(&z, 0, sizeof z);
@@ -549,6 +746,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
             const std::string kind = ext_of(fs.m_filename);
             const bool cart = ag::machines::by_ending(kind) != nullptr;
             if ((kind != "zip" && kind != "neo" && !cart) || fs.m_uncomp_size > ((kind == "neo" ? 900ull : 300ull) << 20)) continue;
+            if (depth == 0 && of_disc.count(fs.m_filename)) continue;
             std::string n = fs.m_filename;
             for (auto &c : n) if (c == '\\' || c == ':') c = '/';
             n = n.substr(n.rfind('/') + 1);
@@ -569,36 +767,157 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         mkdirs(dir);
         if (files.size() >= 4 && zip_files(files, dir + "/" + stem + ".zip")) made.push_back(dir + "/" + stem + ".zip");
     } else if (x == "zip") {                       /* the game's ZIP or .neo in a ZIP */
+        /* a disc in the ZIP: what it is can mostly be read without unpacking it */
+        const ag::discs::Packed in = ag::discs::in_zip(src);
+        of_disc.insert(in.files.begin(), in.files.end());
         open_zip(src, 0);
-        if (made.empty()) return made;             /* (looked at again next time: cheap) */
+        if (!in.image.empty() && !g_scan_stop) {
+            std::string is = ag::discs::called(in.disc), why, inner = in.image.substr(0, std::min(in.image.size(), in.image.find_last_of("/\\")));
+            if (inner == in.image) inner.clear();   /* (it lies in no folder of the ZIP) */
+            const std::string place = dir + "/" + disc_folder(inner.substr(inner.find_last_of("/\\") + 1), stem);
+            const std::string image = place + "/" + in.image.substr(in.image.find_last_of("/\\") + 1);
+            if (!is.empty() && !disc_plays(in.disc)) say_of(src, " holds " + not_played(is));
+            else if (is.empty() && in.bytes > (1500ull << 20)) say_of(src, " holds a disc that cannot be looked into while it is packed. Unpack it and add the file that is in it.");
+            else if (!room_for(in.bytes, is.empty() ? "a disc" : is, why)) say_of(src, why);
+            else {
+                unpacking(stem);
+                ag::bios::take_beside(src);        /* (a machine's own file that came with the game: kept for its games) */
+                const bool ok = ag::discs::unpack(src, in, place, [&]() { return g_scan_stop.load() || taken_off_now(src); });
+                unpacking("");
+                const ag::discs::Disc d = ok ? ag::discs::read(image) : ag::discs::Disc();
+                if (ok && disc_plays(d)) made.push_back(image);
+                else if (ok) {                     /* (it could only be read once it was unpacked, and it is no game for this launcher) */
+                    remove_tree(place);
+                    is = ag::discs::called(d);
+                    if (made.empty()) none(is.empty() ? "" : " holds " + not_played(is));
+                } else {
+                    remove_tree(place);
+                    if (!g_scan_stop && !taken_off_now(src)) unpack_failed(src);
+                }
+            }
+        }
+        if (made.empty()) {                        /* (looked at again next time: cheap) */
+            std::error_code e;
+            std::filesystem::remove(std::filesystem::u8path(dir), e);   /* (the folder, when nothing is in it) */
+            return made;
+        }
     }
 #ifdef _WIN32
     else {                                         /* .7z, .rar: Windows 11's own tar reads them */
         const char *win = getenv("WINDIR");
         const std::string tar = std::string(win ? win : "C:/Windows") + "/System32/tar.exe";
-        const char *list[] = { tar.c_str(), "-tf", src.c_str(), nullptr };
-        char *c = exists(tar) ? plat_capture(list) : nullptr;
+        const char *list[] = { tar.c_str(), "-tvf", src.c_str(), nullptr };
+        char *c = exists(tar) ? plat_capture_out(list) : nullptr;   /* (without what it says of a damaged file: that would be read as a name) */
         if (!c) return made;
+        struct Entry { std::string name; uint64_t bytes = 0; };
+        std::vector<Entry> all, images;
         bool game = false, maybe = false, neo = false;
         int cps_parts = 0;
+        uint64_t total = 0, disc_bytes = 0;
         std::stringstream lines(c);
         free(c);
         for (std::string l; std::getline(lines, l);) {
             while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
-            const std::string s = lower(stem_of(l));
-            cps_parts += cps_part(l);
-            game |= cps_parts > 5 || rom_kind(l) == 'c' || (ext_of(l) == "zip" && (cart_title(s.c_str(), nullptr, nullptr) || cps_set_name(s)));
-            neo |= ext_of(l) == "neo";
-            maybe |= (ext_of(l) == "zip" || ag::machines::by_ending(ext_of(l))) && st.st_size < (100 << 20);   /* (a ZIP with a name of its own, or a console's game: looked into, once) */
+            Entry e;
+            if (!tar_line(l, e.name, e.bytes)) continue;
+            all.push_back(e);
+            total += e.bytes;
+            const std::string &n = e.name, s = lower(stem_of(n));
+            cps_parts += cps_part(n);
+            game |= cps_parts > 5 || rom_kind(n) == 'c' || (ext_of(n) == "zip" && (cart_title(s.c_str(), nullptr, nullptr) || cps_set_name(s)));
+            neo |= ext_of(n) == "neo";
+            maybe |= (ext_of(n) == "zip" || ag::machines::by_ending(ext_of(n))) && e.bytes < (300ull << 20);   /* (a ZIP with a name of its own, or a console's game: looked into, once) */
+            if (ag::discs::image_name(n)) images.push_back(e);
         }
-        if (!game && !neo && !maybe) return made;
+        maybe = maybe && total <= (300ull << 20);
+        /* a disc in it. One that is a single file (.iso .cso) says what it is by its beginning, and tar gives that without
+           unpacking the rest. A disc of several files, a .chd and a .cdi say it only once they are unpacked */
+        std::string is, why;
+        bool disc = !images.empty();
+        if (disc) {
+            for (auto &e : all) if (ag::discs::image_name(e.name) || ag::discs::track_name(e.name)) disc_bytes += e.bytes;
+            ag::discs::Disc d;
+            const std::string kind = images.size() == 1 ? ext_of(images[0].name) : "";
+            if (kind == "iso" || kind == "cso") {
+                const std::string one = tar_pattern(images[0].name);
+                const char *show[] = { tar.c_str(), "-xOf", src.c_str(), "--fast-read", one.c_str(), nullptr };
+                size_t n = 0;
+                if (char *b = plat_capture_some(show, 32u << 20, &n, []() -> bool { return g_scan_stop; })) { d = ag::discs::read((const uint8_t *)b, n); free(b); }
+            }
+            is = ag::discs::called(d);
+            if (!is.empty() && !disc_plays(d)) { disc = false; why = " holds " + not_played(is); }
+            else if (is.empty() && disc_bytes > (1500ull << 20)) { disc = false; why = " holds a disc that cannot be looked into while it is packed. Unpack it and add the file that is in it."; }
+        }
+        if (!game && !neo && !maybe && !disc) { if (!why.empty() || x == "exe") none(why); return made; }   /* (a program that is no packed file: not asked again) */
+        /* unpacked: all of it; of a big file with much else in it only the disc, and what may be a machine's own file. A
+           disc that is not for this launcher stays where it is */
         const std::string in = dir + "/in";
+        std::vector<std::string> words = { tar, "-xf", src, "-C", in };
+        /* a program that lies in the packed file is not a game of ours, and is not even unpacked */
+        for (const char *program : { "*.[eE][xX][eE]", "*.[dD][lL][lL]", "*.[mM][sS][iI]", "*.[sS][cC][rR]", "*.[bB][aA][tT]", "*.[cC][mM][dD]", "*.[cC][oO][mM]", "*.[lL][nN][kK]", "*.[vV][bB][sS]", "*.[pP][sS]1" }) { words.push_back("--exclude"); words.push_back(program); }
+        uint64_t need = total;
+        auto of_disc = [](const Entry &e) { return ag::discs::image_name(e.name) || ag::discs::track_name(e.name); };
+        if (disc && total - disc_bytes > (400ull << 20)) {
+            need = disc_bytes;
+            int more = 0;
+            for (auto &e : all) {
+                if (words.size() > 200) break;
+                const std::string kind = ext_of(e.name);
+                if (of_disc(e)) words.push_back(tar_pattern(e.name));
+                else if (e.bytes <= (16u << 20) && more < 40 && (kind == "rom" || kind == "zip" || kind == "pce")) { words.push_back(tar_pattern(e.name)); need += e.bytes; more++; }
+            }
+        } else if (!disc) {
+            for (auto &e : all) if (of_disc(e) && e.bytes >= (50u << 20) && words.size() < 200) { words.push_back("--exclude"); words.push_back(tar_pattern(e.name)); need -= e.bytes; }
+        }
+        if (std::string room; !room_for(need, disc ? (is.empty() ? "a disc" : is) : "games", room)) { say_of(src, room); return made; }   /* (looked at again when there is room) */
+        if (exists(in)) remove_tree(in);           /* (what a run that was cut short left there) */
         mkdirs(in);
-        const char *take[] = { tar.c_str(), "-xf", src.c_str(), "-C", in.c_str(), nullptr };
-        if (char *o = plat_capture(take)) free(o);
+        if (disc) unpacking(stem);
+        const std::string log = dir + "/tar.txt";
+        const int done_well = run_tar(words, log, [&]() { return taken_off_now(src); });
+        unpacking("");
+        std::string complaints;                    /* what tar said: of a file it could not unpack, its name and why */
+        if (FILE *f = fopen(log.c_str(), "rb")) { std::vector<char> b(1u << 20); complaints.assign(b.data(), fread(b.data(), 1, b.size(), f)); fclose(f); }
+        remove(log.c_str());
+        if (g_scan_stop || taken_off_now(src)) { remove_tree(dir); return {}; }   /* (the launcher closes, or the file was taken off the list) */
+        if (done_well != 0) {
+            std::string line = complaints.substr(0, 300);
+            for (auto &c : line) if (c == '\n' || c == '\r') c = ' ';
+            launcher_log("unpacking %s: tar ended with %d: %s", src.c_str(), done_well, line.c_str());
+        }
+        /* May what came out be trusted? Yes when tar ended well. When it did not: only if all it said is of single files,
+           each by its name ("Folder/Read me.txt: Can't create ..."), and then the other files. Anything else (the packed
+           file is cut short, a checksum is wrong) may be about any of them: tar makes such a file in its full size, with
+           wrong contents. */
+        auto plain = [](const std::string &n) { return n.substr(n.find_last_of("/\\") + 1); };
+        std::set<std::string> named;               /* the files tar had something to say of */
+        bool sound = done_well == 0;
+        if (!sound && !complaints.empty() && complaints.size() < (1u << 20)) {
+            sound = true;
+            std::stringstream said(complaints);
+            for (std::string l; sound && std::getline(said, l);) {
+                while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
+                if (l.empty() || l.find("Error exit delayed from previous errors") != std::string::npos) continue;
+                sound = false;
+                for (auto &e : all) if (l.rfind(e.name + ": ", 0) == 0) { named.insert(plain(e.name)); sound = true; }
+            }
+        }
+        /* a file that came out is whole: it can be trusted, and is as big as the packed file says */
+        bool broken = !sound;
+        auto whole = [&](const std::string &f) {
+            const std::string name = plain(f);
+            std::error_code e;
+            const uint64_t bytes = (uint64_t)std::filesystem::file_size(std::filesystem::u8path(f), e);
+            bool listed = false, same = false;
+            for (auto &entry : all) if (plain(entry.name) == name) { listed = true; same = same || entry.bytes == bytes; }
+            const bool ok = !e && sound && !named.count(name) && (!listed || same);
+            broken = broken || !ok;
+            return ok;
+        };
+        std::vector<std::string> discs_found;
         std::function<void(const std::string &, int)> look = [&](const std::string &d, int depth) {
             std::vector<std::string> files = roms_of(d);
-            if (files.size() >= 4 && !neo) {
+            if (files.size() >= 4 && !neo && std::all_of(files.begin(), files.end(), whole)) {
                 const std::string n = d == in ? stem : d.substr(d.rfind('/') + 1), to = dir + "/" + n + ".zip";
                 if (zip_files(files, to)) made.push_back(to);
             }
@@ -610,9 +929,12 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
                     struct stat s;
                     if (!ag::discovery::child(p) || stat(p.c_str(), &s)) continue;
                     if (S_ISDIR(s.st_mode)) subs.push_back(p);
+                    else if (named.count(plain(p)) || !sound) { broken = true; continue; }   /* (nothing is taken from it) */
+                    else if (s.st_size <= (16 << 20) && ext_of(p) != "exe" && ext_of(p) != "dll" && ag::bios::take(p, (uint64_t)s.st_size)) continue;   /* (a machine's own file that came with the game: kept for its games) */
+                    else if (ag::discs::image_name(p)) discs_found.push_back(p);
                     else if (const std::string kind = ext_of(p); kind == "zip" || kind == "neo" || ag::machines::by_ending(kind)) {
                         const std::string to = dir + "/" + e->d_name;
-                        if (std::find(made.begin(), made.end(), to) != made.end()) continue;
+                        if (std::find(made.begin(), made.end(), to) != made.end() || !whole(p)) continue;
                         if (kind == "zip" || kind == "neo" ? known_zip(p) : cartridge_file(p)) { if (!plat_rename(p.c_str(), to.c_str())) made.push_back(to); }
                         else if (kind == "zip") open_zip(p, 1);
                     }
@@ -622,8 +944,36 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
             if (depth < 4) for (auto &s : subs) look(s, depth + 1);
         };
         look(in, 0);
+        /* its discs: one the launcher has a part for stays, with its tracks, beside the other games made of this file.
+           Half a disc is not kept */
+        for (const auto &image : discs_found) {
+            if (ag::discs::part(image)) continue;
+            const ag::discs::Disc d = ag::discs::read(image);
+            if (!disc_plays(d)) { if (const std::string w = ag::discs::called(d); why.empty() && !w.empty()) why = " holds " + not_played(w); continue; }
+            const std::vector<std::string> its = ag::discs::files_of(image);
+            if (!std::all_of(its.begin(), its.end(), whole)) continue;
+            /* (its folder in the packed file: the one the image lies in, when that is not the place all was unpacked to) */
+            const std::string from = image.substr(0, image.rfind('/')), place = dir + "/" + disc_folder(from == in ? "" : from.substr(from.rfind('/') + 1), stem);
+            std::string kept;
+            bool ok = true;
+            mkdirs(place);
+            for (const auto &f : its) {
+                const std::string to = place + "/" + f.substr(f.rfind('/') + 1);
+                remove(to.c_str());
+                ok = ok && !plat_rename(f.c_str(), to.c_str());
+                if (f == image) kept = to;
+            }
+            if (ok && !kept.empty()) made.push_back(kept);
+        }
         remove_tree(in);
-        if (made.empty() && !game && !g_scan_stop) if (FILE *f = fopen(nothing.c_str(), "w")) fclose(f);
+        /* a game was to come out of it, and did not come out whole: said, and tried again when the player adds the file anew */
+        if (made.empty() && broken) {
+            std::error_code e;
+            std::filesystem::remove(std::filesystem::u8path(dir), e);   /* (the folder, when nothing is in it) */
+            unpack_failed(src);
+            return made;
+        }
+        if (made.empty() && !game && !g_scan_stop) none(why);
     }
 #endif
     /* the same game for several machines in one download: listed once, from its first .neo */
@@ -631,7 +981,7 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         std::set<std::string> names;
         made.erase(std::remove_if(made.begin(), made.end(), [&](const std::string &p) {
             bool twice = false;
-            if (ag::machines::by_ending(ext_of(p))) return false;
+            if (ag::machines::by_ending(ext_of(p)) || ag::discs::image_name(p)) return false;
             if (ext_of(p) == "neo") {
                 char name[34], maker[18];
                 unsigned year = 0;
@@ -656,7 +1006,9 @@ std::vector<std::string> unpack_game(const std::string &src, bool folder)
         return true;
     }), made.end());
     if (!made.empty()) {
+        if (taken_off_now(src)) { remove_tree(dir); return {}; }   /* (taken off the list while it was being unpacked) */
         if (FILE *f = fopen(done.c_str(), "w")) { fprintf(f, "made from %s\n", src.c_str()); fclose(f); }
+        forget_unpacked(src, dir);                 /* (what was made of this file as it was before) */
         launcher_log("unpacked %s: %d game file(s)", src.c_str(), (int)made.size());
     }
     return made;
@@ -982,14 +1334,24 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
         return true;
     }), found.packed.end());
     if (behind) {   /* (on the other thread only: unpacking takes a while) */
+        g_look++;
+        auto use = [&](const std::string &src, const std::string &z) {   /* z: a game file made of the packed file src */
+            struct stat st;
+            if (ag::discovery::checked(z).empty() || stat(z.c_str(), &st)) return;
+            const size_t had = r.games.size();
+            scan_file(z, st, r.games, found, nullptr);
+            r.unpacked[src].push_back(z);
+            /* an arcade game of another board that lay in the packed file: MAME's, as a ZIP by itself would be */
+            bool ours = r.games.size() != had || ext_of(z) != "zip" || !ag::engines::ready("mame");
+            for (auto &n : CPS_NAMES) ours = ours || zip_has_game(z, n);
+#ifdef AG_CPS_PILOT
+            ours = ours || !titles_of(z, false).empty();
+#endif
+            if (ag::engines::Match m; !ours && ag::engines::arcade(z, m)) r.games.push_back(other_game(z, st, m));
+        };
         auto take = [&](const std::string &src, bool folder) {
             if (g_scan_stop || src.rfind(unpacked_dir(), 0) == 0 || ag::discovery::checked(src).empty()) return;
-            for (auto &z : unpack_game(src, folder)) {
-                struct stat st;
-                if (ag::discovery::checked(z).empty() || stat(z.c_str(), &st)) continue;
-                scan_file(z, st, r.games, found, nullptr);
-                r.unpacked[src].push_back(z);
-            }
+            for (auto &z : unpack_game(src, folder)) use(src, z);
         };
         const std::vector<std::string> packed = found.packed, loose = found.loose;
         for (auto &p : packed) {
@@ -1006,9 +1368,17 @@ Scan scan_all(const std::vector<std::string> &dirs, const std::vector<std::strin
 #ifdef AG_CPS_PILOT
             part = part || ag::pilot::named(p);
 #endif
-            if (!part) r.unknown.push_back(p);
+            if (!part && ext_of(p) != "exe") r.unknown.push_back(p);
         }
         for (auto &d : loose) take(d, true);
+        /* a single file that was unpacked and is gone now (deleted to make room, or its drive is not plugged in): what
+           the launcher made of it is still its game, until the file is taken off the list (Settings) */
+        for (const auto &raw : files) {
+            struct stat gone;
+            if (g_scan_stop || raw.empty() || !stat(raw.c_str(), &gone)) continue;
+            for (const auto &[dir, from] : unpacked_folders())
+                if (ag::discovery::key(from) == ag::discovery::key(raw)) for (auto &z : made_in(dir)) use(raw, z);
+        }
     }
     scan_cps(found, r.games, r.note, r.watch, behind, r.unpacked);
     /* adventure games: a folder of files, or a ZIP of one, that ScummVM knows (ag_adventures.h). ScummVM is asked on the
@@ -1056,6 +1426,7 @@ void apply_scan(Scan &r)
             for (auto &g : g_games) if (counted(g)) fprintf(f, "%s\t%s\t%s\t%s\n", g.checking ? "checking" : g.sys == Sys::Other ? g.engine.c_str() : g.sys == Sys::CPS ? "cps" : "neo", g.title.c_str(), g.program.c_str(), g.path.c_str());
             for (auto &g : g_games) if (!g.need.empty()) fprintf(f, "missing\t%s\t%s\t%s\n", g.title.c_str(), g.need.c_str(), g.path.c_str());
             for (auto &p : g_unknown) fprintf(f, "unknown\t%s\n", p.c_str());
+            for (auto &s : g_packed_said) fprintf(f, "said\t%s\t%s\n", s.first.c_str(), s.second.c_str());
             fprintf(f, "note\t%s\n", g_cps_note.c_str());
             fclose(f);
         }
@@ -1912,6 +2283,7 @@ void settings_page()
                     rr.push_back(neoui::info("PATH", upper(d)));
                     rr.push_back(neoui::action("REMOVE THIS FOLDER", [d]() {
                         g_cfg.rom_dirs.erase(std::remove(g_cfg.rom_dirs.begin(), g_cfg.rom_dirs.end(), d), g_cfg.rom_dirs.end());
+                        forget_unpacked(d, "", true);   /* (discs that were unpacked from files in it: the launcher's copies, not the player's files) */
                         save_settings(); rescan_behind(nullptr);
                         ui.say("FOLDER REMOVED");
                         ui.pop();
@@ -1933,6 +2305,7 @@ void settings_page()
                     for (auto &f : g_cfg.rom_files) {
                         Row one = neoui::action(f.substr(f.rfind('/') + 1), [f]() {
                             g_cfg.rom_files.erase(std::remove(g_cfg.rom_files.begin(), g_cfg.rom_files.end(), f), g_cfg.rom_files.end());
+                            forget_unpacked(f);   /* (a disc that was unpacked from it: the launcher's copy, not the player's file) */
                             save_settings(); rescan_behind(nullptr);
                             ui.say("TAKEN OFF THE LIST");
                         }, f + (ag::discovery::checked(f).empty() ? "  (EXCLUDED OR UNAVAILABLE)" : ""));
@@ -3540,13 +3913,16 @@ void games_page()
 std::string status_line()
 {
     int total, native = 0;
+    std::string unpacked_now;
     {
         std::lock_guard<std::mutex> lk(g_mx);
         total = 0;
         for (auto &g : g_games) if (counted(g)) total++, native += g.status == Status::Native;
+        unpacked_now = g_unpacking;
     }
     std::string s = std::to_string(total) + (total == 1 ? " GAME  " : " GAMES  ") + std::to_string(native) + " READY";
     if (g_id_todo > 0) s += "  CHECKING " + std::to_string((int)g_id_todo);
+    if (!unpacked_now.empty()) s += "  UNPACKING " + unpacked_now;
     if (g_job) {
         s += "  TRANSLATING " + stem_of(g_job_path);
         if (!g_queue.empty()) s += " +" + std::to_string(g_queue.size());
@@ -3893,7 +4269,7 @@ void select_game(const std::string &key, bool missing)
     if (!find()) { g_filter = missing ? F_MISSING : F_ALL; find(); }
     g_home_seen_sel = -2;
 }
-const char PLAYS[] = "This launcher plays Neo Geo, Neo Geo CD and Capcom CPS-1 and CPS-2 games, other arcade games with MAME, the discs of PlayStation, Wii and GameCube, and the games of Nintendo 64, Nintendo DS, NES, Super Nintendo, Game Boy (Color, Advance), Mega Drive, Master System, Game Gear, SG-1000, PC Engine, Neo Geo Pocket, WonderSwan, Atari 2600 and Atari 7800.";
+const char PLAYS[] = "This launcher plays arcade games (Neo Geo, Neo Geo CD, Capcom CPS-1 and CPS-2, others with MAME), the discs of PlayStation, PlayStation 2, Dreamcast, Saturn, Sega CD, PC Engine CD, Wii and GameCube, the games of Nintendo 64, Nintendo DS and the older consoles and handhelds, and MSX, DOS and adventure games.";
 /* what a ZIP without a known game holds, as far as its file names tell: "" or the start of a sentence's end */
 std::string what_it_is(const std::string &path)
 {
@@ -3902,6 +4278,9 @@ std::string what_it_is(const std::string &path)
         { "dmg", "a program for the Mac, not for Windows" }, { "apk", "a program for Android, not for Windows" },
         { "fds", "a Famicom disk game" }, { "vb", "a Virtual Boy game" }, { "32x", "a Sega 32X game" }, { "gdi", "a Dreamcast game" }, { "cdi", "a Dreamcast game" }, { "cso", "a PSP game" },
         { "lnx", "an Atari Lynx game" }, { "j64", "an Atari Jaguar game" }, { "col", "a ColecoVision game" }, { "d64", "a Commodore 64 game" }, { "adf", "an Amiga game" } };
+    /* a disc says itself what it is (ag_discs.h), also one that lies in a ZIP */
+    if (const std::string x = ext_of(path); ag::discs::image_name(path) || x == "bin" || x == "img") { if (const std::string is = ag::discs::called(ag::discs::read(path)); !is.empty()) return is; }
+    else if (x == "zip") { if (const ag::discs::Packed in = ag::discs::in_zip(path); !in.image.empty()) if (const std::string is = ag::discs::called(in.disc); !is.empty()) return is; }
     mz_zip_archive z;
     memset(&z, 0, sizeof z);
     if (ext_of(path) != "zip") for (auto &k : kinds) if (ext_of(path) == k.first) return k.second;
@@ -3955,7 +4334,7 @@ void add_paths(const std::vector<std::string> &paths)
         else if (ag::engines::Match m; ag::engines::disc(p, m) || (!rom_kind(p) && !cps_part(p) && ag::engines::console(p, m, true))) files.push_back(p);
         else if (!rom_kind(p) && !cps_part(p) && ag::adventures::holds(parent_of(p))) dirs.push_back(parent_of(p));   /* a file of an adventure game: its folder is the game */
         else if (const auto *machine = ag::machines::by_ending(x); machine && x != "md") also(name + " is named like a game for the " + machine->name + ", but what is in it is something else, or it is damaged.");
-        else if (const std::string is = what_it_is(p); !is.empty()) also(name + " is " + is + ". This launcher does not play those yet.");
+        else if (const std::string is = what_it_is(p); !is.empty()) also(name + " is " + not_played(is));
         else if (x == "rom") also(name + " does not say which machine it is for. Change its ending: .sms for the Master System, .gg for the Game Gear, .sg for the SG-1000, .pce for the PC Engine.");
         else if (rom_kind(p) || cps_part(p)) also(name + " is one part of a game. Add the whole folder it is in: drop the folder here, or press Add folder.");
         else also(name + " is not a game file (.zip, .7z, .rar, .neo, .chd, .cue, .iso, .rvz, .wbfs, .gcm, or a console's own: .nes, .sfc, .gb, .gba, .md and others).");
@@ -3971,6 +4350,7 @@ void add_paths(const std::vector<std::string> &paths)
     for (auto &d : dirs) put(g_cfg.rom_dirs, d);
     for (auto &f : files) if (put(g_cfg.rom_files, f)) put_files->push_back(f);
     save_settings();
+    { std::lock_guard<std::mutex> lk(g_mx); for (auto &f : files) g_unpack_failed.erase(f); }   /* (a disc that could not be unpacked before: tried again) */
     auto before = std::make_shared<std::set<std::string>>();
     { std::lock_guard<std::mutex> lk(g_mx); for (auto &g : g_games) if (counted(g)) before->insert(g.key()); }
     ui.say(dirs.empty() ? "Adding..." : "Looking through " + dirs[0] + " ...", 60000);
@@ -3978,7 +4358,7 @@ void add_paths(const std::vector<std::string> &paths)
         std::string text = said, first, first_need;
         auto add = [&text](const std::string &w) { if (text.size() < 300) text = w + (text.empty() ? "" : "  ") + text; };
         std::vector<std::string> fresh, bad_files;
-        int rank = 9;
+        int rank = 9, off = 0;
         {
             std::lock_guard<std::mutex> lk(g_mx);
             for (auto &g : g_games) if (counted(g) && !before->count(g.key())) {
@@ -3987,6 +4367,8 @@ void add_paths(const std::vector<std::string> &paths)
                 if (r < rank) { rank = r; first = g.key(); }
             }
             for (auto &f : files) {
+                /* (taken off the list again while it was looked into: there is nothing to say of it) */
+                if (std::none_of(g_cfg.rom_files.begin(), g_cfg.rom_files.end(), [&](const std::string &o) { return ag::discovery::key(o) == ag::discovery::key(f); })) { off++; continue; }
                 const Game *at = nullptr;
                 const auto made = g_unpacked.find(f);
                 for (auto &g : g_games) if (g.path == f || g.program == f || (made != g_unpacked.end() && std::find(made->second.begin(), made->second.end(), g.path) != made->second.end())) { if (!at || (!g.dup && g.need.empty())) at = &g; }
@@ -4000,7 +4382,16 @@ void add_paths(const std::vector<std::string> &paths)
                 if (at) cps = nullptr;
                 if (cps) { bad_files.push_back(f); add(std::string(cps->title) + " is already in your list."); continue; }   /* (another copy) */
                 if (!at && arcade_set(f) && !ag::engines::ready("mame")) { bad_files.push_back(f); add(engine_gone("mame")); continue; }
-                if (!at) { bad_files.push_back(f); add(name + (ext_of(f) == "7z" || ext_of(f) == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the .zip inside." : (what_it_is(f).empty() ? " is not a game this launcher plays yet. " : " holds " + what_it_is(f) + ". ") + std::string(PLAYS))); continue; }
+                if (!at) {
+                    bad_files.push_back(f);
+                    /* a disc in a packed file: what it is, or why it was not unpacked */
+                    if (const auto told = g_packed_said.find(f); told != g_packed_said.end() && !told->second.empty()) { add(name + told->second); continue; }
+                    const std::string is = what_it_is(f), x = ext_of(f);
+                    add(name + (!is.empty() ? (x == "zip" ? " holds " : " is ") + not_played(is) :
+                                x == "7z" || x == "rar" ? " has no game in it that the launcher knows, or this Windows cannot open it. Unpack it and add the file that is in it." :
+                                " is not a game this launcher plays yet. " + std::string(PLAYS)));
+                    continue;
+                }
                 if (!at->need.empty()) {
                     if (first_need.empty()) first_need = at->key();
                     if (at->standalone || at->sys == Sys::Other) { add(at->title + " needs the " + at->need + "."); continue; }
@@ -4050,6 +4441,7 @@ void add_paths(const std::vector<std::string> &paths)
             for (size_t i = 0; i < strange.size() && i < 3; i++) text += (i ? ", " : "") + strange[i];
             text += (strange.size() > 3 ? " and " + std::to_string(strange.size() - 3) + " more. " : ". ") + std::string(PLAYS);
         }
+        if (text.empty() && off && off == (int)files.size() && dirs.empty()) return;   /* (all of them were taken off again: that was said) */
         ui.say(text.empty() ? "Done" : text, said.empty() && !fresh.empty() ? 8000 : 14000);
         if (!first.empty()) select_game(first, false);
         else if (!first_need.empty()) select_game(first_need, true);
@@ -6000,6 +6392,9 @@ int gui_main(const char *argv0)
     for(auto &pic:art)pic.clear();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
+    /* a look through the folders that is still running was told to stop: it ends here, while all it uses is still there
+       (left to end by itself after main, it would use what the program has already put away) */
+    if (g_scan.valid()) g_scan.wait();
     SDL_Quit();
     return 0;
 }

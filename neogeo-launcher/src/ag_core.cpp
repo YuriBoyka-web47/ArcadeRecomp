@@ -657,10 +657,15 @@ int ag_core_main(int argc, char **argv)
         }
         return 0;
     }
-    if (argc > 3 && !strcmp(argv[2], "disc")) {   // --ag-core disc file file: the machine each disc image is for, for tests
+    if (argc > 3 && !strcmp(argv[2], "disc")) {   // --ag-core disc file file: what each disc image is (also one in a ZIP), for tests
         for (int i = 3; i < argc; i++) {
-            const std::string is = ag::discs::machine(argv[i]);
-            printf("%s\t%s\t%s\n", is.empty() ? "-" : is.c_str(), ag::discs::part(argv[i]) ? "a track" : "whole", argv[i]);
+            const std::string file = argv[i];
+            const bool zip = file.size() > 4 && !strcasecmp(file.c_str() + file.size() - 4, ".zip");
+            const ag::discs::Packed in = zip ? ag::discs::in_zip(file) : ag::discs::Packed();
+            const ag::discs::Disc d = zip ? in.disc : ag::discs::read(file);
+            const std::string is = !d.machine.empty() ? d.machine : !d.other.empty() ? d.other : "-", words = ag::discs::called(d);
+            const std::string how = zip ? (in.image.empty() ? "no disc in it" : in.image + ", " + std::to_string(in.files.size()) + " file(s), " + std::to_string((unsigned long long)in.bytes) + " bytes") : ag::discs::part(file) ? "a track" : "whole";
+            printf("%s\t%s\t%s\t%s\n", is.c_str(), words.empty() ? "-" : words.c_str(), how.c_str(), argv[i]);
         }
         return 0;
     }
